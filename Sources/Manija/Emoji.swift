@@ -87,6 +87,43 @@ extension Emoji {
     }
 }
 
+/// Runs its action once the window it is in has the keyboard. A popover's
+/// window gets it only after its content has appeared, and focus asked for
+/// before that is dropped.
+private struct WhenWindowIsKey: NSViewRepresentable {
+    let action: () -> Void
+
+    func makeNSView(context _: Context) -> Probe { Probe(action: action) }
+    func updateNSView(_ view: Probe, context _: Context) { view.action = action }
+
+    final class Probe: NSView {
+        var action: () -> Void
+        private var observer: NSObjectProtocol?
+
+        init(action: @escaping () -> Void) {
+            self.action = action
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder _: NSCoder) { fatalError() }
+
+        deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+            observer = nil
+            guard let window else { return }
+            observer = NotificationCenter.default.addObserver(
+                forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.action() }
+            }
+        }
+    }
+}
+
 /// The popover to choose a space's emoji from: a search field, then the
 /// recently used emoji, then all of them.
 struct EmojiGrid: View {
@@ -171,6 +208,7 @@ struct EmojiGrid: View {
             height: 340
         )
         .onAppear { DispatchQueue.main.async { searching = true } }
+        .background(WhenWindowIsKey { searching = true })
     }
 
     private func header(_ title: String) -> some View {
