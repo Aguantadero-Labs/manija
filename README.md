@@ -67,6 +67,13 @@ What is in the code today:
   it was started with, and Pi's plan mode when its extension is loaded. Each
   agent's rules are an entry in `ModeSpec.all` (`Sources/Manija/Modes.swift`);
   an agent without one shows no mode.
+- A usage card at the bottom of the Agents tab: for each account the window's
+  agents run under (ten agents on two logins are two accounts), how much of
+  the plan's session and weekly limits is used and when each resets. It folds
+  to one line with each account's session figure. Claude Code and Codex for
+  now. It is read once for the whole app, every two minutes while a card is on
+  screen. Settings (⌘,) has a switch, on by default; off, the card is gone and
+  nothing is read.
 - Agent resume: a terminal that was running Claude Code, Codex, Pi, OpenCode
   or Cursor Agent when state
   was saved gets its conversation back at launch, under the account it was
@@ -217,6 +224,12 @@ There is no test target yet; `swift test` reports `no tests found`.
 `Resources/AppIcon.icns` from `Resources/logo.svg`, which is also the logo the
 sidebar shows.
 
+## What each agent gets
+
+Recognition and status cover every agent in the list; mode, sub-agents, resume
+and usage each cover some. [docs/agent-support.md](docs/agent-support.md) has
+the table, agent by agent, and where each is read from.
+
 ## Agent resume
 
 When state is saved, each terminal's foreground process is checked. If it is
@@ -242,13 +255,9 @@ env CLAUDE_CONFIG_DIR=/Users/me/.claude-work claude --model opus --resume <id>
 So several accounts of the same agent each come back under their own, however
 they were started: an alias, a wrapper script, an exported variable.
 
-| Agent | Account variable | How its session is found | Resumed with |
-| --- | --- | --- | --- |
-| Claude Code | `CLAUDE_CONFIG_DIR` | `sessions/<pid>.json`, which it keeps per process | `claude --resume <id>` |
-| Codex | `CODEX_HOME` | the `rollout-…-<id>.jsonl` it holds open | `codex resume <id>` |
-| Pi | `PI_CODING_AGENT_DIR` | matched (below) among `sessions/<folder>/*.jsonl` | `pi --session <file>` |
-| OpenCode | `XDG_DATA_HOME` | matched among the `session` rows of `opencode.db` for the folder | `opencode --session <id>` |
-| Cursor Agent | `HOME` | the chat's `store.db` if held open, else matched among `chats/*/*` | `cursor-agent --resume <id>` |
+Which agents are resumed, each one's account variable, how its session is
+found and the command that resumes it are in the table in
+[docs/agent-support.md](docs/agent-support.md#resume).
 
 A session named on the command line (`--resume <id>`, `codex resume <id>`) is
 used when the agent does not say otherwise.

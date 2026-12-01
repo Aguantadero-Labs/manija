@@ -222,6 +222,27 @@ extension AgentResume {
         return ProcessFiles.folder(of: pid)
     }
 
+    /// The account a running agent is using, for the agents whose usage can
+    /// be read. Nil when it runs on something other than its stored plan
+    /// login (an API key, a token of its own, a cloud provider): the plan's
+    /// limits then say nothing of it.
+    static func account(agent: Agent, pid: pid_t) -> AgentAccount? {
+        guard UsageSpec.all[agent.name] != nil, let spec = ResumeSpec.all[agent.name] else { return nil }
+        let environment = Agent.processDetails(pid).environment
+        let elsewhere = [
+            "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK",
+            "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "OPENAI_API_KEY", "CODEX_API_KEY",
+        ]
+        guard !elsewhere.contains(where: { name in
+            spec.prefixes.contains(where: name.hasPrefix) && !(environment[name] ?? "").isEmpty
+        }) else { return nil }
+        let home = environment["HOME"] ?? NSHomeDirectory()
+        return AgentAccount(
+            agent: agent.name, root: spec.root(environment, home),
+            configured: spec.accountVariable.flatMap { environment[$0] }, home: home
+        )
+    }
+
     /// The record for one process on its own.
     static func capture(agent: Agent, pid: pid_t) -> AgentResume? {
         captureAll([(key: 0, agent: agent, pid: pid)])[0]

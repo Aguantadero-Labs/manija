@@ -29,6 +29,10 @@ final class TerminalSession: Identifiable {
     private(set) var statusSince = Date()
     /// The mode that agent is in, for the agents that have and show one.
     private(set) var agentMode: AgentMode?
+    /// The account that agent runs under, when its usage can be read and
+    /// usage is on in Settings; read once per process.
+    private(set) var agentAccount: AgentAccount?
+    @ObservationIgnored private var accountPID: pid_t?
     /// The program in its foreground, when that is neither an agent nor the
     /// shell waiting for a command.
     private(set) var process: RunningProcess?
@@ -130,7 +134,17 @@ final class TerminalSession: Identifiable {
             launchedMode = nil
             if agentStatus != nil { agentStatus = nil }
             if agentMode != nil { agentMode = nil }
+            accountPID = nil
+            if agentAccount != nil { agentAccount = nil }
             return
+        }
+        if !Settings.showUsage {
+            accountPID = nil
+            if agentAccount != nil { agentAccount = nil }
+        } else if accountPID != pid {
+            accountPID = pid
+            let account = AgentResume.account(agent: agent, pid: pid)
+            if account != agentAccount { agentAccount = account }
         }
 
         let screen = screenText(raw)

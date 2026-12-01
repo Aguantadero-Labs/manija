@@ -1,0 +1,167 @@
+import SwiftUI
+
+/// The card at the bottom of the Agents tab: how much of its plan each
+/// account in the window has used, and when that starts over. It folds down
+/// to one line. While it is on screen its window's accounts are among those
+/// the app reads (`UsageStore`); the card itself reads nothing.
+struct UsageCard: View {
+    @Environment(\.theme) private var theme
+    let window: UUID
+    let accounts: [AgentAccount]
+    @AppStorage(Settings.usageCollapsedKey) private var collapsed = false
+    @State private var hovered = false
+
+    var body: some View {
+        let store = UsageStore.shared
+        // Read here, so the card follows the store.
+        let _ = (store.identities, store.readings)
+        TimelineView(.periodic(from: .now, by: 60)) { time in
+            let rows = store.usage(for: accounts, at: time.date)
+            VStack(spacing: 0) {
+                header(rows)
+                if !collapsed {
+                    theme.border.frame(height: 1)
+                    details(rows, now: time.date)
+                }
+            }
+            .background(theme.raised, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(theme.border, lineWidth: 1))
+            .padding(8)
+            // As tall as what it holds and as wide as the panel, no more.
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .task(id: accounts) { store.want(accounts, by: window) }
+        .onDisappear { store.drop(window) }
+    }
+
+    /// The one line: its name and, folded, each account's session in a word.
+    private func header(_ rows: [AccountUsage]) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "chevron.right")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(theme.dim)
+                .rotationEffect(.degrees(collapsed ? 0 : 90))
+                .frame(width: 13, height: 13)
+            Text("Usage")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(hovered ? theme.foreground : theme.muted)
+            Spacer(minLength: 6)
+            if collapsed {
+                HStack(spacing: 7) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        HStack(spacing: 3) {
+                            // An agent is named once, before the first of its accounts.
+                            if index == 0 || rows[index - 1].agent != row.agent {
+                                Text(row.agent.split(separator: " ").first.map(String.init) ?? row.agent)
+                                    .foregroundStyle(theme.dim)
+                            }
+                            let limit = row.reading?.limits.first(where: \.isSession) ?? row.reading?.limits.first
+                            Text(limit.map { "\(Int($0.percent.rounded()))%" } ?? (row.reading == nil ? "…" : "–"))
+                                .foregroundStyle(limit.map { color(for: $0.percent) } ?? theme.dim)
+                        }
+                        .help(summary(row))
+                    }
+                }
+                .font(.system(size: 11.5).monospacedDigit())
+                .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 9)
+        .frame(height: 30)
+        .contentShape(Rectangle())
+        .onTapGesture { withAnimation(.snappy(duration: 0.2)) { collapsed.toggle() } }
+        .onHover { hovered = $0 }
+        .help(collapsed ? "Show each account's limits" : "Fold to one line")
+    }
+
+    private func details(_ rows: [AccountUsage], now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(rows) { row in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Text(row.agent)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(theme.foreground)
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                        Text(row.label)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(theme.muted)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer(minLength: 0)
+                    }
+                    ForEach(row.reading?.limits ?? []) { limit in
+                        VStack(spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(limit.label)
+                                    .foregroundStyle(theme.muted)
+                                Spacer(minLength: 4)
+                                if let resets = limit.resets {
+                                    Text(Self.resetText(resets, now: now))
+                                        .foregroundStyle(theme.dim)
+                                }
+                                Text("\(Int(limit.percent.rounded()))%")
+                                    .foregroundStyle(color(for: limit.percent))
+                                    .frame(minWidth: 30, alignment: .trailing)
+                            }
+                            .font(.system(size: 11.5).monospacedDigit())
+                            .lineLimit(1)
+                            GeometryReader { bar in
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(theme.muted.opacity(0.16))
+                                    Capsule().fill(color(for: limit.percent))
+                                        .frame(width: bar.size.width * min(max(limit.percent, 0), 100) / 100)
+                                }
+                            }
+                            .frame(height: 3)
+                        }
+                    }
+                    if let note = note(row) {
+                        Text(note)
+                            .font(.system(size: 11))
+                            .foregroundStyle(theme.dim)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .help(summary(row))
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// What is wrong or not yet known, under an account's limits.
+    private func note(_ row: AccountUsage) -> String? {
+        guard let reading = row.reading else { return "Reading…" }
+        return reading.problem
+    }
+
+    private func summary(_ row: AccountUsage) -> String {
+        var lines = ["\(row.agent) · \(row.label)" + (row.plan.map { " · \($0)" } ?? "")]
+        for limit in row.reading?.limits ?? [] {
+            lines.append("\(limit.label): \(Int(limit.percent.rounded()))%"
+                + (limit.resets.map { ", \(Self.resetText($0, now: Date()))" } ?? ""))
+        }
+        if let read = row.reading?.read {
+            lines.append("as of " + read.formatted(date: .omitted, time: .shortened))
+        }
+        if let problem = row.reading?.problem { lines.append(problem) }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Calm until a limit is nearly spent.
+    private func color(for percent: Double) -> Color {
+        percent >= 90 ? theme.color(for: .error) : percent >= 70 ? theme.color(for: .waiting) : theme.muted
+    }
+
+    /// "resets in 3h 12m" within a day, else the day and the time.
+    static func resetText(_ resets: Date, now: Date) -> String {
+        let minutes = max(Int(resets.timeIntervalSince(now) / 60), 0)
+        if minutes < 60 { return "resets in \(max(minutes, 1))m" }
+        if minutes < 24 * 60 { return "resets in \(minutes / 60)h \(minutes % 60)m" }
+        let far = minutes >= 7 * 24 * 60
+        return "resets " + resets.formatted(far ? .dateTime.day().month(.abbreviated) : .dateTime.weekday(.abbreviated).hour().minute())
+    }
+}

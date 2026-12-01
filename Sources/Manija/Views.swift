@@ -869,6 +869,7 @@ struct ProcessRow: View {
 /// need the person first, each with its sub-agents under it.
 struct AgentList: View {
     let store: WindowState
+    @AppStorage(Settings.showUsageKey) private var showUsage = true
     /// The order on show. It follows the agents' statuses, but not while the
     /// pointer is over the list: a row must not move from under a click.
     @State private var order: [TerminalSession.ID] = []
@@ -892,6 +893,24 @@ struct AgentList: View {
         let shown = entries.enumerated()
             .sorted { (place($0.element.terminal.id), $0.offset) < (place($1.element.terminal.id), $1.offset) }
             .map(\.element)
+        // The accounts those agents run under, each once.
+        let accounts = entries.compactMap(\.terminal.agentAccount).reduce(into: [AgentAccount]()) {
+            if !$0.contains($1) { $0.append($1) }
+        }
+        VStack(spacing: 0) {
+            list(entries: entries, shown: shown, ranked: ranked)
+            // Off in Settings, the card is not there and nothing is read.
+            if showUsage, !accounts.isEmpty {
+                UsageCard(window: store.id, accounts: accounts)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func list(
+        entries: [(space: Space, terminal: TerminalSession)], shown: [(space: Space, terminal: TerminalSession)],
+        ranked: [TerminalSession.ID]
+    ) -> some View {
         Group {
             if entries.isEmpty {
                 PanelEmpty(symbol: "sparkles", title: "No agents running",

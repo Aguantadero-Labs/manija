@@ -159,6 +159,37 @@ never run. What follows from this:
 - **The tag is only in the right panel's Agents tab**, not in the sidebar or
   on the terminal's header.
 
+### Usage
+
+- **The card has not been seen in a running app.** It compiles. The reading
+  behind it was run on its own against this Mac's accounts: three Claude Code
+  folders came out as two accounts with their limits, and Codex's were read
+  from its files. The card's layout, folding, the switch in Settings and the
+  collector stopping when no card is on screen were not exercised.
+- **Claude Code's limits come from an endpoint that is not documented**
+  (`api/oauth/usage`, the one its own `/usage` reads) and from the name its
+  Keychain entry happens to have. Either can change with a release; the card
+  then says why under the account and shows no numbers.
+- **The endpoint refuses often (HTTP 429)**, more so with claude-monitor or
+  another reader on the same account. The last numbers stay, with the reason
+  under them, until a read succeeds; an account never read shows none.
+- **An idle Claude Code's login expires and is not renewed here**, so its
+  numbers stop updating until that agent, or another on the account, works
+  again. Renewing would take the login from under the running agent.
+- **Codex's numbers are as old as the account's last turn**, since they are
+  what Codex wrote down, and only the newest rollout files of the last few
+  days are looked at. Its Session and Weekly windows were not seen: the one
+  real account here is on the free plan, which has a monthly one.
+- **An agent with an API key in its environment is left out**, even when it
+  is in fact running on its plan login with the key unused.
+- **A new account can take a minute to show numbers**: a collection within
+  the last minute makes the next one wait, as in claude-monitor.
+- **The other eleven agents have no usage.** See
+  [docs/agent-support.md](docs/agent-support.md#usage) for why; each is one
+  more `UsageSpec` in `Sources/Manija/Usage.swift` once a source is found.
+- **The throttle is per app.** The development and the production app each
+  keep their own, and neither knows of claude-monitor's.
+
 ### Agent resume
 
 - **Credentials are never saved or typed.** Variables with KEY, TOKEN or
@@ -378,6 +409,17 @@ never run. What follows from this:
   time**, not kept as a file in this repository, so an update of a dependency
   brings its own text and the build stops if one is missing.
 
+- **Usage is read by the app, not by a window or an agent.** `UsageStore`
+  collects the accounts of every card on screen once, so an account is asked
+  about once however many agents, folders and windows it is in. It keeps
+  claude-monitor's pace: every two minutes, never two collections within a
+  minute, Retry-After honoured, the last good numbers kept on failure.
+- **Usage shows limits only**: percent used and the reset, per account. Cost,
+  tokens and history are claude-monitor's business and were left out on
+  purpose.
+- **What each agent is supported for is kept in one table**,
+  [docs/agent-support.md](docs/agent-support.md), updated in the same change
+  as the code's own tables.
 - **The Agents list is sorted by who needs the person**: error, waiting,
   done, working, idle, and within each the one whose status changed last
   first, so only an agent something happened to moves. It is not re-sorted while
