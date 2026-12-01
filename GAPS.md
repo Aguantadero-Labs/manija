@@ -163,10 +163,17 @@ lines. An agent whose wording changes can be misread until the rules follow.
   window buttons by resizing AppKit's private title bar container view, which
   is laid out differently from one macOS version to the next; that is the first
   place to look if the buttons are misplaced or clipped on another version.
-- **Intel Macs.** The prebuilt terminal library has an x86_64 slice, but the
-  app has never been built or run on one.
-- **Release builds.** `scripts/build-app.sh release` compiles, but only debug
-  builds have been run.
+- **Intel Macs.** The production app has an x86_64 slice and it passes the
+  build's checks, but it has never been run: there is no Intel Mac here and
+  this Mac has no Rosetta for macOS programs.
+- **The production build has only been started, not used.** Its Apple silicon
+  slice was launched, stayed up and saved its state on quitting; nothing in it
+  was clicked through. It is optimized and stripped, which the development
+  build that gets used every day is not.
+- **Reproducibility across machines.** Two builds on this Mac are identical,
+  from the checkout and from a copy in another folder. It has not been tried
+  on a second Mac or under another user. It holds only for the same Xcode:
+  the compiler and the SDK are not pinned, only printed.
 - **Changes made without running the app.** The following compile but were not
   exercised in a running app: the paste and clipboard confirmation sheet;
   hiding the terminals of tabs that are not showing (so they take no drops or
@@ -182,7 +189,48 @@ lines. An agent whose wording changes can be misread until the rules follow.
   panel's rows, toggle and shortcut; expanding a file in the Git tab; the
   agent wording of the close warning.
 
+### Production build
+
+- **Signed ad hoc, not notarized.** There is no Developer ID. Built and
+  installed on the same Mac it runs; copied to another Mac by download or
+  AirDrop, Gatekeeper refuses it until it is allowed by hand. The signature
+  changes whenever the binary does, so macOS asks again for the privacy
+  permissions (Documents, Desktop and so on) that programs in its terminals
+  had been given, after each install of a changed build. A Developer ID
+  signature in `scripts/build-prod.sh` would close both.
+- **One object of the terminal library is marked macOS 15.** In the prebuilt
+  `libghostty.a`, `libcxx-verbose-abort-compat.o` is built for macOS 15 and
+  the other 135 for macOS 13; the app says macOS 14. It links without a
+  warning and looks like a small compatibility shim, but on macOS 14 it is
+  one more thing that has not been run.
+- **The binary says it was built with the macOS 14 SDK.** The Swift package
+  build records the deployment target as the SDK version, in the development
+  build as well, though the SDK used is the current one. AppKit turns on newer
+  behavior by that version, so the app gets the macOS 14 behavior on every
+  macOS. That is what has been running all along; a build through an Xcode
+  project would record the real SDK and may look or act differently.
+- **No hardened runtime.** It is not needed without notarization and has not
+  been tried with the programs the terminals start.
+- **`--install` only looks for a running copy at the path it installs to.** A
+  copy of the app started from somewhere else is not noticed.
+
 ## Decisions
+
+- **Two apps, told apart by bundle identifier.** The development build is
+  `dev.manijarness.app.dev` and keeps its state in its own folder
+  (`AppSnapshot.fileURL` in `Sources/Manijarness/Persistence.swift`). The
+  production folder is used only by the exact production identifier, so
+  anything else, a bare binary included, falls to the development one. A
+  change being tried, or a change to the saved format, cannot damage the
+  windows of the app in /Applications. The state the development build had
+  under the shared folder is now the production app's.
+- **The production build compiles in one fixed folder**,
+  `/private/tmp/manijarness-prod-build`, from a copy of the sources. Mapping
+  paths away with compiler options was not enough: in release builds the
+  compiler still writes the length of a source file's full path into the code
+  (seen at a `DispatchQueue.sync` call in libghostty-spm), so the same sources
+  in two folders gave two binaries. Only one production build can run at a
+  time on a Mac because of it.
 
 - **Agent resume reads the live process; it installs nothing.** Herdr learns
   sessions from hooks it installs into each agent and cmux from shims on the

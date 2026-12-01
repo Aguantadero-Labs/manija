@@ -78,6 +78,13 @@ struct TerminalSnapshot: Codable {
 extension AppSnapshot {
     static var fileURL: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        // Only the production app (scripts/build-prod.sh) uses the production
+        // state. Anything else, the development app or the bare binary from
+        // `swift run`, keeps its own, so trying a change cannot disturb the
+        // windows of the app in /Applications.
+        guard Bundle.main.bundleIdentifier == "dev.manijarness.app" else {
+            return support.appendingPathComponent("Manijarness Dev").appendingPathComponent("state.json")
+        }
         let folder = support.appendingPathComponent("Manijarness")
         // State saved under the app's earlier name, Manija, moves over once.
         let earlier = support.appendingPathComponent("Manija")
