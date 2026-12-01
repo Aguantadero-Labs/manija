@@ -94,6 +94,36 @@ The whole tab bar drags the window (`MainWindow.sendEvent` in
 and the last lines of the screen against one set of rules for every agent.
 "Error" is the least reliable: it needs the failure to be among the last
 lines. An agent whose wording changes can be misread until the rules follow.
+While Claude Code is showing one of its sub-agents, the status is that
+sub-agent's screen, not the main conversation's.
+
+#### Sub-agents are Claude Code's only, and only while they run
+
+`SubAgents.running` in `Sources/Manija/SubAgents.swift` reads the
+`subagents/agent-<id>.meta.json` files Claude Code keeps under a conversation.
+That format is not documented and can change with a release; if it does, the
+rows stop appearing and nothing else breaks. Other agents keep no such record,
+so theirs are not listed. A sub-agent that has finished is dropped, though
+Claude Code can still open it from `/tasks`. One that ended its turn to wait
+on a shell of its own counts as finished, though Claude Code still lists it.
+
+#### Showing a sub-agent presses keys in the agent's terminal
+
+Claude Code has no command, option or socket that opens a sub-agent, so
+`TerminalSession.show` in `Sources/Manija/Model.swift` reads the list Claude
+Code draws under its prompt (`SubAgentPanel`) and presses Down, Up and Enter
+as a person would, choosing each key from what the screen shows. It was tried
+by hand against Claude Code 2.1.333 in tmux, and the parser against those
+screens; the click itself has not been tried in the app. Known limits:
+
+- Nothing happens while the agent has a question up, or when the list is not
+  the last thing on its screen.
+- With several lines typed at the prompt, Down moves within them and never
+  reaches the list; it gives up after five presses, leaving the cursor lower.
+- A row is matched by the sub-agent's description. Two with the same
+  description are told apart by order, which is assumed to be oldest first.
+- If Claude Code changes the list's marks (`⏺`, `◯`, `❯`) or its `main` row,
+  a click only goes to the terminal.
 
 ### Agent resume
 
@@ -303,6 +333,13 @@ lines. An agent whose wording changes can be misread until the rules follow.
   time**, not kept as a file in this repository, so an update of a dependency
   brings its own text and the build stops if one is missing.
 
+- **The Agents list is sorted by who needs the person**: error, waiting,
+  done, working, idle, and window order within each. It is not re-sorted while
+  the pointer is over it, so a row cannot move from under a click; it catches
+  up, animated, when the pointer leaves. An agent that starts meanwhile goes
+  last until then.
+- **Sub-agents are read from Claude Code's files, not from hooks**, for the
+  same reason as resume below: nothing is installed into the agent.
 - **Agent resume reads the live process; it installs nothing.** Herdr learns
   sessions from hooks it installs into each agent and cmux from shims on the
   PATH; neither records the environment, which is what tells one account from

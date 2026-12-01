@@ -29,7 +29,11 @@ What is in the code today:
   can be reordered by dragging, renamed, and given an emoji.
 - A right panel per window, hidden until asked for (the button at the end of
   the tab bar, or View > Show Right Panel, ⌥⌘B). Its Agents tab lists every
-  agent in the window with its status, folder and space. Its Processes tab
+  agent in the window with its status, folder and space, the ones that need
+  you first: failed, asking, done, working, idle. The order holds still while
+  the pointer is over the list. Under a Claude Code agent are the sub-agents it
+  has running; a click on one has Claude Code show it in its terminal, and a
+  click on the agent brings its main conversation back. Its Processes tab
   lists every other program running in the foreground of one of the window's
   terminals (not a shell at its prompt), with its command line and how long it
   has run. A click on either goes to the terminal. Its Git tab shows

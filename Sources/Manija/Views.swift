@@ -858,36 +858,130 @@ struct ProcessRow: View {
     }
 }
 
-/// Every terminal in the window that is running an agent, space by space.
+/// Every terminal in the window that is running an agent, the ones that
+/// need the person first, each with its sub-agents under it.
 struct AgentList: View {
     let store: WindowState
+    /// The order on show. It follows the agents' statuses, but not while the
+    /// pointer is over the list: a row must not move from under a click.
+    @State private var order: [TerminalSession.ID] = []
+    @State private var hovered = false
 
     var body: some View {
         let entries = store.spaces.flatMap { space in
             space.terminals.filter { $0.agent != nil }.map { (space: space, terminal: $0) }
         }
-        if entries.isEmpty {
-            PanelEmpty(symbol: "sparkles", title: "No agents running",
-                       hint: "Start one in a terminal of this window and it shows up here.")
-        } else {
-            ScrollView {
-                VStack(spacing: 2) {
-                    ForEach(entries, id: \.terminal.id) { entry in
-                        AgentRow(
-                            space: entry.space,
-                            terminal: entry.terminal,
-                            state: entry.terminal.state,
-                            active: entry.space.id == store.activeSpaceID && entry.terminal.id == entry.space.activeTerminalID,
-                            select: {
+        // By what each needs, and as they are in the window within that.
+        let ranked = entries.enumerated()
+            .sorted { ($0.element.terminal.agentStatus.rank, $0.offset) < ($1.element.terminal.agentStatus.rank, $1.offset) }
+            .map(\.element.terminal.id)
+        // One that has just started goes last until the list is sorted again.
+        let place = { (id: TerminalSession.ID) in order.firstIndex(of: id) ?? Int.max }
+        let shown = entries.enumerated()
+            .sorted { (place($0.element.terminal.id), $0.offset) < (place($1.element.terminal.id), $1.offset) }
+            .map(\.element)
+        Group {
+            if entries.isEmpty {
+                PanelEmpty(symbol: "sparkles", title: "No agents running",
+                           hint: "Start one in a terminal of this window and it shows up here.")
+            } else {
+                ScrollView {
+                    VStack(spacing: 2) {
+                        ForEach(shown, id: \.terminal.id) { entry in
+                            let go = {
                                 entry.space.select(entry.terminal.id)
                                 store.select(entry.space.id)
                             }
-                        )
+                            VStack(spacing: 2) {
+                                AgentRow(
+                                    space: entry.space,
+                                    terminal: entry.terminal,
+                                    state: entry.terminal.state,
+                                    active: entry.space.id == store.activeSpaceID && entry.terminal.id == entry.space.activeTerminalID,
+                                    select: {
+                                        go()
+                                        entry.terminal.show(nil)
+                                    }
+                                )
+                                ForEach(entry.terminal.subAgents) { subAgent in
+                                    SubAgentRow(subAgent: subAgent) {
+                                        go()
+                                        entry.terminal.show(subAgent)
+                                    }
+                                }
+                            }
+                        }
                     }
+                    .padding(8)
                 }
-                .padding(8)
             }
         }
+        .onHover { over in
+            hovered = over
+            if !over { sort(ranked) }
+        }
+        .onChange(of: ranked, initial: true) { if !hovered { sort(ranked) } }
+    }
+
+    private func sort(_ ranked: [TerminalSession.ID]) {
+        guard ranked != order else { return }
+        withAnimation(.snappy(duration: 0.25)) { order = ranked }
+    }
+}
+
+private extension Optional where Wrapped == AgentStatus {
+    /// How soon the person is wanted: a failure, a question, a finished
+    /// turn to read, and only then the ones that need nothing.
+    var rank: Int {
+        switch self {
+        case .error: 0
+        case .waiting: 1
+        case .done: 2
+        case .working: 3
+        case .idle, nil: 4
+        }
+    }
+}
+
+/// One sub-agent, under the agent that started it: what it was asked to
+/// do, its kind and how long it has run. A click has that agent show it.
+struct SubAgentRow: View {
+    @Environment(\.theme) private var theme
+    let subAgent: SubAgent
+    let select: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "arrow.turn.down.right")
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(theme.dim)
+                .frame(width: 13, height: 13)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(subAgent.title)
+                    .font(.system(size: 12))
+                    .foregroundStyle(theme.foreground)
+                    .lineLimit(1)
+                Text(subAgent.kind)
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.dim)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Text(subAgent.started, style: .timer)
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(theme.dim)
+                .lineLimit(1)
+        }
+        .padding(.leading, 31)
+        .padding(.trailing, 9)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(hovered ? theme.hover : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: select)
+        .onHover { hovered = $0 }
+        .help("\(subAgent.title)\n\(subAgent.kind) sub-agent · click to show it in the terminal")
     }
 }
 

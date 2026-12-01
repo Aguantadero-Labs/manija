@@ -26,6 +26,9 @@ final class TerminalSession: Identifiable {
     /// The program in its foreground, when that is neither an agent nor the
     /// shell waiting for a command.
     private(set) var process: RunningProcess?
+    /// The helpers its agent has at work, read every other look.
+    private(set) var subAgents: [SubAgent] = []
+    @ObservationIgnored private var looks = 0
     /// What the screen said last time, kept until it says it twice.
     @ObservationIgnored private var pendingStatus: AgentStatus?
     /// Keeps its tab's focus in step with the keyboard; set by the space.
@@ -109,6 +112,11 @@ final class TerminalSession: Identifiable {
         if agent != self.agent { self.agent = agent }
         let running = agent == nil && pid > 0 ? foregroundProcess(pid, raw) : nil
         if running != process { process = running }
+        looks += 1
+        if agent == nil || looks % 2 == 0 {
+            let helpers = agent.map { SubAgents.running(under: $0, pid: pid) } ?? []
+            if helpers != subAgents { subAgents = helpers }
+        }
         guard agent != nil else {
             pendingStatus = nil
             if agentStatus != nil { agentStatus = nil }
@@ -129,6 +137,40 @@ final class TerminalSession: Identifiable {
             if agentStatus == .done, !seen { next = .done }
         }
         if next != agentStatus { agentStatus = next }
+    }
+
+    // MARK: Its agent's sub-agents
+
+    @ObservationIgnored private var walk: Task<Void, Never>?
+
+    /// Has its agent put a sub-agent on screen, or its main conversation
+    /// again (nil), by pressing the keys a person would in the list the agent
+    /// draws under its prompt: each key is chosen from what the screen shows
+    /// then. Nothing is pressed while the agent has a question up, where the
+    /// same keys would answer it, or when there is no list.
+    func show(_ subAgent: SubAgent?) {
+        walk?.cancel()
+        guard agent != nil, agentStatus != .waiting else { return }
+        walk = Task { [weak self] in
+            var outside = 0
+            for _ in 0 ..< 24 {
+                guard let self, !Task.isCancelled, let raw = self.rawSurface,
+                      let panel = SubAgentPanel(screen: self.screenText(raw)),
+                      let target = panel.index(of: subAgent, among: self.subAgents)
+                else { return }
+                var key = TerminalKey.arrowDown
+                switch panel.step(to: target) {
+                case .arrived: return
+                case let .press(next): key = next
+                case .enter:
+                    // Down did not reach the list: the prompt is using it.
+                    outside += 1
+                    if outside > 4 { return }
+                }
+                _ = self.state.sendKey(key)
+                try? await Task.sleep(for: .milliseconds(key == .enter ? 350 : 120))
+            }
+        }
     }
 
     private func foregroundProcess(_ pid: pid_t, _ raw: ghostty_surface_t) -> RunningProcess? {
