@@ -88,13 +88,19 @@ struct Agent: Equatable {
         return nil
     }
 
-    /// A process's executable path and argv, from the kernel.
     private static func processArguments(_ pid: pid_t) -> (executable: String, arguments: [String]) {
+        let process = processDetails(pid)
+        return (process.executable, process.arguments)
+    }
+
+    /// A process's executable path, argv and the environment it started
+    /// with, from the kernel.
+    static func processDetails(_ pid: pid_t) -> (executable: String, arguments: [String], environment: [String: String]) {
         var mib = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = 0
-        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return ("", []) }
+        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return ("", [], [:]) }
         var bytes = [UInt8](repeating: 0, count: size)
-        guard sysctl(&mib, 3, &bytes, &size, nil, 0) == 0, size > 4 else { return ("", []) }
+        guard sysctl(&mib, 3, &bytes, &size, nil, 0) == 0, size > 4 else { return ("", [], [:]) }
         let count = Int(bytes.withUnsafeBytes { $0.load(as: Int32.self) })
 
         var index = 4
@@ -108,7 +114,14 @@ struct Agent: Equatable {
         while index < size, bytes[index] == 0 { index += 1 }
         var arguments: [String] = []
         while arguments.count < count, index < size { arguments.append(next()) }
-        return (executable, arguments)
+        // The environment follows, as NAME=value, up to an empty string.
+        var environment: [String: String] = [:]
+        while index < size {
+            let entry = next()
+            guard let equals = entry.firstIndex(of: "=") else { break }
+            environment[String(entry[..<equals])] = String(entry[entry.index(after: equals)...])
+        }
+        return (executable, arguments, environment)
     }
 }
 

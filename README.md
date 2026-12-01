@@ -16,13 +16,17 @@ What is in the code today:
   to `~/Library/Application Support/Manijarness/state.json` when the app goes to the
   background and when it quits, and reopened at launch. A restored terminal is
   a new shell in the old folder; its screen and running program do not come
-  back. A state file that cannot be read is copied to `state.unreadable.json`
+  back, except a coding agent (next). A state file that cannot be read is copied to `state.unreadable.json`
   beside it before it is replaced.
 - A warning before closing a window, and before closing a terminal, tab or
   space that has a program running.
 - A status icon on a terminal that is running a coding agent (Claude Code,
   Codex, Gemini CLI and others listed in `Sources/Manijarness/Agents.swift`), read
   from the process and from what its screen shows.
+- Agent resume: a terminal that was running Claude Code, Codex, Pi, OpenCode
+  or Cursor Agent when state
+  was saved gets its conversation back at launch, under the account it was
+  using. See [Agent resume](#agent-resume).
 - A confirmation before a paste that could run commands, and before a program
   replaces the clipboard. Programs cannot read the clipboard.
 
@@ -64,6 +68,68 @@ There is no test target yet; `swift test` reports `no tests found`.
 `swift scripts/make-icon.swift`, run from the repository root, regenerates
 `Resources/AppIcon.icns` from `Resources/logo.svg`, which is also the logo the
 sidebar shows.
+
+## Agent resume
+
+When state is saved, each terminal's foreground process is checked. If it is
+an agent with an entry in `ResumeSpec.all` (`Sources/Manijarness/Resume.swift`),
+`AgentResume.captureAll` reads from the live process:
+
+- its session (below);
+- its command and the options worth passing again (model, permission mode,
+  settings, added folders and the like). A prompt given on the command line is
+  dropped, so it is not sent twice;
+- its folder;
+- the environment that selects its account: the agent's own config variable,
+  `HOME` when it is not the user's own, and the agent's other variables that
+  the app does not itself have.
+
+At launch the restored terminal starts its shell as usual and, once the prompt
+is up, the command is typed into it, for example:
+
+```sh
+env CLAUDE_CONFIG_DIR=/Users/me/.claude-work claude --model opus --resume <id>
+```
+
+So several accounts of the same agent each come back under their own, however
+they were started: an alias, a wrapper script, an exported variable.
+
+| Agent | Account variable | How its session is found | Resumed with |
+| --- | --- | --- | --- |
+| Claude Code | `CLAUDE_CONFIG_DIR` | `sessions/<pid>.json`, which it keeps per process | `claude --resume <id>` |
+| Codex | `CODEX_HOME` | the `rollout-…-<id>.jsonl` it holds open | `codex resume <id>` |
+| Pi | `PI_CODING_AGENT_DIR` | matched (below) among `sessions/<folder>/*.jsonl` | `pi --session <file>` |
+| OpenCode | `XDG_DATA_HOME` | matched among the `session` rows of `opencode.db` for the folder | `opencode --session <id>` |
+| Cursor Agent | `HOME` | the chat's `store.db` if held open, else matched among `chats/*/*` | `cursor-agent --resume <id>` |
+
+A session named on the command line (`--resume <id>`, `codex resume <id>`) is
+used when the agent does not say otherwise.
+
+Pi, OpenCode and Cursor Agent do not record which process is in which
+session, so theirs is matched: among the sessions for the process's folder and
+account, the first one made since the process started, else the one touched
+last. The process started last chooses first and no session is given to two
+terminals, so two of the same agent in one folder each get their own.
+
+Adding an agent is one more `ResumeSpec`: where its sessions are, how to find
+the running one, which options to keep, and the words that resume it.
+
+Limits:
+
+- Credentials in the environment (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and
+  other names with KEY, TOKEN or SECRET) are never saved or typed. A session
+  that had one has its command typed but not run, so it does not start under
+  the default account; set the variable and press Return. An API key given as
+  a command-line option is dropped the same way.
+- Matching can pick the wrong session when one process has moved between
+  sessions of the same folder, and Cursor Agent's is not narrowed by folder.
+- An agent with no session yet (nothing said to it) comes back as a shell.
+- Only an agent running in the foreground of its terminal when state was last
+  saved is resumed. One that had exited comes back as a plain shell.
+- Only Claude Code has been run for real. The others were tested with
+  stand-in processes against stores laid out like the real ones.
+
+File > Resume Agents on Launch turns it off.
 
 ## Known issues and limitations
 

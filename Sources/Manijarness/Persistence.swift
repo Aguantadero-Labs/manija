@@ -58,6 +58,8 @@ struct TabSnapshot: Codable {
 /// A terminal (`cwd`), or a split (`axis` and its two `panes`).
 struct PaneSnapshot: Codable {
     var cwd: String?
+    /// The agent that was running in it, and how to resume it.
+    var agent: AgentResume?
     var axis: SplitAxis?
     var panes: [PaneSnapshot]?
 }
@@ -124,7 +126,7 @@ extension Space {
 extension PaneNode {
     @MainActor var snapshot: PaneSnapshot {
         switch self {
-        case let .leaf(terminal): PaneSnapshot(cwd: terminal.cwd)
+        case let .leaf(terminal): PaneSnapshot(cwd: terminal.cwd, agent: terminal.resume)
         case let .split(axis, first, second): PaneSnapshot(axis: axis, panes: [first.snapshot, second.snapshot])
         }
     }

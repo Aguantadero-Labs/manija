@@ -100,6 +100,7 @@ final class TerminalSession: Identifiable {
     /// its screen. Called on a timer. `seen`: the person has it in front of them.
     func refreshAgent(seen: Bool) {
         guard let raw = rawSurface else { return }
+        typeResume(raw)
         let pid = pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid(raw))
         let agent = pid > 0 ? Agent.identify(pid: pid) : nil
         if agent != self.agent { self.agent = agent }
@@ -123,6 +124,59 @@ final class TerminalSession: Identifiable {
             if agentStatus == .done, !seen { next = .done }
         }
         if next != agentStatus { agentStatus = next }
+    }
+
+    // MARK: Resuming its agent
+
+    /// The agent it had when state was saved, until it is running again.
+    @ObservationIgnored private var restored: AgentResume?
+    /// Whether that agent's command still has to be typed.
+    @ObservationIgnored private var resumePending = false
+    @ObservationIgnored private var resumeTicks = 0
+
+    /// Has the saved agent started again once the shell is ready.
+    func restore(_ agent: AgentResume) {
+        restored = agent
+        resumePending = AgentResume.isEnabled
+    }
+
+    /// How to resume the agent running in it now. Just after a restore, when
+    /// that agent has not come up yet, it is still the saved one.
+    var resume: AgentResume? {
+        // Up, but not in a session yet: the saved one is still it.
+        if agentProcess != nil { return captured ?? (resumeTicks < 240 ? restored : nil) }
+        // Past two minutes at a shell, the agent was closed or never started.
+        return resumePending || resumeTicks < 240 ? restored : nil
+    }
+
+    /// The agent in the foreground, and its process.
+    var agentProcess: (agent: Agent, pid: pid_t)? {
+        guard let raw = rawSurface else { return nil }
+        let pid = pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid(raw))
+        guard pid > 0, let agent = Agent.identify(pid: pid) else { return nil }
+        return (agent, pid)
+    }
+
+    /// What was read off that process at the last save. Every terminal's is
+    /// read together, so that no session is taken for two of them.
+    @ObservationIgnored var captured: AgentResume?
+
+    /// Types the saved agent's resume command, once the shell has drawn its
+    /// prompt. Called every half second.
+    private func typeResume(_ raw: ghostty_surface_t) {
+        guard restored != nil else { return }
+        resumeTicks += 1
+        guard resumePending, let agent = restored else { return }
+        let atPrompt = !ghostty_surface_needs_confirm_quit(raw)
+        let drawn = !screenText(raw).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        // A shell without integration never says it is at its prompt: after
+        // eight seconds, what it has drawn is taken for one.
+        guard drawn && (atPrompt || resumeTicks > 16) else { return }
+        resumePending = false
+        guard let line = agent.commandLine(from: cwd) else { return }
+        state.paste(text: line)
+        // With credentials missing it stays at the prompt for the person to run.
+        if agent.secrets?.isEmpty ?? true { _ = state.sendKey(.enter) }
     }
 
     /// Where the shell is now (it reports each `cd`), else where it started.
@@ -275,7 +329,9 @@ final class Space: Identifiable {
         if let axis = saved.axis, let panes = saved.panes, panes.count == 2 {
             return .split(axis, node(restoring: panes[0]), node(restoring: panes[1]))
         }
-        return .leaf(makeTerminal(in: saved.cwd.flatMap { isDirectory($0) ? $0 : nil }))
+        let terminal = makeTerminal(in: saved.cwd.flatMap { isDirectory($0) ? $0 : nil })
+        if let agent = saved.agent, agent.isSound, agent.isSaved, isDirectory(agent.folder) { terminal.restore(agent) }
+        return .leaf(terminal)
     }
 
     var activeTab: Tab? { tabs.first { $0.id == activeTabID } }

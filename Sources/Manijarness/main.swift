@@ -143,6 +143,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func save() {
         guard !app.windows.isEmpty else { return }
+        let terminals = app.windows.flatMap { $0.spaces.flatMap(\.terminals) }
+        let records = AgentResume.captureAll(terminals.compactMap { terminal in
+            terminal.agentProcess.map { (key: terminal.id, agent: $0.agent, pid: $0.pid) }
+        })
+        for terminal in terminals { terminal.captured = records[terminal.id] }
         AppSnapshot(
             windows: app.windows.map { $0.snapshot(frame: windows[$0.id]?.frame) },
             activeWindow: app.windows.firstIndex { $0.id == app.activeWindowID }
@@ -245,6 +250,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func nextPane() { store?.activeSpace?.focusNeighborPane(1) }
     @objc func previousPane() { store?.activeSpace?.focusNeighborPane(-1) }
 
+    @objc func toggleResumeAgents() { AgentResume.isEnabled.toggle() }
+
     @objc func selectTheme(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String else { return }
         guard let store, let palette = Palette.named(id) else { return }
@@ -273,6 +280,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case #selector(closeTerminal):
             item.title = tab != nil ? "Close Terminal" : "Close Window"
             return tab != nil || NSApp.keyWindow != nil
+        case #selector(toggleResumeAgents):
+            item.state = AgentResume.isEnabled ? .on : .off
+            return true
         case #selector(selectTheme(_:)):
             item.state = item.representedObject as? String == store?.palette.id ? .on : .off
             return store != nil
@@ -314,6 +324,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             add(m, "Split Right", #selector(splitRight), "d")
             add(m, "Split Down", #selector(splitDown), "D")
             m.addItem(.separator())
+            add(m, "Resume Agents on Launch", #selector(toggleResumeAgents), "")
+            m.addItem(.separator())
             add(m, "Close Terminal", #selector(closeTerminal), "w")
             add(m, "Close Window", #selector(NSWindow.performClose(_:)), "W")
         }
@@ -353,6 +365,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 }
 
 MainActor.assumeIsolated {
+    AgentResume.forgetLaunchingAgent()
     let app = NSApplication.shared
     let delegate = AppDelegate()
     app.delegate = delegate
