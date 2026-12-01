@@ -71,6 +71,11 @@ extension Emoji {
         return names
     }()
 
+    /// An emoji's name as a space's: "Hot Air Balloon".
+    static func title(_ emoji: String) -> String {
+        (names[emoji] ?? "").capitalized
+    }
+
     /// Emoji picked by hand, most recent first.
     static var recent: [String] {
         get { UserDefaults.standard.stringArray(forKey: "recentEmoji") ?? [] }
@@ -82,7 +87,7 @@ extension Emoji {
     }
 }
 
-/// The popover to choose a workspace's emoji from: a search field, then the
+/// The popover to choose a space's emoji from: a search field, then the
 /// recently used emoji, then all of them.
 struct EmojiGrid: View {
     let current: String

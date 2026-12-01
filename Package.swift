@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "Manija",
+    name: "Manijarness",
     platforms: [.macOS(.v14)],
     dependencies: [
         // Prebuilt libghostty (GhosttyKit.xcframework) plus AppKit/SwiftUI terminal views.
@@ -10,12 +10,12 @@ let package = Package(
     ],
     targets: [
         .executableTarget(
-            name: "Manija",
+            name: "Manijarness",
             dependencies: [
                 .product(name: "GhosttyTerminal", package: "libghostty-spm"),
                 .product(name: "GhosttyKit", package: "libghostty-spm"),
             ],
-            path: "Sources/Manija"
+            path: "Sources/Manijarness"
         ),
     ],
     swiftLanguageModes: [.v5]

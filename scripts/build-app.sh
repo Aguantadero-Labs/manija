@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds build/Manija.app from the Swift package.
+# Builds build/Manijarness.app from the Swift package.
 #   scripts/build-app.sh [debug|release]
 set -eu
 cd "$(dirname "$0")/.."
@@ -28,13 +28,13 @@ find_xcode() {
 
 if [ -n "${DEVELOPER_DIR:-}" ]; then
     if ! is_xcode "$DEVELOPER_DIR"; then
-        echo "error: DEVELOPER_DIR ($DEVELOPER_DIR) is not a full Xcode; Manija needs one to build." >&2
+        echo "error: DEVELOPER_DIR ($DEVELOPER_DIR) is not a full Xcode; Manijarness needs one to build." >&2
         exit 1
     fi
 else
     DEVELOPER_DIR="$(find_xcode)"
     if [ -z "$DEVELOPER_DIR" ]; then
-        echo "error: no full Xcode found. Manija uses SwiftUI's macros, which the Command Line Tools" >&2
+        echo "error: no full Xcode found. Manijarness uses SwiftUI's macros, which the Command Line Tools" >&2
         echo "do not include. Install Xcode, or set DEVELOPER_DIR to its Contents/Developer folder." >&2
         exit 1
     fi
@@ -45,12 +45,12 @@ echo "Building with $DEVELOPER_DIR" >&2
 swift build -c "$CONFIG"
 BIN="$(swift build -c "$CONFIG" --show-bin-path)"
 
-APP=build/Manija.app
+APP=build/Manijarness.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN/Manija" "$APP/Contents/MacOS/Manija"
+cp "$BIN/Manijarness" "$APP/Contents/MacOS/Manijarness"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
-cp Resources/AppIcon.icns Resources/logo.png "$APP/Contents/Resources/"
+cp Resources/AppIcon.icns Resources/logo.svg "$APP/Contents/Resources/"
 # The terminal's resource bundles (terminfo, shell integration).
 for bundle in "$BIN"/*.bundle; do
     [ -e "$bundle" ] && cp -R "$bundle" "$APP/Contents/Resources/"

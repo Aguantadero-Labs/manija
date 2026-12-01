@@ -1,7 +1,7 @@
 import GhosttyTerminal
 import SwiftUI
 
-/// Metrics lifted from Herdr's default "workspace" layout. Colors are per
+/// Metrics lifted from Herdr's default "space" layout. Colors are per
 /// window: views read them from the environment (`\.theme`).
 enum Theme {
     // MARK: Metrics
@@ -22,7 +22,7 @@ enum Theme {
     static let terminalFontSize: Float = 14
 
     /// The door handle, from the app bundle; absent when run unbundled.
-    static let logo: NSImage? = Bundle.main.url(forResource: "logo", withExtension: "png").flatMap(NSImage.init(contentsOf:))
+    static let logo: NSImage? = Bundle.main.url(forResource: "logo", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
 }
 
 extension Color {

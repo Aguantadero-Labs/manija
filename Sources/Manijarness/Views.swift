@@ -29,7 +29,7 @@ struct WindowContent: View {
         .background(theme.canvas)
         .ignoresSafeArea()
         // Names the window in the Window menu and Mission Control.
-        .navigationTitle(store.activeWorkspace.map { "\($0.name) — Manija" } ?? "Manija")
+        .navigationTitle(store.activeSpace.map { "\($0.name) — Manijarness" } ?? "Manijarness")
     }
 }
 
@@ -64,8 +64,8 @@ struct SidebarResizer: View {
 struct Sidebar: View {
     @Environment(\.theme) private var theme
     let store: WindowState
-    /// The workspace being dragged to a new place in the list.
-    @State private var dragging: Workspace.ID?
+    /// The space being dragged to a new place in the list.
+    @State private var dragging: Space.ID?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -76,9 +76,8 @@ struct Sidebar: View {
                         .resizable()
                         .interpolation(.high)
                         .frame(width: 20, height: 20)
-                        .clipShape(RoundedRectangle(cornerRadius: 5))
                 }
-                Text("Manija")
+                Text("Manijarness")
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(theme.foreground)
                 Spacer()
@@ -88,11 +87,11 @@ struct Sidebar: View {
             .frame(height: Theme.brandHeight)
 
             HStack {
-                Text("Workspaces")
+                Text("Spaces")
                     .font(.system(size: 11.5))
                     .foregroundStyle(theme.dim)
                 Spacer()
-                IconButton(systemName: "plus", help: "New Workspace (⌘N)") { store.newWorkspace() }
+                IconButton(systemName: "plus", help: "New Space (⌘N)") { store.newSpace() }
             }
             .padding(.leading, 16)
             .padding(.trailing, 10)
@@ -100,42 +99,42 @@ struct Sidebar: View {
 
             ScrollView {
                 VStack(spacing: 0) {
-                    ForEach(store.workspaces) { workspace in
-                      // A workspace and its tree move as one; dragging its row
-                      // over another workspace takes that one's place.
+                    ForEach(store.spaces) { space in
+                      // A space and its tree move as one; dragging its row
+                      // over another space takes that one's place.
                       VStack(spacing: 0) {
-                        WorkspaceRow(
-                            workspace: workspace,
-                            active: workspace.id == store.activeWorkspaceID,
-                            select: { store.select(workspace.id) },
-                            close: { store.askToCloseWorkspace(workspace.id) }
+                        SpaceRow(
+                            space: space,
+                            active: space.id == store.activeSpaceID,
+                            select: { store.select(space.id) },
+                            close: { store.askToCloseSpace(space.id) }
                         )
                         .onDrag {
-                            let id = workspace.id
+                            let id = space.id
                             dragging = id
-                            return WorkspaceDragItem(id) { if dragging == id { dragging = nil } }
+                            return SpaceDragItem(id) { if dragging == id { dragging = nil } }
                         }
                         // A row per tab; a split tab is its terminals, joined by tree lines.
-                        ForEach(workspace.tabs) { tab in
-                            let current = workspace.id == store.activeWorkspaceID && tab.id == workspace.activeTabID
+                        ForEach(space.tabs) { tab in
+                            let current = space.id == store.activeSpaceID && tab.id == space.activeTabID
                             let terminals = tab.terminals
                             ForEach(terminals) { terminal in
                                 TreeRow(
                                     terminal: terminal,
                                     state: terminal.state,
-                                    branch: terminals.count == 1 ? nil : terminal.id == terminals.last?.id ? .last : .middle,
+                                    place: terminals.count == 1 ? .alone : terminal.id == terminals.first?.id ? .first : terminal.id == terminals.last?.id ? .last : .middle,
                                     active: current && terminal.id == tab.focusedID,
                                     select: {
-                                        workspace.select(terminal.id)
-                                        store.select(workspace.id)
+                                        space.select(terminal.id)
+                                        store.select(space.id)
                                     },
-                                    close: { workspace.askToClose(terminal.id) }
+                                    close: { space.askToClose(terminal.id) }
                                 )
                             }
                         }
                       }
-                      .opacity(dragging == workspace.id ? 0.5 : 1)
-                      .onDrop(of: [WorkspaceDragItem.type], delegate: WorkspaceDrop(target: workspace.id, store: store, dragging: $dragging))
+                      .opacity(dragging == space.id ? 0.5 : 1)
+                      .onDrop(of: [SpaceDragItem.type], delegate: SpaceDrop(target: space.id, store: store, dragging: $dragging))
                     }
                 }
                 .padding(.horizontal, 8)
@@ -143,7 +142,7 @@ struct Sidebar: View {
             }
         }
         .background(theme.chrome)
-        // A drag let go anywhere but on a workspace tells nobody; the
+        // A drag let go anywhere but on a space tells nobody; the
         // pointer coming back with no button down means it is over.
         .onHover { _ in
             if dragging != nil, NSEvent.pressedMouseButtons == 0 { dragging = nil }
@@ -151,15 +150,15 @@ struct Sidebar: View {
     }
 }
 
-/// What a dragged workspace carries: a type of the app's own, so the drag
+/// What a dragged space carries: a type of the app's own, so the drag
 /// lands only on the sidebar and not as text in a terminal or another app.
-final class WorkspaceDragItem: NSItemProvider {
-    static let type = UTType(exportedAs: "dev.manija.workspace")
+final class SpaceDragItem: NSItemProvider {
+    static let type = UTType(exportedAs: "dev.manijarness.space")
 
     private var onEnd: (() -> Void)?
 
     /// `onEnd` runs when the drag is over, wherever it ended.
-    convenience init(_ id: Workspace.ID, onEnd: @escaping () -> Void) {
+    convenience init(_ id: Space.ID, onEnd: @escaping () -> Void) {
         self.init()
         self.onEnd = onEnd
         registerDataRepresentation(forTypeIdentifier: Self.type.identifier, visibility: .ownProcess) { completion in
@@ -179,16 +178,16 @@ final class WorkspaceDragItem: NSItemProvider {
     }
 }
 
-/// Reorders as the drag passes over each workspace, so the list shows where
+/// Reorders as the drag passes over each space, so the list shows where
 /// the drop will land.
-struct WorkspaceDrop: DropDelegate {
-    let target: Workspace.ID
+struct SpaceDrop: DropDelegate {
+    let target: Space.ID
     let store: WindowState
-    @Binding var dragging: Workspace.ID?
+    @Binding var dragging: Space.ID?
 
     func dropEntered(info _: DropInfo) {
         guard let dragging, dragging != target else { return }
-        withAnimation(.easeInOut(duration: 0.15)) { store.moveWorkspace(dragging, onto: target) }
+        withAnimation(.easeInOut(duration: 0.15)) { store.moveSpace(dragging, onto: target) }
     }
 
     func dropUpdated(info _: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
@@ -199,9 +198,9 @@ struct WorkspaceDrop: DropDelegate {
     }
 }
 
-struct WorkspaceRow: View {
+struct SpaceRow: View {
     @Environment(\.theme) private var theme
-    @Bindable var workspace: Workspace
+    @Bindable var space: Space
     let active: Bool
     let select: () -> Void
     let close: () -> Void
@@ -212,7 +211,7 @@ struct WorkspaceRow: View {
     @State private var pickingEmoji = false
 
     private func rename() {
-        draft = workspace.name
+        draft = space.name
         renaming = true
         nameFocused = true
     }
@@ -221,22 +220,22 @@ struct WorkspaceRow: View {
         guard renaming else { return }
         renaming = false
         let name = draft.trimmingCharacters(in: .whitespaces)
-        if !name.isEmpty { workspace.name = name }
-        workspace.activeTerminal?.state.requestFocus()
+        if !name.isEmpty { space.name = name }
+        space.activeTerminal?.state.requestFocus()
     }
 
     var body: some View {
         HStack(spacing: 9) {
-            Text(workspace.emoji)
+            Text(space.emoji)
                 .font(.system(size: 14))
                 .frame(width: 18, height: 18)
                 .contentShape(Rectangle())
                 .onTapGesture { pickingEmoji = true }
                 .popover(isPresented: $pickingEmoji, arrowEdge: .bottom) {
-                    EmojiGrid(current: workspace.emoji) {
-                        workspace.emoji = $0
+                    EmojiGrid(current: space.emoji) {
+                        space.emoji = $0
                         pickingEmoji = false
-                        workspace.activeTerminal?.state.requestFocus()
+                        space.activeTerminal?.state.requestFocus()
                     }
                 }
                 .help("Change Emoji")
@@ -250,7 +249,7 @@ struct WorkspaceRow: View {
                     .onExitCommand { renaming = false }
                     .onChange(of: nameFocused) { _, focused in if !focused { commit() } }
             } else {
-                Text(workspace.name)
+                Text(space.name)
                     .font(.system(size: 13))
                     .foregroundStyle(theme.foreground)
                     .lineLimit(1)
@@ -258,7 +257,7 @@ struct WorkspaceRow: View {
             }
             Spacer(minLength: 0)
             if hovered {
-                Button(action: { workspace.newTab(); select() }) {
+                Button(action: { space.newTab(); select() }) {
                     Image(systemName: "plus")
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(theme.dim)
@@ -266,7 +265,7 @@ struct WorkspaceRow: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("New Terminal in \(workspace.name)")
+                .help("New Terminal in \(space.name)")
             }
         }
         .padding(.horizontal, 8)
@@ -278,21 +277,22 @@ struct WorkspaceRow: View {
         .onHover { hovered = $0 }
         .contextMenu {
             Button("Rename…", action: rename)
-            Button("Close Workspace", action: close)
+            Button("Close Space", action: close)
         }
     }
 }
 
-/// A terminal under its workspace. A tab's only terminal is a plain row;
-/// the terminals of a split tab are joined by a tree line down their left.
+/// A terminal under its space. A tab's only terminal is a plain row. A split
+/// tab's first terminal carries the split icon, and the rest hang from it by
+/// a tree line.
 struct TreeRow: View {
     @Environment(\.theme) private var theme
-    enum Branch { case middle, last }
+    enum Place { case alone, first, middle, last }
 
     let terminal: TerminalSession
     @ObservedObject var state: TerminalViewState
-    /// Its place among a split tab's terminals; nil for a tab's only one.
-    let branch: Branch?
+    /// Its place among its tab's terminals.
+    let place: Place
     let active: Bool
     let select: () -> Void
     let close: () -> Void
@@ -300,22 +300,38 @@ struct TreeRow: View {
 
     var body: some View {
         HStack(spacing: 9) {
-            if let branch {
+            switch place {
+            case .alone:
+                Image(systemName: "terminal")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(theme.dim)
+                    .frame(width: 13)
+            case .first:
+                // The split icon, with the tree line starting under it.
+                Image(systemName: "square.grid.2x2")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(theme.dim)
+                    .frame(width: 13)
+                    .frame(maxHeight: .infinity)
+                    .overlay {
+                        Canvas { context, size in
+                            var path = Path()
+                            path.move(to: CGPoint(x: 6.5, y: size.height / 2 + 8))
+                            path.addLine(to: CGPoint(x: 6.5, y: size.height))
+                            context.stroke(path, with: .color(theme.dim.opacity(0.6)), lineWidth: 1)
+                        }
+                    }
+            case .middle, .last:
                 // ├ or └: the line runs on to the next row unless this is the last.
                 Canvas { context, size in
                     var path = Path()
                     path.move(to: CGPoint(x: 6.5, y: 0))
-                    path.addLine(to: CGPoint(x: 6.5, y: branch == .last ? size.height / 2 : size.height))
+                    path.addLine(to: CGPoint(x: 6.5, y: place == .last ? size.height / 2 : size.height))
                     path.move(to: CGPoint(x: 6.5, y: size.height / 2))
                     path.addLine(to: CGPoint(x: size.width, y: size.height / 2))
                     context.stroke(path, with: .color(theme.dim.opacity(0.6)), lineWidth: 1)
                 }
                 .frame(width: 13)
-            } else {
-                Image(systemName: "terminal")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(theme.dim)
-                    .frame(width: 13)
             }
             Text(state.title.isEmpty ? "Terminal" : state.title)
                 .font(.system(size: 13))
@@ -348,22 +364,22 @@ struct WorkArea: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let workspace = store.activeWorkspace {
-                TabBar(workspace: workspace)
+            if let space = store.activeSpace {
+                TabBar(space: space)
             } else {
                 theme.chrome.frame(height: Theme.tabBarHeight)
             }
             theme.border.frame(height: 1)
 
-            // Every terminal of every workspace stays mounted, so switching
+            // Every terminal of every space stays mounted, so switching
             // keeps its grid and scrollback; only the active one renders.
             // Each is placed by its tab's layout rather than nested in it, so
             // a split moves a terminal without rebuilding its view.
             GeometryReader { geometry in
                 ZStack(alignment: .topLeading) {
-                    ForEach(store.workspaces) { workspace in
-                        ForEach(workspace.tabs) { tab in
-                            let shown = workspace.id == store.activeWorkspaceID && tab.id == workspace.activeTabID
+                    ForEach(store.spaces) { space in
+                        ForEach(space.tabs) { tab in
+                            let shown = space.id == store.activeSpaceID && tab.id == space.activeTabID
                             let split = tab.terminals.count > 1
                             ForEach(tab.root.frames(in: CGRect(origin: .zero, size: geometry.size), gap: Theme.workPadding)) { pane in
                                 TerminalPane(
@@ -371,7 +387,7 @@ struct WorkArea: View {
                                     shown: shown,
                                     focused: split && pane.id == tab.focusedID,
                                     active: pane.id == tab.focusedID,
-                                    close: { workspace.askToClose(pane.id) }
+                                    close: { space.askToClose(pane.id) }
                                 )
                                 .frame(width: max(pane.rect.width, 1), height: max(pane.rect.height, 1))
                                 .offset(x: pane.rect.minX, y: pane.rect.minY)
@@ -380,7 +396,7 @@ struct WorkArea: View {
                             }
                         }
                     }
-                    if store.activeWorkspace?.activeTerminal == nil {
+                    if store.activeSpace?.activeTerminal == nil {
                         EmptyState(store: store)
                     }
                 }
@@ -392,26 +408,26 @@ struct WorkArea: View {
 
 struct TabBar: View {
     @Environment(\.theme) private var theme
-    let workspace: Workspace
+    let space: Space
 
     var body: some View {
         HStack(spacing: 3) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 3) {
-                    ForEach(workspace.tabs) { tab in
+                    ForEach(space.tabs) { tab in
                         if let terminal = tab.focused {
                             // Titled after the terminal that has its keyboard.
                             TabItem(
                                 state: terminal.state,
-                                active: tab.id == workspace.activeTabID,
-                                select: { workspace.selectTab(tab.id) },
-                                close: { workspace.askToCloseTab(tab.id) }
+                                active: tab.id == space.activeTabID,
+                                select: { space.selectTab(tab.id) },
+                                close: { space.askToCloseTab(tab.id) }
                             )
                         }
                     }
                 }
             }
-            IconButton(systemName: "plus", help: "New Tab (⌘T)") { workspace.newTab() }
+            IconButton(systemName: "plus", help: "New Tab (⌘T)") { space.newTab() }
         }
         .padding(.horizontal, 10)
         .frame(height: Theme.tabBarHeight)
@@ -537,11 +553,11 @@ struct EmptyState: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Text(store.activeWorkspace == nil ? "No workspace open" : "No terminals open")
+            Text(store.activeSpace == nil ? "No space open" : "No terminals open")
                 .font(.system(size: 13))
                 .foregroundStyle(theme.muted)
-            Button(store.activeWorkspace == nil ? "New Workspace  ⌘N" : "New Tab  ⌘T") {
-                if let workspace = store.activeWorkspace { workspace.newTab() } else { store.newWorkspace() }
+            Button(store.activeSpace == nil ? "New Space  ⌘N" : "New Tab  ⌘T") {
+                if let space = store.activeSpace { space.newTab() } else { store.newSpace() }
             }
             .buttonStyle(.plain)
             .font(.system(size: 12))

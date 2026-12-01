@@ -25,7 +25,7 @@ final class TerminalSession: Identifiable {
     private(set) var agentStatus: AgentStatus?
     /// What the screen said last time, kept until it says it twice.
     @ObservationIgnored private var pendingStatus: AgentStatus?
-    /// Keeps its tab's focus in step with the keyboard; set by the workspace.
+    /// Keeps its tab's focus in step with the keyboard; set by the space.
     @ObservationIgnored var focusObserver: AnyCancellable?
 
     /// Its AppKit view, once SwiftUI has made it.
@@ -238,11 +238,14 @@ final class Tab: Identifiable {
 /// terminal is wherever its shell is.
 @MainActor
 @Observable
-final class Workspace: Identifiable {
+final class Space: Identifiable {
     let id = UUID()
     var name: String
     /// Its picture in the sidebar, picked at random when it is made.
-    var emoji: String
+    /// A space still named after its emoji follows it to the new one.
+    var emoji: String {
+        didSet { if name == Emoji.title(oldValue) { name = Emoji.title(emoji) } }
+    }
     private(set) var tabs: [Tab] = []
     private(set) var activeTabID: Tab.ID?
     /// Called when its last terminal closes: the window closes it then.
@@ -256,9 +259,9 @@ final class Workspace: Identifiable {
         self.controller = controller
     }
 
-    /// A saved workspace: its tabs and splits, with a new shell per terminal
+    /// A saved space: its tabs and splits, with a new shell per terminal
     /// in the folder the old one was in.
-    convenience init(restoring saved: WorkspaceSnapshot, controller: TerminalController) {
+    convenience init(restoring saved: SpaceSnapshot, controller: TerminalController) {
         self.init(name: saved.name, emoji: saved.emoji ?? Emoji.random(), controller: controller)
         for tab in saved.savedTabs {
             let root = node(restoring: tab.layout)
@@ -368,13 +371,13 @@ final class Workspace: Identifiable {
     }
 }
 
-/// One window: its workspaces and which of them it shows.
+/// One window: its spaces and which of them it shows.
 @MainActor
 @Observable
 final class WindowState: Identifiable {
     let id = UUID()
-    private(set) var workspaces: [Workspace] = []
-    var activeWorkspaceID: Workspace.ID?
+    private(set) var spaces: [Space] = []
+    var activeSpaceID: Space.ID?
     /// Set by dragging the sidebar's edge.
     var sidebarWidth = Theme.sidebarWidth
     /// The window's theme, for its chrome and its terminals alike.
@@ -384,77 +387,77 @@ final class WindowState: Identifiable {
 
     @ObservationIgnored private let controller: TerminalController
 
-    var activeWorkspace: Workspace? {
-        workspaces.first { $0.id == activeWorkspaceID }
+    var activeSpace: Space? {
+        spaces.first { $0.id == activeSpaceID }
     }
 
-    /// A new window with one workspace, or a saved one with its workspaces.
+    /// A new window with one space, or a saved one with its spaces.
     /// `palette`: a new window's theme; a saved window brings its own.
     init(restoring saved: WindowSnapshot? = nil, palette: Palette = .dark) {
         let palette = Palette.named(saved?.theme) ?? palette
         self.palette = palette
         controller = palette.makeTerminalController()
-        for workspace in saved?.workspaces ?? [] { add(Workspace(restoring: workspace, controller: controller)) }
+        for space in saved?.spaces ?? [] { add(Space(restoring: space, controller: controller)) }
         if let width = saved?.sidebarWidth {
             sidebarWidth = min(max(width, Theme.sidebarMinWidth), Theme.sidebarMaxWidth)
         }
-        if let active = workspaces[safe: saved?.activeWorkspace ?? -1] ?? workspaces.first {
+        if let active = spaces[safe: saved?.activeSpace ?? -1] ?? spaces.first {
             select(active.id)
         } else {
-            newWorkspace()
+            newSpace()
         }
     }
 
-    /// Opens a workspace with its first terminal, named "Workspace N".
-    func newWorkspace() {
-        let taken = Set(workspaces.map(\.name))
-        let name = (1...).lazy.map { "Workspace \($0)" }.first { !taken.contains($0) }!
-        let workspace = Workspace(name: name, emoji: Emoji.random(avoiding: Set(workspaces.map(\.emoji))), controller: controller)
-        workspace.newTab()
-        add(workspace)
-        select(workspace.id)
+    /// Opens a space with its first terminal. Its emoji is random and its
+    /// name is that emoji's, so the two always go together.
+    func newSpace() {
+        let emoji = Emoji.random(avoiding: Set(spaces.map(\.emoji)))
+        let space = Space(name: Emoji.title(emoji), emoji: emoji, controller: controller)
+        space.newTab()
+        add(space)
+        select(space.id)
     }
 
-    /// A workspace lives as long as it has a terminal.
-    private func add(_ workspace: Workspace) {
-        workspace.onEmpty = { [weak self, weak workspace] in
-            guard let self, let workspace else { return }
-            self.closeWorkspace(workspace.id)
+    /// A space lives as long as it has a terminal.
+    private func add(_ space: Space) {
+        space.onEmpty = { [weak self, weak space] in
+            guard let self, let space else { return }
+            self.closeSpace(space.id)
         }
-        workspaces.append(workspace)
+        spaces.append(space)
     }
 
-    func select(_ id: Workspace.ID) {
-        activeWorkspaceID = id
-        activeWorkspace?.activeTerminal?.state.requestFocus()
+    func select(_ id: Space.ID) {
+        activeSpaceID = id
+        activeSpace?.activeTerminal?.state.requestFocus()
     }
 
-    /// Moves a workspace to where another one is; that one and those between shift over.
-    func moveWorkspace(_ id: Workspace.ID, onto target: Workspace.ID) {
-        guard let from = workspaces.firstIndex(where: { $0.id == id }),
-              let to = workspaces.firstIndex(where: { $0.id == target }), from != to
+    /// Moves a space to where another one is; that one and those between shift over.
+    func moveSpace(_ id: Space.ID, onto target: Space.ID) {
+        guard let from = spaces.firstIndex(where: { $0.id == id }),
+              let to = spaces.firstIndex(where: { $0.id == target }), from != to
         else { return }
-        workspaces.insert(workspaces.remove(at: from), at: to)
+        spaces.insert(spaces.remove(at: from), at: to)
     }
 
-    func askToCloseWorkspace(_ id: Workspace.ID) {
-        confirmClosing(workspaces.first { $0.id == id }?.terminals ?? [], what: "workspace") { self.closeWorkspace(id) }
+    func askToCloseSpace(_ id: Space.ID) {
+        confirmClosing(spaces.first { $0.id == id }?.terminals ?? [], what: "space") { self.closeSpace(id) }
     }
 
-    func closeWorkspace(_ id: Workspace.ID) {
-        guard let index = workspaces.firstIndex(where: { $0.id == id }) else { return }
-        workspaces.remove(at: index)
-        guard activeWorkspaceID == id else { return }
-        activeWorkspaceID = nil
-        if let next = workspaces[safe: index] ?? workspaces.last { select(next.id) }
+    func closeSpace(_ id: Space.ID) {
+        guard let index = spaces.firstIndex(where: { $0.id == id }) else { return }
+        spaces.remove(at: index)
+        guard activeSpaceID == id else { return }
+        activeSpaceID = nil
+        if let next = spaces[safe: index] ?? spaces.last { select(next.id) }
     }
 
-    func selectWorkspace(at index: Int) {
-        if let workspace = workspaces[safe: index] { select(workspace.id) }
+    func selectSpace(at index: Int) {
+        if let space = spaces[safe: index] { select(space.id) }
     }
 }
 
-/// The app: every open window. Windows hold workspaces, workspaces hold terminals.
+/// The app: every open window. Windows hold spaces, spaces hold terminals.
 @MainActor
 @Observable
 final class AppStore {

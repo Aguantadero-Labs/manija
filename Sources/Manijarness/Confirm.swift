@@ -67,7 +67,7 @@ private func clipboardPreview(_ text: String) -> NSView {
 
 /// Runs `close` at once when none of `terminals` has a program running;
 /// otherwise warns first, on the key window, that it would be ended.
-/// `what`: the thing being closed ("terminal", "tab", "workspace").
+/// `what`: the thing being closed ("terminal", "tab", "space").
 @MainActor
 func confirmClosing(_ terminals: [TerminalSession], what: String, then close: @escaping () -> Void) {
     let programs = terminals.compactMap(\.runningProgram)

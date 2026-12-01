@@ -1,6 +1,6 @@
-# Manija
+# Manijarness
 
-Manija is a native macOS terminal app. A window holds workspaces, a workspace
+Manijarness is a native macOS terminal app. A window holds spaces, a space
 holds tabs, and a tab holds one terminal or up to four, split once across and
 once down. The terminals are [libghostty](https://github.com/ghostty-org/ghostty)
 surfaces, through the [libghostty-spm](https://github.com/Lakr233/libghostty-spm)
@@ -8,20 +8,20 @@ package.
 
 What is in the code today:
 
-- A resizable sidebar that lists each workspace and its terminals. Workspaces
+- A resizable sidebar that lists each space and its terminals. Spaces
   can be reordered by dragging, renamed, and given an emoji.
 - A theme per window: dark, light, and a dark and a light variant of seven
   colors.
-- Windows, workspaces, tab layouts, themes and each terminal's folder are saved
-  to `~/Library/Application Support/Manija/state.json` when the app goes to the
+- Windows, spaces, tab layouts, themes and each terminal's folder are saved
+  to `~/Library/Application Support/Manijarness/state.json` when the app goes to the
   background and when it quits, and reopened at launch. A restored terminal is
   a new shell in the old folder; its screen and running program do not come
   back. A state file that cannot be read is copied to `state.unreadable.json`
   beside it before it is replaced.
 - A warning before closing a window, and before closing a terminal, tab or
-  workspace that has a program running.
+  space that has a program running.
 - A status icon on a terminal that is running a coding agent (Claude Code,
-  Codex, Gemini CLI and others listed in `Sources/Manija/Agents.swift`), read
+  Codex, Gemini CLI and others listed in `Sources/Manijarness/Agents.swift`), read
   from the process and from what its screen shows.
 - A confirmation before a paste that could run commands, and before a program
   replaces the clipboard. Programs cannot read the clipboard.
@@ -43,9 +43,9 @@ Requirements:
 To build the app bundle:
 
 ```sh
-scripts/build-app.sh          # debug, into build/Manija.app
+scripts/build-app.sh          # debug, into build/Manijarness.app
 scripts/build-app.sh release
-open build/Manija.app
+open build/Manijarness.app
 ```
 
 The script uses the Xcode that `DEVELOPER_DIR` names if it is set, else the one
@@ -62,23 +62,23 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift build
 There is no test target yet; `swift test` reports `no tests found`.
 
 `swift scripts/make-icon.swift`, run from the repository root, regenerates
-`Resources/AppIcon.icns` and `Resources/logo.png` from
-`Resources/manija-source.jpg`.
+`Resources/AppIcon.icns` from `Resources/logo.svg`, which is also the logo the
+sidebar shows.
 
 ## Known issues and limitations
 
 ### Quitting does not warn about running programs
 
-Closing a window always asks, and closing a terminal, tab or workspace asks
+Closing a window always asks, and closing a terminal, tab or space asks
 when a program is running in it. Quit (Cmd+Q) asks nothing: every shell and
 every program in every window ends at once. This affects anyone who presses
 Cmd+Q, which sits next to Cmd+W, with work running. Suggested fix: implement
-`applicationShouldTerminate` in `Sources/Manija/main.swift` and ask when any
+`applicationShouldTerminate` in `Sources/Manijarness/main.swift` and ask when any
 terminal's `runningProgram` is not nil, as `confirmClosing` does.
 
 ### The close warnings depend on a private field of the terminal package
 
-`TerminalSession.rawSurface` in `Sources/Manija/Model.swift` reads the
+`TerminalSession.rawSurface` in `Sources/Manijarness/Model.swift` reads the
 `surface` property of the package's `TerminalSurface` class by reflection
 (`Mirror`), because the package does not expose it. `Package.swift` accepts any
 libghostty-spm release from 2.2.0 up, and that package releases often. If a
@@ -94,7 +94,7 @@ least assert when the lookup fails while `state.surface` is set.
 ### Tab and split shortcuts cannot be typed on many keyboard layouts
 
 Next Tab and Previous Tab are bound to Cmd+} and Cmd+{, and Next Split and
-Previous Split to Cmd+] and Cmd+[ (`makeMenu` in `Sources/Manija/main.swift`).
+Previous Split to Cmd+] and Cmd+[ (`makeMenu` in `Sources/Manijarness/main.swift`).
 On layouts where the brackets and braces need Option, such as Spanish and
 German ISO keyboards, those combinations cannot be pressed, and the four
 commands are reachable only from the View menu. This has not been tried on such
@@ -119,7 +119,7 @@ the terminal started, treat it as idle; for bash 3.2, source the bundled
 
 - **macOS 14, 15 and 26.** The deployment target is macOS 14 and the compiler
   finds no API newer than that, but the app has only been run on macOS 27.
-  `MainWindow.placeTrafficLights` in `Sources/Manija/main.swift` moves the
+  `MainWindow.placeTrafficLights` in `Sources/Manijarness/main.swift` moves the
   window buttons by resizing AppKit's private title bar container view, which
   is laid out differently from one macOS version to the next; that is the first
   place to look if the buttons are misplaced or clipped on another version.
@@ -131,7 +131,7 @@ the terminal started, treat it as idle; for bash 3.2, source the bundled
   exercised in a running app: the paste and clipboard confirmation sheet;
   hiding the terminals of tabs that are not showing (so they take no drops or
   pointer events) and the focus hand-over that goes with it; the custom drag
-  type for reordering workspaces and the reset of a drag dropped outside the
+  type for reordering spaces and the reset of a drag dropped outside the
   sidebar; and the privacy descriptions in `Info.plist`. If dragging a
-  workspace no longer reorders the list, the drag type
-  (`WorkspaceDragItem` in `Sources/Manija/Views.swift`) is the place to look.
+  space no longer reorders the list, the drag type
+  (`SpaceDragItem` in `Sources/Manijarness/Views.swift`) is the place to look.

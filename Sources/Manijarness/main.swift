@@ -12,7 +12,7 @@ final class MainWindow: NSWindow {
             backing: .buffered,
             defer: false
         )
-        title = "Manija"
+        title = "Manijarness"
         titleVisibility = .hidden
         titlebarAppearsTransparent = true
         isReleasedWhenClosed = false
@@ -46,7 +46,8 @@ final class MainWindow: NSWindow {
         else { return }
         let height = max(Theme.brandHeight, Theme.tabBarHeight)
         container.frame = NSRect(x: 0, y: frame.height - height, width: frame.width, height: height)
-        let y = height - Theme.trafficLights.y - close.frame.height
+        // Centred on the brand row, whatever size this macOS draws the buttons at.
+        let y = height - (Theme.brandHeight + close.frame.height) / 2
         for (index, button) in [close, mini, zoom].enumerated() {
             button.setFrameOrigin(NSPoint(x: Theme.trafficLights.x + CGFloat(index) * 20, y: y))
         }
@@ -119,10 +120,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func refreshAgents() {
         for window in app.windows {
             let front = NSApp.isActive && windows[window.id]?.isKeyWindow == true
-            for workspace in window.workspaces {
-                let shown = front && workspace.id == window.activeWorkspaceID
-                for terminal in workspace.terminals {
-                    terminal.refreshAgent(seen: shown && terminal.id == workspace.activeTerminalID)
+            for space in window.spaces {
+                let shown = front && space.id == window.activeSpaceID
+                for terminal in space.terminals {
+                    terminal.refreshAgent(seen: shown && terminal.id == space.activeTerminalID)
                 }
             }
         }
@@ -167,19 +168,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func windowDidBecomeKey(_ note: Notification) {
         guard let window = note.object as? MainWindow else { return }
         app.activeWindowID = window.state.id
-        window.state.activeWorkspace?.activeTerminal?.state.requestFocus()
+        window.state.activeSpace?.activeTerminal?.state.requestFocus()
     }
 
     /// Closing a window ends every shell in it, so it always asks first.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard let window = sender as? MainWindow, !window.state.workspaces.isEmpty else { return true }
+        guard let window = sender as? MainWindow, !window.state.spaces.isEmpty else { return true }
         guard window.attachedSheet == nil else { return false }
-        let workspaces = window.state.workspaces.count
-        let terminals = window.state.workspaces.reduce(0) { $0 + $1.terminals.count }
+        let spaces = window.state.spaces.count
+        let terminals = window.state.spaces.reduce(0) { $0 + $1.terminals.count }
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Close this window?"
-        alert.informativeText = "Its \(workspaces) workspace\(workspaces == 1 ? "" : "s") and \(terminals) terminal\(terminals == 1 ? "" : "s") will be closed, and anything running in them will end."
+        alert.informativeText = "Its \(spaces) space\(spaces == 1 ? "" : "s") and \(terminals) terminal\(terminals == 1 ? "" : "s") will be closed, and anything running in them will end."
         alert.addButton(withTitle: "Close Window")
         alert.addButton(withTitle: "Cancel")
         alert.beginSheetModal(for: window) { response in
@@ -188,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return false
     }
 
-    /// Closing a window drops its workspaces, and with them their terminals.
+    /// Closing a window drops its spaces, and with them their terminals.
     func windowWillClose(_ note: Notification) {
         guard let window = note.object as? MainWindow else { return }
         // The last window closing quits the app: it is what comes back. A
@@ -221,24 +222,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.makeKeyAndOrderFront(nil)
     }
 
-    @objc func newWorkspace() {
-        if let store { store.newWorkspace() } else { newWindow() }
+    @objc func newSpace() {
+        if let store { store.newSpace() } else { newWindow() }
     }
 
     @objc func newTab() {
         guard let store else { return newWindow() }
-        if let workspace = store.activeWorkspace { workspace.newTab() } else { store.newWorkspace() }
+        if let space = store.activeSpace { space.newTab() } else { store.newSpace() }
     }
 
+    /// With nothing left to close in the window, ⌘W closes the window itself.
     @objc func closeTerminal() {
-        guard let workspace = store?.activeWorkspace, let id = workspace.activeTerminalID else { return }
-        workspace.askToClose(id)
+        guard let space = store?.activeSpace, let id = space.activeTerminalID else {
+            NSApp.keyWindow?.performClose(nil)
+            return
+        }
+        space.askToClose(id)
     }
 
-    @objc func nextTab() { store?.activeWorkspace?.selectNeighborTab(1) }
-    @objc func previousTab() { store?.activeWorkspace?.selectNeighborTab(-1) }
-    @objc func nextPane() { store?.activeWorkspace?.focusNeighborPane(1) }
-    @objc func previousPane() { store?.activeWorkspace?.focusNeighborPane(-1) }
+    @objc func nextTab() { store?.activeSpace?.selectNeighborTab(1) }
+    @objc func previousTab() { store?.activeSpace?.selectNeighborTab(-1) }
+    @objc func nextPane() { store?.activeSpace?.focusNeighborPane(1) }
+    @objc func previousPane() { store?.activeSpace?.focusNeighborPane(-1) }
 
     @objc func selectTheme(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String else { return }
@@ -252,25 +257,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// A place splits once each way; past that the split is refused with a beep.
     private func split(_ axis: SplitAxis) {
-        if store?.activeWorkspace?.split(axis) != true { NSSound.beep() }
+        if store?.activeSpace?.split(axis) != true { NSSound.beep() }
     }
-    @objc func selectWorkspace(_ sender: NSMenuItem) { store?.selectWorkspace(at: sender.tag) }
+    @objc func selectSpace(_ sender: NSMenuItem) { store?.selectSpace(at: sender.tag) }
 
     // MARK: Menu
 
     /// Greys out what cannot be done now: a split where the place is already
     /// split that way, and terminal commands with no terminal.
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        let tab = store?.activeWorkspace?.activeTab
+        let tab = store?.activeSpace?.activeTab
         switch item.action {
         case #selector(splitRight): return tab?.canSplit(.horizontal) ?? false
         case #selector(splitDown): return tab?.canSplit(.vertical) ?? false
-        case #selector(closeTerminal): return tab != nil
+        case #selector(closeTerminal):
+            item.title = tab != nil ? "Close Terminal" : "Close Window"
+            return tab != nil || NSApp.keyWindow != nil
         case #selector(selectTheme(_:)):
             item.state = item.representedObject as? String == store?.palette.id ? .on : .off
             return store != nil
         case #selector(nextPane), #selector(previousPane): return (tab?.terminals.count ?? 0) > 1
-        case #selector(nextTab), #selector(previousTab): return (store?.activeWorkspace?.tabs.count ?? 0) > 1
+        case #selector(nextTab), #selector(previousTab): return (store?.activeSpace?.tabs.count ?? 0) > 1
         default: return true
         }
     }
@@ -292,17 +299,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             item.tag = tag
         }
 
-        menu("Manija") { m in
-            add(m, "About Manija", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "")
+        menu("Manijarness") { m in
+            add(m, "About Manijarness", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "")
             m.addItem(.separator())
-            add(m, "Hide Manija", #selector(NSApplication.hide(_:)), "h")
+            add(m, "Hide Manijarness", #selector(NSApplication.hide(_:)), "h")
             add(m, "Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option])
             m.addItem(.separator())
-            add(m, "Quit Manija", #selector(NSApplication.terminate(_:)), "q")
+            add(m, "Quit Manijarness", #selector(NSApplication.terminate(_:)), "q")
         }
         menu("File") { m in
             add(m, "New Window", #selector(newWindow), "N")
-            add(m, "New Workspace", #selector(newWorkspace), "n")
+            add(m, "New Space", #selector(newSpace), "n")
             add(m, "New Tab", #selector(newTab), "t")
             add(m, "Split Right", #selector(splitRight), "d")
             add(m, "Split Down", #selector(splitDown), "D")
@@ -332,7 +339,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             add(m, "Previous Split", #selector(previousPane), "[")
             m.addItem(.separator())
             for index in 0 ..< 9 {
-                add(m, "Workspace \(index + 1)", #selector(selectWorkspace(_:)), "\(index + 1)", tag: index)
+                add(m, "Space \(index + 1)", #selector(selectSpace(_:)), "\(index + 1)", tag: index)
             }
         }
         menu("Window") { m in

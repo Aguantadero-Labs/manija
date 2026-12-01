@@ -1,7 +1,7 @@
 import AppKit
 
 /// What is written at quit and read back at launch: every window, its
-/// workspaces and where each terminal was. A terminal comes back as a fresh
+/// spaces and where each terminal was. A terminal comes back as a fresh
 /// shell in the folder it was in; its screen and running program do not.
 struct AppSnapshot: Codable {
     var windows: [WindowSnapshot]
@@ -14,11 +14,28 @@ struct WindowSnapshot: Codable {
     var sidebarWidth: CGFloat?
     /// A `Palette.id`.
     var theme: String?
-    var workspaces: [WorkspaceSnapshot]
-    var activeWorkspace: Int?
+    var spaces: [SpaceSnapshot]
+    var activeSpace: Int?
 }
 
-struct WorkspaceSnapshot: Codable {
+extension WindowSnapshot {
+    /// The keys spaces were saved under while they were called workspaces.
+    private enum EarlierKeys: String, CodingKey { case workspaces, activeWorkspace }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let earlier = try decoder.container(keyedBy: EarlierKeys.self)
+        frame = try values.decodeIfPresent(CGRect.self, forKey: .frame)
+        sidebarWidth = try values.decodeIfPresent(CGFloat.self, forKey: .sidebarWidth)
+        theme = try values.decodeIfPresent(String.self, forKey: .theme)
+        spaces = try values.decodeIfPresent([SpaceSnapshot].self, forKey: .spaces)
+            ?? earlier.decode([SpaceSnapshot].self, forKey: .workspaces)
+        activeSpace = try values.decodeIfPresent(Int.self, forKey: .activeSpace)
+            ?? earlier.decodeIfPresent(Int.self, forKey: .activeWorkspace)
+    }
+}
+
+struct SpaceSnapshot: Codable {
     var name: String
     var emoji: String?
     var tabs: [TabSnapshot]?
@@ -52,7 +69,13 @@ struct TerminalSnapshot: Codable {
 extension AppSnapshot {
     static var fileURL: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return support.appendingPathComponent("Manija/state.json")
+        let folder = support.appendingPathComponent("Manijarness")
+        // State saved under the app's earlier name, Manija, moves over once.
+        let earlier = support.appendingPathComponent("Manija")
+        if !FileManager.default.fileExists(atPath: folder.path) {
+            try? FileManager.default.moveItem(at: earlier, to: folder)
+        }
+        return folder.appendingPathComponent("state.json")
     }
 
     static func load() -> AppSnapshot? {
@@ -79,15 +102,15 @@ extension WindowState {
             frame: frame,
             sidebarWidth: sidebarWidth,
             theme: palette.id,
-            workspaces: workspaces.map(\.snapshot),
-            activeWorkspace: workspaces.firstIndex { $0.id == activeWorkspaceID }
+            spaces: spaces.map(\.snapshot),
+            activeSpace: spaces.firstIndex { $0.id == activeSpaceID }
         )
     }
 }
 
-extension Workspace {
-    var snapshot: WorkspaceSnapshot {
-        WorkspaceSnapshot(
+extension Space {
+    var snapshot: SpaceSnapshot {
+        SpaceSnapshot(
             name: name,
             emoji: emoji,
             tabs: tabs.map { tab in
