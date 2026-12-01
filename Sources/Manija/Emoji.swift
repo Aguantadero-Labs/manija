@@ -28,10 +28,37 @@ enum Emoji {
 }
 
 extension Emoji {
+    /// Every emoji that is a single character, plus the country flags: what
+    /// the picker offers. Skin tones and joined sequences (families,
+    /// professions) are left out.
+    static let all: [String] = {
+        let blocks: [ClosedRange<UInt32>] = [0x1F300 ... 0x1FAFF, 0x1F000 ... 0x1F2FF, 0x203C ... 0x3299]
+        let single = blocks.joined().compactMap { value -> String? in
+            guard let scalar = Unicode.Scalar(value), scalar.properties.isEmoji,
+                  !scalar.properties.isEmojiModifier, !(0x1F1E6 ... 0x1F1FF).contains(value) else { return nil }
+            // Those that draw as text on their own need the emoji selector.
+            return scalar.properties.isEmojiPresentation ? String(scalar) : String(scalar) + "\u{FE0F}"
+        }
+        return single + flags.map(\.emoji)
+    }()
+
+    /// A flag is its region's two letters as regional indicators.
+    private static let flags: [(emoji: String, name: String)] = Locale.Region.isoRegions.compactMap { region in
+        let code = region.identifier
+        guard code.count == 2, code.allSatisfy({ $0.isASCII && $0.isLetter }),
+              let name = Locale(identifier: "en_US").localizedString(forRegionCode: code) else { return nil }
+        let emoji = String(String.UnicodeScalarView(code.unicodeScalars.compactMap { Unicode.Scalar(0x1F1A5 + $0.value) }))
+        return (emoji, "flag \(name)".lowercased())
+    }
+
     /// Unicode's name for an emoji, lowercased: what the search matches.
-    static let names: [String: String] = Dictionary(uniqueKeysWithValues: pictures.map {
-        ($0, $0.unicodeScalars.first?.properties.name?.lowercased() ?? "")
-    })
+    static let names: [String: String] = {
+        var names = Dictionary(uniqueKeysWithValues: flags.map { ($0.emoji, $0.name) })
+        for emoji in all where names[emoji] == nil {
+            names[emoji] = emoji.unicodeScalars.first?.properties.name?.lowercased() ?? ""
+        }
+        return names
+    }()
 
     /// Emoji picked by hand, most recent first.
     static var recent: [String] {
@@ -66,7 +93,7 @@ struct EmojiGrid: View {
 
     /// Matches for the search, recently used ones first.
     private var results: [String] {
-        let matches = Emoji.pictures.filter { emoji in
+        let matches = Emoji.all.filter { emoji in
             let name = Emoji.names[emoji] ?? ""
             return words.allSatisfy(name.contains)
         }
@@ -116,7 +143,7 @@ struct EmojiGrid: View {
                             grid(recent)
                             header("All").padding(.top, 6)
                         }
-                        grid(Emoji.pictures)
+                        grid(Emoji.all)
                     }
                 }
                 .padding(Self.margin)
