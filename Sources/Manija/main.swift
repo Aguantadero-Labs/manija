@@ -90,11 +90,53 @@ final class MainWindow: NSWindow {
     /// A press in the brand row or the tab bar that has not moved yet.
     private var barPress: NSEvent?
 
+    /// A press on a tab: which tab, where, and whether it has moved far
+    /// enough to be dragging the tab along the bar.
+    private var tabPress: (tab: Tab.ID, at: NSPoint, moving: Bool)?
+
+    /// Follows a press on a tab. Once it moves, the tab goes with it to a
+    /// new place in the bar and the window stays put; let go without moving,
+    /// it was a click and the tab bar hears it as one. True when the event
+    /// was the tab's and is not to be passed on.
+    private func dragsTab(_ event: NSEvent) -> Bool {
+        let point = event.locationInWindow
+        switch event.type {
+        case .leftMouseDown:
+            guard event.clickCount == 1, attachedSheet == nil,
+                  let tab = state.tab(at: CGPoint(x: point.x, y: frame.height - point.y))
+            else { return false }
+            tabPress = (tab, point, false)
+            // The top of a tab is inside the title bar, which would drag the window.
+            isMovable = false
+            return false
+        case .leftMouseDragged:
+            guard var press = tabPress else { return false }
+            if !press.moving, abs(point.x - press.at.x) > 3 {
+                press.moving = true
+                tabPress = press
+                state.draggingTab = press.tab
+            }
+            if press.moving {
+                withAnimation(.easeInOut(duration: 0.15)) { state.dragTab(press.tab, to: point.x) }
+            }
+            return true
+        case .leftMouseUp:
+            guard tabPress != nil else { return false }
+            tabPress = nil
+            isMovable = true
+            if state.draggingTab != nil { state.draggingTab = nil }
+            return false
+        default:
+            return false
+        }
+    }
+
     /// AppKit only drags a window by its own 28pt title bar, which stops
     /// short of the bottom of the brand row and the tab bar (a toolbar would
     /// make it taller, but takes the clicks meant for the tabs). So a press
-    /// anywhere in those bars that then moves drags the window; one that does
-    /// not move stays a click on whatever is there.
+    /// anywhere in those bars that then moves drags the window, unless it is
+    /// on a tab, which it moves along the bar; one that does not move stays a
+    /// click on whatever is there.
     override func sendEvent(_ event: NSEvent) {
         if event.type == .flagsChanged { commandChanged(event.modifierFlags) }
         // The title sits inside the title bar, where AppKit answers a double
@@ -110,9 +152,10 @@ final class MainWindow: NSWindow {
             titlePress = false
             return
         }
+        if dragsTab(event) { return }
         switch event.type {
         case .leftMouseDown:
-            barPress = isInTopBars(event.locationInWindow) ? event : nil
+            barPress = tabPress == nil && isInTopBars(event.locationInWindow) ? event : nil
         case .leftMouseDragged:
             if let press = barPress,
                hypot(event.locationInWindow.x - press.locationInWindow.x, event.locationInWindow.y - press.locationInWindow.y) > 3
@@ -206,7 +249,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         })
         for terminal in terminals { terminal.captured = records[terminal.id] }
         AppSnapshot(
-            windows: app.windows.map { $0.snapshot(frame: windows[$0.id]?.frame) },
+            windows: app.windows.map { state in
+                let window = windows[state.id]
+                return state.snapshot(frame: window?.frame, desktop: window.flatMap(Desktops.name(of:)))
+            },
             activeWindow: app.windows.firstIndex { $0.id == app.activeWindowID }
         ).save()
     }
@@ -282,6 +328,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             window.center()
         }
         window.makeKeyAndOrderFront(nil)
+        // Back on the desktop it was on, if that one is still there; it has
+        // to be on screen first, so it opens here and then goes.
+        if let desktop = saved?.desktop { Desktops.move(window, to: desktop) }
     }
 
     @objc func newSpace() {

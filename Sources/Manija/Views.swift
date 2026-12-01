@@ -173,6 +173,9 @@ struct Sidebar: View {
     let store: WindowState
     /// The space being dragged to a new place in the list.
     @State private var dragging: Space.ID?
+    /// The terminal being dragged to another space, and the space it is over.
+    @State private var draggingTerminal: TerminalSession.ID?
+    @State private var terminalTarget: Space.ID?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -207,7 +210,7 @@ struct Sidebar: View {
                         .onDrag {
                             let id = space.id
                             dragging = id
-                            return SpaceDragItem(id) { if dragging == id { dragging = nil } }
+                            return DragItem(id, as: DragItem.space) { if dragging == id { dragging = nil } }
                         }
                         // A row per tab; a split tab is its terminals, joined by tree lines.
                         ForEach(space.tabs) { tab in
@@ -225,11 +228,29 @@ struct Sidebar: View {
                                     },
                                     close: { space.askToClose(terminal.id) }
                                 )
+                                .opacity(draggingTerminal == terminal.id ? 0.5 : 1)
+                                // Dragged onto another space, it moves there.
+                                .onDrag {
+                                    let id = terminal.id
+                                    draggingTerminal = id
+                                    return DragItem(id, as: DragItem.terminal) {
+                                        if draggingTerminal == id { (draggingTerminal, terminalTarget) = (nil, nil) }
+                                    }
+                                }
                             }
                         }
                       }
                       .opacity(dragging == space.id ? 0.5 : 1)
-                      .onDrop(of: [SpaceDragItem.type], delegate: SpaceDrop(target: space.id, store: store, dragging: $dragging))
+                      .overlay {
+                          // Where a terminal let go here would land.
+                          if terminalTarget == space.id {
+                              RoundedRectangle(cornerRadius: 8).strokeBorder(theme.accent, lineWidth: 1.5)
+                          }
+                      }
+                      .onDrop(of: [DragItem.space, DragItem.terminal], delegate: SpaceDrop(
+                          target: space.id, store: store, dragging: $dragging,
+                          terminal: $draggingTerminal, terminalTarget: $terminalTarget
+                      ))
                     }
                 }
                 .padding(.horizontal, 8)
@@ -240,23 +261,27 @@ struct Sidebar: View {
         // A drag let go anywhere but on a space tells nobody; the
         // pointer coming back with no button down means it is over.
         .onHover { _ in
-            if dragging != nil, NSEvent.pressedMouseButtons == 0 { dragging = nil }
+            guard NSEvent.pressedMouseButtons == 0 else { return }
+            if dragging != nil { dragging = nil }
+            if draggingTerminal != nil { (draggingTerminal, terminalTarget) = (nil, nil) }
         }
     }
 }
 
-/// What a dragged space carries: a type of the app's own, so the drag
-/// lands only on the sidebar and not as text in a terminal or another app.
-final class SpaceDragItem: NSItemProvider {
-    static let type = UTType(exportedAs: "dev.manija.space")
+/// What a space or a terminal dragged in the sidebar carries: a type of the
+/// app's own, so the drag lands only on the sidebar and not as text in a
+/// terminal or another app.
+final class DragItem: NSItemProvider {
+    static let space = UTType(exportedAs: "dev.manija.space")
+    static let terminal = UTType(exportedAs: "dev.manija.terminal")
 
     private var onEnd: (() -> Void)?
 
     /// `onEnd` runs when the drag is over, wherever it ended.
-    convenience init(_ id: Space.ID, onEnd: @escaping () -> Void) {
+    convenience init(_ id: UUID, as type: UTType, onEnd: @escaping () -> Void) {
         self.init()
         self.onEnd = onEnd
-        registerDataRepresentation(forTypeIdentifier: Self.type.identifier, visibility: .ownProcess) { completion in
+        registerDataRepresentation(forTypeIdentifier: type.identifier, visibility: .ownProcess) { completion in
             completion(Data(id.uuidString.utf8), nil)
             return nil
         }
@@ -273,22 +298,42 @@ final class SpaceDragItem: NSItemProvider {
     }
 }
 
-/// Reorders as the drag passes over each space, so the list shows where
-/// the drop will land.
+/// What a space does with a drag over it. A dragged space is reordered as
+/// it passes over each other one, so the list shows where the drop will
+/// land. A dragged terminal marks the space it is over and moves into it
+/// when let go; over its own space it does nothing.
 struct SpaceDrop: DropDelegate {
     let target: Space.ID
     let store: WindowState
     @Binding var dragging: Space.ID?
+    @Binding var terminal: TerminalSession.ID?
+    @Binding var terminalTarget: Space.ID?
+
+    /// Whether the terminal being dragged is one of another space.
+    private var takesTerminal: Bool {
+        guard let terminal, let space = store.spaces.first(where: { $0.id == target }) else { return false }
+        return !space.terminals.contains { $0.id == terminal }
+    }
 
     func dropEntered(info _: DropInfo) {
+        if takesTerminal { terminalTarget = target }
         guard let dragging, dragging != target else { return }
         withAnimation(.easeInOut(duration: 0.15)) { store.moveSpace(dragging, onto: target) }
     }
 
-    func dropUpdated(info _: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+    func dropExited(info _: DropInfo) {
+        if terminalTarget == target { terminalTarget = nil }
+    }
+
+    func dropUpdated(info _: DropInfo) -> DropProposal? {
+        DropProposal(operation: terminal != nil && !takesTerminal ? .cancel : .move)
+    }
 
     func performDrop(info _: DropInfo) -> Bool {
-        dragging = nil
+        if let terminal, takesTerminal {
+            withAnimation(.easeInOut(duration: 0.15)) { store.moveTerminal(terminal, to: target) }
+        }
+        (dragging, terminal, terminalTarget) = (nil, nil, nil)
         return true
     }
 }
@@ -475,7 +520,7 @@ struct WorkArea: View {
                 // Without the sidebar, the window buttons are over this bar.
                 .padding(.leading, store.sidebarShown ? 8 : Theme.trafficLightsInset)
                 if let space = store.activeSpace {
-                    TabBar(space: space)
+                    TabBar(store: store, space: space)
                 } else {
                     theme.chrome.frame(height: Theme.tabBarHeight)
                 }
@@ -493,24 +538,27 @@ struct WorkArea: View {
             // a split moves a terminal without rebuilding its view.
             GeometryReader { geometry in
                 ZStack(alignment: .topLeading) {
-                    ForEach(store.spaces) { space in
-                        ForEach(space.tabs) { tab in
-                            let shown = space.id == store.activeSpaceID && tab.id == space.activeTabID
-                            let split = tab.terminals.count > 1
-                            ForEach(tab.root.frames(in: CGRect(origin: .zero, size: geometry.size), gap: Theme.workPadding)) { pane in
-                                TerminalPane(
-                                    terminal: pane.terminal,
-                                    shown: shown,
-                                    focused: split && pane.id == tab.focusedID,
-                                    active: pane.id == tab.focusedID,
-                                    close: { space.askToClose(pane.id) }
-                                )
-                                .frame(width: max(pane.rect.width, 1), height: max(pane.rect.height, 1))
-                                .offset(x: pane.rect.minX, y: pane.rect.minY)
-                                .opacity(shown ? 1 : 0)
-                                .allowsHitTesting(shown)
-                            }
+                    // One list of every terminal, by its own id alone: one
+                    // moved to another space is still the same view.
+                    let placed = store.spaces.flatMap { space in
+                        space.tabs.flatMap { tab in
+                            tab.root.frames(in: CGRect(origin: .zero, size: geometry.size), gap: Theme.workPadding)
+                                .map { (space: space, tab: tab, pane: $0) }
                         }
+                    }
+                    ForEach(placed, id: \.pane.id) { space, tab, pane in
+                        let shown = space.id == store.activeSpaceID && tab.id == space.activeTabID
+                        TerminalPane(
+                            terminal: pane.terminal,
+                            shown: shown,
+                            focused: tab.terminals.count > 1 && pane.id == tab.focusedID,
+                            active: pane.id == tab.focusedID,
+                            close: { space.askToClose(pane.id) }
+                        )
+                        .frame(width: max(pane.rect.width, 1), height: max(pane.rect.height, 1))
+                        .offset(x: pane.rect.minX, y: pane.rect.minY)
+                        .opacity(shown ? 1 : 0)
+                        .allowsHitTesting(shown)
                     }
                     if store.activeSpace?.activeTerminal == nil {
                         EmptyState(store: store)
@@ -522,8 +570,12 @@ struct WorkArea: View {
     }
 }
 
+/// The tabs of the space showing. A tab is dragged along the bar to a new
+/// place; the window does the dragging (`MainWindow.sendEvent`), going by
+/// where each tab says it is drawn.
 struct TabBar: View {
     @Environment(\.theme) private var theme
+    let store: WindowState
     let space: Space
 
     var body: some View {
@@ -539,10 +591,19 @@ struct TabBar: View {
                                 select: { space.selectTab(tab.id) },
                                 close: { space.askToCloseTab(tab.id) }
                             )
+                            .opacity(store.draggingTab == tab.id ? 0.6 : 1)
+                            .background(GeometryReader { item in
+                                Color.clear
+                                    .onChange(of: item.frame(in: .global), initial: true) { _, frame in store.tabFrames[tab.id] = frame }
+                                    .onDisappear { store.tabFrames[tab.id] = nil }
+                            })
                         }
                     }
                 }
             }
+            .background(GeometryReader { strip in
+                Color.clear.onChange(of: strip.frame(in: .global), initial: true) { _, frame in store.tabStrip = frame }
+            })
             IconButton(systemName: "plus", help: "New Tab (⌘T)") { space.newTab() }
         }
         .padding(.horizontal, 10)

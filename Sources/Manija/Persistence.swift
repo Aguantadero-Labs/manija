@@ -11,6 +11,8 @@ struct AppSnapshot: Codable {
 struct WindowSnapshot: Codable {
     /// Screen coordinates, as `NSWindow.frame`.
     var frame: CGRect?
+    /// The desktop it was on, by the name macOS keeps for it (`Desktops`).
+    var desktop: String?
     /// The name the window was given by hand; nil while it goes by the app's.
     var title: String?
     var sidebarWidth: CGFloat?
@@ -33,6 +35,7 @@ extension WindowSnapshot {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         let earlier = try decoder.container(keyedBy: EarlierKeys.self)
         frame = try values.decodeIfPresent(CGRect.self, forKey: .frame)
+        desktop = try values.decodeIfPresent(String.self, forKey: .desktop)
         title = try values.decodeIfPresent(String.self, forKey: .title)
         sidebarWidth = try values.decodeIfPresent(CGFloat.self, forKey: .sidebarWidth)
         sidebarShown = try values.decodeIfPresent(Bool.self, forKey: .sidebarShown)
@@ -117,9 +120,10 @@ extension AppSnapshot {
 }
 
 extension WindowState {
-    func snapshot(frame: CGRect?) -> WindowSnapshot {
+    func snapshot(frame: CGRect?, desktop: String?) -> WindowSnapshot {
         WindowSnapshot(
             frame: frame,
+            desktop: desktop,
             title: title,
             sidebarWidth: sidebarWidth,
             sidebarShown: sidebarShown,

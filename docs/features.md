@@ -13,7 +13,13 @@ What is in the code today:
 
 - A resizable sidebar that lists each space and its terminals, shown unless
   hidden (the button at the start of the tab bar, or View > Hide Sidebar, ⌃⌘S). Spaces
-  can be reordered by dragging, renamed, and given an emoji.
+  can be reordered by dragging, renamed, and given an emoji. A terminal
+  dragged from the sidebar onto another space of the window moves there as a
+  new tab, its shell and screen as they were.
+- Tabs are reordered by dragging them along the tab bar.
+- A window comes back on the desktop (the Space of Mission Control) it was on
+  at the last quit, if that desktop is still there, and on the one in front
+  otherwise.
 - A right panel per window, hidden until asked for (the button at the end of
   the tab bar, or View > Show Right Panel, ⌥⌘B). Its Agents tab lists every
   agent in the window, the ones that need

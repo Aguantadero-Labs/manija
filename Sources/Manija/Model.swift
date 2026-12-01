@@ -501,6 +501,13 @@ final class Space: Identifiable {
     /// A new shell in `folder`, else where the active terminal is, else home.
     private func makeTerminal(in folder: String? = nil) -> TerminalSession {
         let terminal = TerminalSession(folder: folder ?? activeTerminal?.cwd ?? NSHomeDirectory(), controller: controller)
+        tie(terminal)
+        return terminal
+    }
+
+    /// Makes a terminal this space's: it is the one that hears of its shell
+    /// exiting and of it taking the keyboard.
+    private func tie(_ terminal: TerminalSession) {
         // The shell exiting (ctrl-d, `exit`) closes its terminal.
         terminal.state.onClose = { [weak self, weak terminal] _ in
             guard let self, let terminal else { return }
@@ -512,7 +519,24 @@ final class Space: Identifiable {
             let tab = self.tabs.first { $0.terminals.contains { $0.id == terminal.id } }
             if let tab, tab.focusedID != terminal.id { tab.focusedID = terminal.id }
         }
-        return terminal
+    }
+
+    /// Takes in a terminal from another space of the window, as a new tab
+    /// that is the one this space shows next. Its shell and screen are as
+    /// they were. The keyboard is not moved: this space may not be showing.
+    fileprivate func adopt(_ terminal: TerminalSession) {
+        tie(terminal)
+        let tab = Tab(root: .leaf(terminal))
+        tabs.append(tab)
+        activeTabID = tab.id
+    }
+
+    /// Moves a tab to where another one is; that one and those between shift over.
+    func moveTab(_ id: Tab.ID, onto target: Tab.ID) {
+        guard let from = tabs.firstIndex(where: { $0.id == id }),
+              let to = tabs.firstIndex(where: { $0.id == target }), from != to
+        else { return }
+        tabs.insert(tabs.remove(at: from), at: to)
     }
 
     func newTab() {
@@ -601,6 +625,43 @@ final class WindowState: Identifiable {
     /// window reads it to tell a double click on the title from one on the
     /// bar around it.
     @ObservationIgnored var titleFrame: CGRect = .zero
+    /// Where the tab bar draws each tab of the space showing, and the strip
+    /// they scroll in, from the window's top left. The window reads them to
+    /// tell a press on a tab, which may go on to move it, from one on the bar.
+    @ObservationIgnored var tabFrames: [Tab.ID: CGRect] = [:]
+    @ObservationIgnored var tabStrip: CGRect = .zero
+    /// The tab being dragged to a new place in the bar.
+    var draggingTab: Tab.ID?
+
+    /// The tab of the space showing that is drawn at a point, if it is in view.
+    func tab(at point: CGPoint) -> Tab.ID? {
+        guard tabStrip.contains(point) else { return nil }
+        return activeSpace?.tabs.first { tabFrames[$0.id]?.contains(point) == true }?.id
+    }
+
+    /// Follows a tab being dragged to `x`: it takes the place of a neighbor
+    /// once the pointer is past that neighbor's middle, so tabs of different
+    /// widths do not swap back and forth under it.
+    func dragTab(_ id: Tab.ID, to x: CGFloat) {
+        guard let space = activeSpace, let own = tabFrames[id],
+              let index = space.tabs.firstIndex(where: { $0.id == id })
+        else { return }
+        let middle = { (tab: Tab) in self.tabFrames[tab.id]?.midX }
+        // The farthest neighbor the pointer has passed the middle of, either way.
+        let after = space.tabs[(index + 1)...].last { middle($0).map { x > $0 } ?? false }
+        let before = space.tabs[..<index].first { middle($0).map { x < $0 } ?? false }
+        guard let target = after ?? before, let frame = tabFrames[target.id],
+              let to = space.tabs.firstIndex(where: { $0.id == target.id })
+        else { return }
+        // Until the bar is laid out again the frames are the old ones: move
+        // them as the tabs will move, so the next event does not undo this.
+        let step = (own.width + 3) * (to > index ? -1 : 1)
+        for passed in space.tabs[min(index, to) ... max(index, to)] where passed.id != id {
+            tabFrames[passed.id] = tabFrames[passed.id]?.offsetBy(dx: step, dy: 0)
+        }
+        tabFrames[id] = own.offsetBy(dx: to > index ? frame.maxX - own.maxX : frame.minX - own.minX, dy: 0)
+        space.moveTab(id, onto: target.id)
+    }
     /// Set by dragging the sidebar's edge.
     var sidebarWidth = Theme.sidebarWidth
     /// The sidebar can be hidden; it shows unless it was.
@@ -678,6 +739,21 @@ final class WindowState: Identifiable {
 
     func select(_ id: Space.ID) {
         activeSpaceID = id
+        activeSpace?.activeTerminal?.state.requestFocus()
+    }
+
+    /// Moves a terminal to another space, where it becomes a new tab. It
+    /// leaves its split, if it was in one, to its neighbors; a space it was
+    /// the last terminal of closes.
+    func moveTerminal(_ id: TerminalSession.ID, to target: Space.ID) {
+        guard let from = spaces.first(where: { $0.terminals.contains { $0.id == id } }), from.id != target,
+              let to = spaces.first(where: { $0.id == target }),
+              let terminal = from.terminals.first(where: { $0.id == id })
+        else { return }
+        // In its new space first: it is never without one, and never let go of.
+        to.adopt(terminal)
+        from.close(id)
+        // What the window shows now has the keyboard, whichever space that is.
         activeSpace?.activeTerminal?.state.requestFocus()
     }
 

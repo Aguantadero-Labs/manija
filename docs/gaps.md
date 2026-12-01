@@ -90,10 +90,50 @@ was on screen, and any other program that was running, are gone.
 
 The window stays open with nothing in it. Cmd+W then closes it.
 
-#### Pressing on a tab and dragging moves the window
+#### Dragging tabs and terminals was compiled, not used
 
-The whole tab bar drags the window (`MainWindow.sendEvent` in
-`Sources/Manija/main.swift`), so tabs cannot be reordered by dragging.
+Reordering tabs (`MainWindow.dragsTab` in `Sources/Manija/main.swift`,
+`WindowState.dragTab` in `Sources/Manija/Model.swift`) and dragging a terminal
+from the sidebar onto another space (`SpaceDrop` in
+`Sources/Manija/Views.swift`, `WindowState.moveTerminal`) compile and have not
+been tried in a running app. What to look at first if one misbehaves:
+
+- A tab's drag is followed by the window, from the frames each tab reports
+  (`WindowState.tabFrames`). The window is made unmovable while a tab is
+  pressed, because the top of a tab is inside AppKit's title bar; if a press
+  were ever left without its release, the window would stay unmovable until
+  the next press on a tab.
+- A moved terminal keeps its view because the work area lists every terminal
+  by its own id (`WorkArea`); were it rebuilt, its screen would come back blank.
+
+Known limits:
+
+- A tab only moves within its bar: it cannot be dragged to another space or
+  out into a window of its own, and the bar does not scroll while dragging.
+- A terminal dragged in the sidebar always lands as a new last tab of the
+  space, whatever row it is let go on. It cannot be dropped into a split, onto
+  a space of another window, or within its own space to reorder it.
+- A terminal dragged out of a split leaves the split; its neighbors take the
+  room.
+
+#### A window's desktop is remembered through calls macOS does not document
+
+AppKit cannot say which desktop a window is on or put it on one, so
+`Desktops` in `Sources/Manija/Desktops.swift` uses the window server's own
+calls (`CGSCopyManagedDisplaySpaces`, `CGSCopySpacesForWindows`,
+`CGSMoveWindowsToManagedSpace`), looked up by name. On macOS 27 an invisible
+test window was read, moved to another desktop and back with them. If a
+release drops or changes them, windows open on the desktop in front as
+before. Not tried: in the app itself across a quit; across a restart of the
+Mac (desktops are saved by the name macOS keeps for them, which is taken to
+last); with several displays. Known limits:
+
+- The window opens on the desktop in front and then goes to its own, so it
+  can be seen for a moment.
+- The window that had the keyboard at the last quit is brought forward last,
+  and macOS may switch to its desktop when it is.
+- A window in full screen, or set to show on all desktops, is saved without a
+  desktop and comes back on the one in front.
 
 ### Agent status
 
@@ -306,7 +346,7 @@ never run. What follows from this:
   type for reordering spaces and the reset of a drag dropped outside the
   sidebar; and the privacy descriptions in `Info.plist`. If dragging a
   space no longer reorders the list, the drag type
-  (`SpaceDragItem` in `Sources/Manija/Views.swift`) is the place to look.
+  (`DragItem` in `Sources/Manija/Views.swift`) is the place to look.
 - **Interactions added without being clicked through.** These compile and, where
   noted in their commits, were rendered or driven by a script, but were not
   used by hand: dragging the window by the lower part of the tab bar; dragging
@@ -417,6 +457,14 @@ The README, the website in `site/` and the workflow that publishes it.
 
 ## Decisions
 
+- **A press on a tab that moves reorders the tab; anywhere else on the bar it
+  still drags the window.** The window follows the press itself rather than
+  using drag and drop: the bar is inside the title bar, where AppKit and
+  `MainWindow.sendEvent` both take a moving press for a window drag before
+  any view could start one.
+- **A terminal moved to another space becomes a tab there and does not take
+  the window to that space.** The space it lands in will show it next; the one
+  in front stays in front.
 - **An agent's row leads with its terminal's title, not the agent's name.**
   Ten Claude Code agents all said "Claude Code" first, and what tells them
   apart is what each is doing. The title is `TerminalViewState.tabTitle`
