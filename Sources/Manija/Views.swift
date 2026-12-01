@@ -44,7 +44,7 @@ struct WindowContent: View {
         .background(theme.canvas)
         .ignoresSafeArea()
         // Names the window in the Window menu and Mission Control.
-        .navigationTitle(store.activeSpace.map { "\($0.name) — Manijarness" } ?? "Manijarness")
+        .navigationTitle(store.activeSpace.map { "\($0.name) — Manija" } ?? "Manija")
     }
 }
 
@@ -96,7 +96,7 @@ struct Sidebar: View {
                         .interpolation(.high)
                         .frame(width: 20, height: 20)
                 }
-                Text("Manijarness")
+                Text("Manija")
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(theme.foreground)
                 Spacer()
@@ -174,7 +174,7 @@ struct Sidebar: View {
 /// What a dragged space carries: a type of the app's own, so the drag
 /// lands only on the sidebar and not as text in a terminal or another app.
 final class SpaceDragItem: NSItemProvider {
-    static let type = UTType(exportedAs: "dev.manijarness.space")
+    static let type = UTType(exportedAs: "dev.manija.space")
 
     private var onEnd: (() -> Void)?
 

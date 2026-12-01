@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the production app, build/prod/Manijarness.app.
+# Builds the production app, build/prod/Manija.app.
 #
 #   scripts/build-prod.sh              build and check it
 #   scripts/build-prod.sh --install    then copy it to /Applications
@@ -40,25 +40,25 @@ umask 022
 # The build number, the commit and the date stamped on the files all come
 # from the commit being built. The reproducibility check, which builds a copy
 # that has no .git, passes them in.
-if [ -z "${MANIJARNESS_COMMIT:-}" ]; then
+if [ -z "${MANIJA_COMMIT:-}" ]; then
     if git rev-parse --git-dir >/dev/null 2>&1; then
-        MANIJARNESS_COMMIT="$(git rev-parse --short=12 HEAD)"
-        MANIJARNESS_BUILD="$(git rev-list --count HEAD)"
+        MANIJA_COMMIT="$(git rev-parse --short=12 HEAD)"
+        MANIJA_BUILD="$(git rev-list --count HEAD)"
         SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
         if [ -n "$(git status --porcelain)" ]; then
             echo "warning: there are uncommitted changes; this build is of the working tree," >&2
-            echo "         not of commit $MANIJARNESS_COMMIT alone." >&2
-            MANIJARNESS_COMMIT="$MANIJARNESS_COMMIT+changes"
+            echo "         not of commit $MANIJA_COMMIT alone." >&2
+            MANIJA_COMMIT="$MANIJA_COMMIT+changes"
         fi
     else
-        MANIJARNESS_COMMIT=unknown MANIJARNESS_BUILD=0 SOURCE_DATE_EPOCH=0
+        MANIJA_COMMIT=unknown MANIJA_BUILD=0 SOURCE_DATE_EPOCH=0
     fi
 fi
-export MANIJARNESS_COMMIT MANIJARNESS_BUILD SOURCE_DATE_EPOCH
+export MANIJA_COMMIT MANIJA_BUILD SOURCE_DATE_EPOCH
 
-STAGE=/private/tmp/manijarness-prod-build
-OUT="${MANIJARNESS_OUT:-build/prod}"
-APP="$OUT/Manijarness.app"
+STAGE=/private/tmp/manija-prod-build
+OUT="${MANIJA_OUT:-build/prod}"
+APP="$OUT/Manija.app"
 ARCHS="arm64 x86_64"
 
 rm -rf "$OUT"
@@ -93,8 +93,8 @@ build -Xswiftc -suppress-warnings >"$OUT/build.log" 2>&1 || { cat "$OUT/build.lo
 BIN="$(build --show-bin-path)"
 
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-EXE="$APP/Contents/MacOS/Manijarness"
-cp "$BIN/Manijarness" "$EXE"
+EXE="$APP/Contents/MacOS/Manija"
+cp "$BIN/Manija" "$EXE"
 
 # No symbols but the ones the dynamic linker needs, and no search path that
 # points into this machine's build folder or Xcode.
@@ -111,8 +111,8 @@ done
 
 PLIST="$APP/Contents/Info.plist"
 cp Resources/Info.plist "$PLIST"
-plutil -replace CFBundleVersion -string "$MANIJARNESS_BUILD" "$PLIST"
-plutil -insert ManijarnessCommit -string "$MANIJARNESS_COMMIT" "$PLIST"
+plutil -replace CFBundleVersion -string "$MANIJA_BUILD" "$PLIST"
+plutil -insert ManijaCommit -string "$MANIJA_COMMIT" "$PLIST"
 plutil -convert xml1 "$PLIST"
 cp Resources/AppIcon.icns Resources/logo.svg "$APP/Contents/Resources/"
 # The terminal's resource bundles (terminfo, shell integration).
@@ -129,7 +129,7 @@ find "$APP" -exec touch -h -t "$STAMP" {} +
 
 # Ad hoc: there is no Developer ID. The signature is a function of the
 # contents, so it is reproducible too.
-codesign --force --sign - --timestamp=none --identifier dev.manijarness.app "$APP" 2>"$OUT/codesign.log" ||
+codesign --force --sign - --timestamp=none --identifier dev.manija.app "$APP" 2>"$OUT/codesign.log" ||
     { cat "$OUT/codesign.log" >&2; exit 1; }
 find "$APP" -exec touch -h -t "$STAMP" {} +
 
@@ -190,7 +190,7 @@ DIGEST="$(shasum -a 256 "$OUT/manifest.txt" | cut -d' ' -f1)"
 
 VERSION="$(plutil -extract CFBundleShortVersionString raw "$PLIST")"
 {
-    echo "Manijarness $VERSION ($MANIJARNESS_BUILD), commit $MANIJARNESS_COMMIT"
+    echo "Manija $VERSION ($MANIJA_BUILD), commit $MANIJA_COMMIT"
     echo "  runs on     macOS $WANT_MIN or later, $ARCHS"
     echo "  built with  $(xcodebuild -version | tr '\n' ' ')/ $(swift --version 2>&1 | sed -n 's/.*\(Swift version [0-9.]*\).*/\1/p' | head -1) / SDK $(xcrun --sdk macosx --show-sdk-version)"
     echo "  size        $(du -sh "$APP" | cut -f1)"
@@ -200,7 +200,7 @@ VERSION="$(plutil -extract CFBundleShortVersionString raw "$PLIST")"
 if [ "$CHECK" = 1 ]; then
     echo "Building a second time to compare" >&2
     SECOND="$OUT-second"
-    MANIJARNESS_OUT="$SECOND" scripts/build-prod.sh >/dev/null 2>"$OUT/second-build.log" ||
+    MANIJA_OUT="$SECOND" scripts/build-prod.sh >/dev/null 2>"$OUT/second-build.log" ||
         { cat "$OUT/second-build.log" >&2; fail "the second build failed"; }
     # The second run removed the folder this one built in.
     trap - EXIT
@@ -214,8 +214,8 @@ if [ "$CHECK" = 1 ]; then
 fi
 
 if [ "$INSTALL" = 1 ]; then
-    DEST="${MANIJARNESS_INSTALL_DIR:-/Applications}/Manijarness.app"
-    if pgrep -f "$DEST/Contents/MacOS/Manijarness" >/dev/null 2>&1; then
+    DEST="${MANIJA_INSTALL_DIR:-/Applications}/Manija.app"
+    if pgrep -f "$DEST/Contents/MacOS/Manija" >/dev/null 2>&1; then
         fail "$DEST is running; quit it, then run this again"
     fi
     rm -rf "$DEST"

@@ -82,16 +82,10 @@ extension AppSnapshot {
         // state. Anything else, the development app or the bare binary from
         // `swift run`, keeps its own, so trying a change cannot disturb the
         // windows of the app in /Applications.
-        guard Bundle.main.bundleIdentifier == "dev.manijarness.app" else {
-            return support.appendingPathComponent("Manijarness Dev").appendingPathComponent("state.json")
+        guard Bundle.main.bundleIdentifier == "dev.manija.app" else {
+            return support.appendingPathComponent("Manija Dev").appendingPathComponent("state.json")
         }
-        let folder = support.appendingPathComponent("Manijarness")
-        // State saved under the app's earlier name, Manija, moves over once.
-        let earlier = support.appendingPathComponent("Manija")
-        if !FileManager.default.fileExists(atPath: folder.path) {
-            try? FileManager.default.moveItem(at: earlier, to: folder)
-        }
-        return folder.appendingPathComponent("state.json")
+        return support.appendingPathComponent("Manija").appendingPathComponent("state.json")
     }
 
     static func load() -> AppSnapshot? {

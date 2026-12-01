@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds the development app, build/Manijarness.app, from the Swift package.
+# Builds the development app, build/Manija.app, from the Swift package.
 #   scripts/build-app.sh [debug|release]
 #
-# It is "Manijarness Dev", with its own bundle identifier, so it keeps its
+# It is "Manija Dev", with its own bundle identifier, so it keeps its
 # state and settings apart from the production app in /Applications and both
 # can run at once. The production app comes from scripts/build-prod.sh.
 set -eu
@@ -19,14 +19,14 @@ esac
 swift build -c "$CONFIG"
 BIN="$(swift build -c "$CONFIG" --show-bin-path)"
 
-APP=build/Manijarness.app
+APP=build/Manija.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN/Manijarness" "$APP/Contents/MacOS/Manijarness"
+cp "$BIN/Manija" "$APP/Contents/MacOS/Manija"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
-plutil -replace CFBundleIdentifier -string dev.manijarness.app.dev "$APP/Contents/Info.plist"
-plutil -replace CFBundleName -string "Manijarness Dev" "$APP/Contents/Info.plist"
-plutil -replace CFBundleDisplayName -string "Manijarness Dev" "$APP/Contents/Info.plist"
+plutil -replace CFBundleIdentifier -string dev.manija.app.dev "$APP/Contents/Info.plist"
+plutil -replace CFBundleName -string "Manija Dev" "$APP/Contents/Info.plist"
+plutil -replace CFBundleDisplayName -string "Manija Dev" "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns Resources/logo.svg "$APP/Contents/Resources/"
 # The terminal's resource bundles (terminfo, shell integration).
 for bundle in "$BIN"/*.bundle; do

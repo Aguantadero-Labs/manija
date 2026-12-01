@@ -12,7 +12,7 @@ final class MainWindow: NSWindow {
             backing: .buffered,
             defer: false
         )
-        title = "Manijarness"
+        title = "Manija"
         titleVisibility = .hidden
         titlebarAppearsTransparent = true
         isReleasedWhenClosed = false
@@ -348,13 +348,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             item.tag = tag
         }
 
-        menu("Manijarness") { m in
-            add(m, "About Manijarness", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "")
+        menu("Manija") { m in
+            add(m, "About Manija", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "")
             m.addItem(.separator())
-            add(m, "Hide Manijarness", #selector(NSApplication.hide(_:)), "h")
+            add(m, "Hide Manija", #selector(NSApplication.hide(_:)), "h")
             add(m, "Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option])
             m.addItem(.separator())
-            add(m, "Quit Manijarness", #selector(NSApplication.terminate(_:)), "q")
+            add(m, "Quit Manija", #selector(NSApplication.terminate(_:)), "q")
         }
         menu("File") { m in
             add(m, "New Window", #selector(newWindow), "N")

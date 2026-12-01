@@ -18,13 +18,13 @@ find_xcode() {
 
 if [ -n "${DEVELOPER_DIR:-}" ]; then
     if ! is_xcode "$DEVELOPER_DIR"; then
-        echo "error: DEVELOPER_DIR ($DEVELOPER_DIR) is not a full Xcode; Manijarness needs one to build." >&2
+        echo "error: DEVELOPER_DIR ($DEVELOPER_DIR) is not a full Xcode; Manija needs one to build." >&2
         exit 1
     fi
 else
     DEVELOPER_DIR="$(find_xcode)"
     if [ -z "$DEVELOPER_DIR" ]; then
-        echo "error: no full Xcode found. Manijarness uses SwiftUI's macros, which the Command Line Tools" >&2
+        echo "error: no full Xcode found. Manija uses SwiftUI's macros, which the Command Line Tools" >&2
         echo "do not include. Install Xcode, or set DEVELOPER_DIR to its Contents/Developer folder." >&2
         exit 1
     fi

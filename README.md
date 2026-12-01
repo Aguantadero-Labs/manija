@@ -1,6 +1,6 @@
-# Manijarness
+# Manija
 
-Manijarness is a native macOS terminal app. A window holds spaces, a space
+Manija is a native macOS terminal app. A window holds spaces, a space
 holds tabs, and a tab holds one terminal or up to four, split once across and
 once down. The terminals are [libghostty](https://github.com/ghostty-org/ghostty)
 surfaces, through the [libghostty-spm](https://github.com/Lakr233/libghostty-spm)
@@ -23,7 +23,7 @@ What is in the code today:
 - A theme per window: dark, light, and a dark and a light variant of seven
   colors.
 - Windows, spaces, tab layouts, themes and each terminal's folder are saved
-  to `~/Library/Application Support/Manijarness/state.json` when the app goes to the
+  to `~/Library/Application Support/Manija/state.json` when the app goes to the
   background and when it quits, and reopened at launch. A restored terminal is
   a new shell in the old folder; its screen and running program do not come
   back, except a coding agent (next). A state file that cannot be read is copied to `state.unreadable.json`
@@ -31,7 +31,7 @@ What is in the code today:
 - A warning before closing a window, and before closing a terminal, tab or
   space that has a program running.
 - A status icon on a terminal that is running a coding agent (Claude Code,
-  Codex, Gemini CLI and others listed in `Sources/Manijarness/Agents.swift`), read
+  Codex, Gemini CLI and others listed in `Sources/Manija/Agents.swift`), read
   from the process and from what its screen shows.
 - Agent resume: a terminal that was running Claude Code, Codex, Pi, OpenCode
   or Cursor Agent when state
@@ -60,17 +60,17 @@ production app is the one to use.
 To build the development app:
 
 ```sh
-scripts/build-app.sh          # debug, into build/Manijarness.app
+scripts/build-app.sh          # debug, into build/Manija.app
 scripts/build-app.sh release
-open build/Manijarness.app
+open build/Manija.app
 ```
 
-It is called Manijarness Dev and has its own bundle identifier
-(`dev.manijarness.app.dev`), so its settings are its own and its state is in
-`~/Library/Application Support/Manijarness Dev/`, which rebuilding leaves
+It is called Manija Dev and has its own bundle identifier
+(`dev.manija.app.dev`), so its settings are its own and its state is in
+`~/Library/Application Support/Manija Dev/`, which rebuilding leaves
 alone. It can run beside the production app without touching that one's
 windows. Only the app with the production bundle identifier reads or writes
-`~/Library/Application Support/Manijarness/`; the bare binary from `swift run`
+`~/Library/Application Support/Manija/`; the bare binary from `swift run`
 uses the development folder too.
 
 The scripts use the Xcode that `DEVELOPER_DIR` names if it is set, else the one
@@ -82,7 +82,7 @@ signed ad hoc.
 ### The production app
 
 ```sh
-scripts/build-prod.sh                       # into build/prod/Manijarness.app
+scripts/build-prod.sh                       # into build/prod/Manija.app
 scripts/build-prod.sh --install             # and copy it to /Applications
 scripts/build-prod.sh --check-reproducible  # and build it twice, to compare
 ```
@@ -98,9 +98,9 @@ bundle, byte for byte, wherever the checkout is. The script ends by printing a
 SHA-256 for the bundle (the digest of `build/prod/manifest.txt`, which lists
 every file with its own digest and permissions); two builds are the same when
 that line is the same. To get there the script copies the sources to
-`/private/tmp/manijarness-prod-build` and compiles them there, takes the build
+`/private/tmp/manija-prod-build` and compiles them there, takes the build
 number (the count of commits), the commit recorded in `Info.plist` under
-`ManijarnessCommit`, and the dates of the files from the commit being built,
+`ManijaCommit`, and the dates of the files from the commit being built,
 and signs without a timestamp. A different Xcode gives a different binary, so
 the script prints the versions it used.
 
@@ -129,7 +129,7 @@ sidebar shows.
 ## Agent resume
 
 When state is saved, each terminal's foreground process is checked. If it is
-an agent with an entry in `ResumeSpec.all` (`Sources/Manijarness/Resume.swift`),
+an agent with an entry in `ResumeSpec.all` (`Sources/Manija/Resume.swift`),
 `AgentResume.captureAll` reads from the live process:
 
 - its session (below);

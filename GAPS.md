@@ -1,6 +1,6 @@
 # Gaps and decisions
 
-The one place for what Manijarness is known not to do, what was left for
+The one place for what Manija is known not to do, what was left for
 later, what has not been verified, and why things were built the way they
 were. The README says what the app does; this says where it stops.
 
@@ -23,12 +23,12 @@ Closing a window always asks, and closing a terminal, tab or space asks
 when a program is running in it. Quit (Cmd+Q) asks nothing: every shell and
 every program in every window ends at once. This affects anyone who presses
 Cmd+Q, which sits next to Cmd+W, with work running. Suggested fix: implement
-`applicationShouldTerminate` in `Sources/Manijarness/main.swift` and ask when any
+`applicationShouldTerminate` in `Sources/Manija/main.swift` and ask when any
 terminal's `runningProgram` is not nil, as `confirmClosing` does.
 
 #### The close warnings depend on a private field of the terminal package
 
-`TerminalSession.rawSurface` in `Sources/Manijarness/Model.swift` reads the
+`TerminalSession.rawSurface` in `Sources/Manija/Model.swift` reads the
 `surface` property of the package's `TerminalSurface` class by reflection
 (`Mirror`), because the package does not expose it. `Package.swift` accepts any
 libghostty-spm release from 2.2.0 up, and that package releases often. If a
@@ -44,7 +44,7 @@ least assert when the lookup fails while `state.surface` is set.
 #### Tab and split shortcuts cannot be typed on many keyboard layouts
 
 Next Tab and Previous Tab are bound to Cmd+} and Cmd+{, and Next Split and
-Previous Split to Cmd+] and Cmd+[ (`makeMenu` in `Sources/Manijarness/main.swift`).
+Previous Split to Cmd+] and Cmd+[ (`makeMenu` in `Sources/Manija/main.swift`).
 On layouts where the brackets and braces need Option, such as Spanish and
 German ISO keyboards, those combinations cannot be pressed, and the four
 commands are reachable only from the View menu. This has not been tried on such
@@ -68,7 +68,7 @@ the terminal started, treat it as idle; for bash 3.2, source the bundled
 #### Splits are always half and half
 
 A split divides its tab equally and has no divider to drag
-(`PaneNode.frames` in `Sources/Manijarness/Model.swift`). A tab splits at most
+(`PaneNode.frames` in `Sources/Manija/Model.swift`). A tab splits at most
 once across and once down, by design.
 
 #### A terminal's screen and scrollback do not come back
@@ -84,13 +84,13 @@ The window stays open with nothing in it. Cmd+W then closes it.
 #### Pressing on a tab and dragging moves the window
 
 The whole tab bar drags the window (`MainWindow.sendEvent` in
-`Sources/Manijarness/main.swift`), so tabs cannot be reordered by dragging.
+`Sources/Manija/main.swift`), so tabs cannot be reordered by dragging.
 
 ### Agent status
 
 #### Status is read off the screen
 
-`AgentScreen.status` in `Sources/Manijarness/Agents.swift` matches the title
+`AgentScreen.status` in `Sources/Manija/Agents.swift` matches the title
 and the last lines of the screen against one set of rules for every agent.
 "Error" is the least reliable: it needs the failure to be among the last
 lines. An agent whose wording changes can be misread until the rules follow.
@@ -117,12 +117,12 @@ lines. An agent whose wording changes can be misread until the rules follow.
   real ones.
 - **Other agents are not resumed.** Amp, Gemini CLI, Copilot CLI, Droid and
   Qwen each have a resume command; none was installed to check against. Each
-  is one more `ResumeSpec` in `Sources/Manijarness/Resume.swift`.
+  is one more `ResumeSpec` in `Sources/Manija/Resume.swift`.
 - **Started from another terminal app, the app inherits that app's
   environment.** Variables an agent passes to its children are cleared at
   startup (`AgentResume.forgetLaunchingAgent`). Others are not: cmux's
   variables and its `claude`/`codex` shims on the PATH stay, so an agent typed
-  in Manijarness goes through cmux's wrapper. Launched from the Dock or
+  in Manija goes through cmux's wrapper. Launched from the Dock or
   Finder, none of this applies.
 
 ### Right panel
@@ -159,7 +159,7 @@ lines. An agent whose wording changes can be misread until the rules follow.
 
 - **macOS 14, 15 and 26.** The deployment target is macOS 14 and the compiler
   finds no API newer than that, but the app has only been run on macOS 27.
-  `MainWindow.placeTrafficLights` in `Sources/Manijarness/main.swift` moves the
+  `MainWindow.placeTrafficLights` in `Sources/Manija/main.swift` moves the
   window buttons by resizing AppKit's private title bar container view, which
   is laid out differently from one macOS version to the next; that is the first
   place to look if the buttons are misplaced or clipped on another version.
@@ -181,7 +181,7 @@ lines. An agent whose wording changes can be misread until the rules follow.
   type for reordering spaces and the reset of a drag dropped outside the
   sidebar; and the privacy descriptions in `Info.plist`. If dragging a
   space no longer reorders the list, the drag type
-  (`SpaceDragItem` in `Sources/Manijarness/Views.swift`) is the place to look.
+  (`SpaceDragItem` in `Sources/Manija/Views.swift`) is the place to look.
 - **Interactions added without being clicked through.** These compile and, where
   noted in their commits, were rendered or driven by a script, but were not
   used by hand: dragging the window by the lower part of the tab bar; dragging
@@ -217,15 +217,15 @@ lines. An agent whose wording changes can be misread until the rules follow.
 ## Decisions
 
 - **Two apps, told apart by bundle identifier.** The development build is
-  `dev.manijarness.app.dev` and keeps its state in its own folder
-  (`AppSnapshot.fileURL` in `Sources/Manijarness/Persistence.swift`). The
+  `dev.manija.app.dev` and keeps its state in its own folder
+  (`AppSnapshot.fileURL` in `Sources/Manija/Persistence.swift`). The
   production folder is used only by the exact production identifier, so
   anything else, a bare binary included, falls to the development one. A
   change being tried, or a change to the saved format, cannot damage the
   windows of the app in /Applications. The state the development build had
   under the shared folder is now the production app's.
 - **The production build compiles in one fixed folder**,
-  `/private/tmp/manijarness-prod-build`, from a copy of the sources. Mapping
+  `/private/tmp/manija-prod-build`, from a copy of the sources. Mapping
   paths away with compiler options was not enough: in release builds the
   compiler still writes the length of a source file's full path into the code
   (seen at a `DispatchQueue.sync` call in libghostty-spm), so the same sources
