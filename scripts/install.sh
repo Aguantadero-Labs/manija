@@ -1,7 +1,7 @@
 #!/bin/sh
 # Downloads the latest release of Manija and puts it in /Applications.
 #
-#   curl -fsSL https://raw.githubusercontent.com/sergiokas/manija/main/scripts/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Aguantadero-Labs/manija/main/scripts/install.sh | sh
 #
 # Manija is not notarized by Apple, so a copy downloaded with a browser is
 # held back by macOS until it is allowed in System Settings. What curl
@@ -14,7 +14,7 @@
 #   MANIJA_BASE_URL      where the release's files are, not GitHub
 set -eu
 
-REPO=sergiokas/manija
+REPO=Aguantadero-Labs/manija
 
 fail() { echo "error: $*" >&2; exit 1; }
 

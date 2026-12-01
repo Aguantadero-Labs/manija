@@ -79,7 +79,7 @@ ways to get it. The app is not notarized by Apple (there is no paid developer
 account behind it), which is why the first one takes extra steps.
 
 **Download it.** Get `Manija-<version>.zip` from the
-[latest release](https://github.com/sergiokas/manija/releases/latest), unzip it
+[latest release](https://github.com/Aguantadero-Labs/manija/releases/latest), unzip it
 and move Manija to Applications. The first time, macOS will not open it:
 
 1. Open Manija. macOS says it could not verify the app; choose **Done**.
@@ -90,7 +90,7 @@ and move Manija to Applications. The first time, macOS will not open it:
 **Or install it from a terminal:**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/sergiokas/manija/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Aguantadero-Labs/manija/main/scripts/install.sh | sh
 ```
 
 This downloads the same zip, checks it and puts the app in /Applications,
