@@ -1,0 +1,352 @@
+import AppKit
+import SwiftUI
+
+/// The main window: content under a transparent title bar, with the window
+/// buttons moved to where Herdr keeps them.
+final class MainWindow: NSWindow {
+    init(store: WindowState) {
+        state = store
+        super.init(
+            contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        title = "Manija"
+        titleVisibility = .hidden
+        titlebarAppearsTransparent = true
+        isReleasedWhenClosed = false
+        minSize = NSSize(width: 640, height: 400)
+        applyTheme()
+        contentView = NSHostingView(rootView: RootView(store: store))
+    }
+
+    let state: WindowState
+
+    /// The window's own share of the theme: what shows behind and around the content.
+    func applyTheme() {
+        backgroundColor = NSColor(Color(hex: state.palette.canvas))
+        appearance = NSAppearance(named: state.palette.isDark ? .darkAqua : .aqua)
+    }
+
+    override func layoutIfNeeded() {
+        super.layoutIfNeeded()
+        placeTrafficLights()
+    }
+
+    /// AppKit lays the buttons out itself on every resize, so this runs after
+    /// each layout. The title bar's view grows to hold them where Herdr has them.
+    func placeTrafficLights() {
+        guard !styleMask.contains(.fullScreen),
+              let close = standardWindowButton(.closeButton),
+              let mini = standardWindowButton(.miniaturizeButton),
+              let zoom = standardWindowButton(.zoomButton),
+              let bar = close.superview,
+              let container = bar.superview
+        else { return }
+        let height = max(Theme.brandHeight, Theme.tabBarHeight)
+        container.frame = NSRect(x: 0, y: frame.height - height, width: frame.width, height: height)
+        let y = height - Theme.trafficLights.y - close.frame.height
+        for (index, button) in [close, mini, zoom].enumerated() {
+            button.setFrameOrigin(NSPoint(x: Theme.trafficLights.x + CGFloat(index) * 20, y: y))
+        }
+    }
+
+    // MARK: Dragging by the top bars
+
+    /// A press in the brand row or the tab bar that has not moved yet.
+    private var barPress: NSEvent?
+
+    /// AppKit only drags a window by its own 28pt title bar, which stops
+    /// short of the bottom of the brand row and the tab bar (a toolbar would
+    /// make it taller, but takes the clicks meant for the tabs). So a press
+    /// anywhere in those bars that then moves drags the window; one that does
+    /// not move stays a click on whatever is there.
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown:
+            barPress = isInTopBars(event.locationInWindow) ? event : nil
+        case .leftMouseDragged:
+            if let press = barPress,
+               hypot(event.locationInWindow.x - press.locationInWindow.x, event.locationInWindow.y - press.locationInWindow.y) > 3
+            {
+                barPress = nil
+                performDrag(with: event)
+                return
+            }
+        case .leftMouseUp:
+            barPress = nil
+        default:
+            break
+        }
+        super.sendEvent(event)
+    }
+
+    private func isInTopBars(_ point: NSPoint) -> Bool {
+        guard !styleMask.contains(.fullScreen), attachedSheet == nil else { return false }
+        // The sidebar's edge is dragged to resize it, all the way up.
+        if abs(point.x - state.sidebarWidth) <= 5 { return false }
+        let fromTop = frame.height - point.y
+        return fromTop <= (point.x < state.sidebarWidth ? Theme.brandHeight : Theme.tabBarHeight)
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
+    let app = AppStore()
+    /// The AppKit window showing each `WindowState`, by its id.
+    private var windows: [WindowState.ID: MainWindow] = [:]
+
+    /// The key window's state: what the menu commands act on.
+    private var store: WindowState? { app.activeWindow }
+
+    func applicationDidFinishLaunching(_: Notification) {
+        NSApp.mainMenu = makeMenu()
+        restore()
+        NSApp.activate(ignoringOtherApps: true)
+        agentTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshAgents() }
+        }
+    }
+
+    // MARK: Agents
+
+    private var agentTimer: Timer?
+
+    /// Updates every terminal's agent status. A terminal counts as seen while
+    /// it has the keyboard in the key window of the frontmost app.
+    private func refreshAgents() {
+        for window in app.windows {
+            let front = NSApp.isActive && windows[window.id]?.isKeyWindow == true
+            for workspace in window.workspaces {
+                let shown = front && workspace.id == window.activeWorkspaceID
+                for terminal in workspace.terminals {
+                    terminal.refreshAgent(seen: shown && terminal.id == workspace.activeTerminalID)
+                }
+            }
+        }
+    }
+
+    // MARK: Saved state
+
+    /// Reopens what was open at the last quit, or one new window.
+    private func restore() {
+        let saved = AppSnapshot.load()
+        for window in saved?.windows ?? [] { openWindow(restoring: window) }
+        if windows.isEmpty { return newWindow() }
+        if let active = app.windows[safe: saved?.activeWindow ?? -1] {
+            windows[active.id]?.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    private func save() {
+        guard !app.windows.isEmpty else { return }
+        AppSnapshot(
+            windows: app.windows.map { $0.snapshot(frame: windows[$0.id]?.frame) },
+            activeWindow: app.windows.firstIndex { $0.id == app.activeWindowID }
+        ).save()
+    }
+
+    /// Quitting closes every window after this; those closes must not save over it.
+    private var terminating = false
+
+    func applicationWillTerminate(_: Notification) {
+        save()
+        terminating = true
+    }
+    /// Also when the app goes to the background, so a crash loses little.
+    func applicationDidResignActive(_: Notification) { save() }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool { true }
+
+    func windowDidResize(_ note: Notification) { (note.object as? MainWindow)?.placeTrafficLights() }
+    func windowDidExitFullScreen(_ note: Notification) { (note.object as? MainWindow)?.placeTrafficLights() }
+
+    func windowDidBecomeKey(_ note: Notification) {
+        guard let window = note.object as? MainWindow else { return }
+        app.activeWindowID = window.state.id
+        window.state.activeWorkspace?.activeTerminal?.state.requestFocus()
+    }
+
+    /// Closing a window ends every shell in it, so it always asks first.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard let window = sender as? MainWindow, !window.state.workspaces.isEmpty else { return true }
+        guard window.attachedSheet == nil else { return false }
+        let workspaces = window.state.workspaces.count
+        let terminals = window.state.workspaces.reduce(0) { $0 + $1.terminals.count }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Close this window?"
+        alert.informativeText = "Its \(workspaces) workspace\(workspaces == 1 ? "" : "s") and \(terminals) terminal\(terminals == 1 ? "" : "s") will be closed, and anything running in them will end."
+        alert.addButton(withTitle: "Close Window")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { response in
+            if response == .alertFirstButtonReturn { window.close() }
+        }
+        return false
+    }
+
+    /// Closing a window drops its workspaces, and with them their terminals.
+    func windowWillClose(_ note: Notification) {
+        guard let window = note.object as? MainWindow else { return }
+        // The last window closing quits the app: it is what comes back. A
+        // window closed while others stay open is closed for good.
+        if windows.count == 1, !terminating { save() }
+        windows[window.state.id] = nil
+        app.closeWindow(window.state.id)
+    }
+
+    // MARK: Actions
+
+    @objc func newWindow() { openWindow(restoring: nil) }
+
+    private func openWindow(restoring saved: WindowSnapshot?) {
+        let key = NSApp.keyWindow
+        let state = app.newWindow(restoring: saved)
+        let window = MainWindow(store: state)
+        window.delegate = self
+        windows[state.id] = window
+        if let frame = saved?.frame, NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) {
+            // A saved window comes back where it was, unless that screen is gone.
+            window.setFrame(frame, display: false)
+        } else if let key {
+            // A new one steps down from the key window.
+            window.setFrame(key.frame, display: false)
+            window.setFrameTopLeftPoint(window.cascadeTopLeft(from: key.cascadeTopLeft(from: .zero)))
+        } else {
+            window.center()
+        }
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    @objc func newWorkspace() {
+        if let store { store.newWorkspace() } else { newWindow() }
+    }
+
+    @objc func newTab() {
+        guard let store else { return newWindow() }
+        if let workspace = store.activeWorkspace { workspace.newTab() } else { store.newWorkspace() }
+    }
+
+    @objc func closeTerminal() {
+        guard let workspace = store?.activeWorkspace, let id = workspace.activeTerminalID else { return }
+        workspace.askToClose(id)
+    }
+
+    @objc func nextTab() { store?.activeWorkspace?.selectNeighborTab(1) }
+    @objc func previousTab() { store?.activeWorkspace?.selectNeighborTab(-1) }
+    @objc func nextPane() { store?.activeWorkspace?.focusNeighborPane(1) }
+    @objc func previousPane() { store?.activeWorkspace?.focusNeighborPane(-1) }
+
+    @objc func selectTheme(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        guard let store, let palette = Palette.named(id) else { return }
+        store.palette = palette
+        windows[store.id]?.applyTheme()
+    }
+
+    @objc func splitRight() { split(.horizontal) }
+    @objc func splitDown() { split(.vertical) }
+
+    /// A place splits once each way; past that the split is refused with a beep.
+    private func split(_ axis: SplitAxis) {
+        if store?.activeWorkspace?.split(axis) != true { NSSound.beep() }
+    }
+    @objc func selectWorkspace(_ sender: NSMenuItem) { store?.selectWorkspace(at: sender.tag) }
+
+    // MARK: Menu
+
+    /// Greys out what cannot be done now: a split where the place is already
+    /// split that way, and terminal commands with no terminal.
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        let tab = store?.activeWorkspace?.activeTab
+        switch item.action {
+        case #selector(splitRight): return tab?.canSplit(.horizontal) ?? false
+        case #selector(splitDown): return tab?.canSplit(.vertical) ?? false
+        case #selector(closeTerminal): return tab != nil
+        case #selector(selectTheme(_:)):
+            item.state = item.representedObject as? String == store?.palette.id ? .on : .off
+            return store != nil
+        case #selector(nextPane), #selector(previousPane): return (tab?.terminals.count ?? 0) > 1
+        case #selector(nextTab), #selector(previousTab): return (store?.activeWorkspace?.tabs.count ?? 0) > 1
+        default: return true
+        }
+    }
+
+    private func makeMenu() -> NSMenu {
+        let main = NSMenu()
+        func menu(_ title: String, _ build: (NSMenu) -> Void) {
+            let item = NSMenuItem()
+            let submenu = NSMenu(title: title)
+            build(submenu)
+            item.submenu = submenu
+            main.addItem(item)
+        }
+        // A shifted shortcut is spelled with its shifted character ("D", "}"):
+        // that is what the key event carries, and AppKit shows it as ⇧⌘.
+        func add(_ menu: NSMenu, _ title: String, _ action: Selector, _ key: String, _ mods: NSEvent.ModifierFlags = .command, tag: Int = 0) {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
+            item.keyEquivalentModifierMask = mods
+            item.tag = tag
+        }
+
+        menu("Manija") { m in
+            add(m, "About Manija", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "")
+            m.addItem(.separator())
+            add(m, "Hide Manija", #selector(NSApplication.hide(_:)), "h")
+            add(m, "Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option])
+            m.addItem(.separator())
+            add(m, "Quit Manija", #selector(NSApplication.terminate(_:)), "q")
+        }
+        menu("File") { m in
+            add(m, "New Window", #selector(newWindow), "N")
+            add(m, "New Workspace", #selector(newWorkspace), "n")
+            add(m, "New Tab", #selector(newTab), "t")
+            add(m, "Split Right", #selector(splitRight), "d")
+            add(m, "Split Down", #selector(splitDown), "D")
+            m.addItem(.separator())
+            add(m, "Close Terminal", #selector(closeTerminal), "w")
+            add(m, "Close Window", #selector(NSWindow.performClose(_:)), "W")
+        }
+        menu("Edit") { m in
+            // Sent down the responder chain; the terminal view answers them.
+            add(m, "Copy", Selector(("copy:")), "c")
+            add(m, "Paste", Selector(("paste:")), "v")
+            add(m, "Select All", Selector(("selectAll:")), "a")
+        }
+        menu("View") { m in
+            let themes = NSMenu(title: "Theme")
+            for (index, palette) in Palette.all.enumerated() {
+                // The plain pair, then each color's pair, set apart.
+                if index >= 2, index % 2 == 0 { themes.addItem(.separator()) }
+                let item = themes.addItem(withTitle: palette.name, action: #selector(selectTheme(_:)), keyEquivalent: "")
+                item.representedObject = palette.id
+            }
+            m.addItem(withTitle: "Theme", action: nil, keyEquivalent: "").submenu = themes
+            m.addItem(.separator())
+            add(m, "Next Tab", #selector(nextTab), "}")
+            add(m, "Previous Tab", #selector(previousTab), "{")
+            add(m, "Next Split", #selector(nextPane), "]")
+            add(m, "Previous Split", #selector(previousPane), "[")
+            m.addItem(.separator())
+            for index in 0 ..< 9 {
+                add(m, "Workspace \(index + 1)", #selector(selectWorkspace(_:)), "\(index + 1)", tag: index)
+            }
+        }
+        menu("Window") { m in
+            add(m, "Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")
+            add(m, "Zoom", #selector(NSWindow.performZoom(_:)), "")
+            add(m, "Toggle Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])
+            NSApp.windowsMenu = m
+        }
+        return main
+    }
+}
+
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    let delegate = AppDelegate()
+    app.delegate = delegate
+    app.setActivationPolicy(.regular)
+    app.run()
+}

@@ -1,0 +1,61 @@
+import GhosttyTerminal
+import SwiftUI
+
+/// Metrics lifted from Herdr's default "workspace" layout. Colors are per
+/// window: views read them from the environment (`\.theme`).
+enum Theme {
+    // MARK: Metrics
+
+    static let sidebarWidth: CGFloat = 268
+    static let sidebarMinWidth: CGFloat = 180
+    static let sidebarMaxWidth: CGFloat = 480
+    static let brandHeight: CGFloat = 46
+    static let tabBarHeight: CGFloat = 42
+    static let paneHeaderHeight: CGFloat = 30
+    static let paneRadius: CGFloat = 10
+    static let workPadding: CGFloat = 8
+    /// Top-left of the close button, from the window's top-left corner.
+    static let trafficLights = CGPoint(x: 16, y: 18)
+    /// Room the brand row leaves for the window buttons.
+    static let trafficLightsInset: CGFloat = 76
+
+    static let terminalFontSize: Float = 14
+
+    /// The door handle, from the app bundle; absent when run unbundled.
+    static let logo: NSImage? = Bundle.main.url(forResource: "logo", withExtension: "png").flatMap(NSImage.init(contentsOf:))
+}
+
+extension Color {
+    init(hex: UInt32) {
+        self.init(
+            .sRGB,
+            red: Double((hex >> 16) & 0xFF) / 255,
+            green: Double((hex >> 8) & 0xFF) / 255,
+            blue: Double(hex & 0xFF) / 255
+        )
+    }
+}
+
+/// Herdr's small square button: 26pt, radius 6, hover fill.
+struct IconButton: View {
+    @Environment(\.theme) private var theme
+    let systemName: String
+    var size: CGFloat = 12
+    var help: String = ""
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: size, weight: .medium))
+                .foregroundStyle(hovered ? theme.foreground : theme.dim)
+                .frame(width: 26, height: 26)
+                .background(hovered ? theme.hover : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help(help)
+    }
+}
