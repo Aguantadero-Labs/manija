@@ -1,0 +1,213 @@
+# Gaps and decisions
+
+The one place for what Manijarness is known not to do, what was left for
+later, what has not been verified, and why things were built the way they
+were. The README says what the app does; this says where it stops.
+
+How to use it:
+
+- When something is knowingly left out, deferred or unverified, add it here
+  in the same change, under its area. Say what happens today, who it affects
+  and where a fix would start.
+- When a gap is closed, delete its entry.
+- When a choice is made between real alternatives, add it under
+  [Decisions](#decisions) with the reason, so it is not reopened by accident.
+
+## Gaps
+
+### Windows, tabs and terminals
+
+#### Quitting does not warn about running programs
+
+Closing a window always asks, and closing a terminal, tab or space asks
+when a program is running in it. Quit (Cmd+Q) asks nothing: every shell and
+every program in every window ends at once. This affects anyone who presses
+Cmd+Q, which sits next to Cmd+W, with work running. Suggested fix: implement
+`applicationShouldTerminate` in `Sources/Manijarness/main.swift` and ask when any
+terminal's `runningProgram` is not nil, as `confirmClosing` does.
+
+#### The close warnings depend on a private field of the terminal package
+
+`TerminalSession.rawSurface` in `Sources/Manijarness/Model.swift` reads the
+`surface` property of the package's `TerminalSurface` class by reflection
+(`Mirror`), because the package does not expose it. `Package.swift` accepts any
+libghostty-spm release from 2.2.0 up, and that package releases often. If a
+release renames or restructures the field, the lookup returns nil without any
+error; then no terminal is ever reported as having a program running, so the
+close warnings stop appearing and the agent status icons disappear.
+`Package.resolved` pins the revision for now, so this happens only after a
+`swift package update`. Suggested fix: pin the package with `exact:`, and move
+to its public API where there is one (`TerminalView.foregroundPid` gives the
+foreground process); ask upstream for a public accessor for the rest, or at
+least assert when the lookup fails while `state.surface` is set.
+
+#### Tab and split shortcuts cannot be typed on many keyboard layouts
+
+Next Tab and Previous Tab are bound to Cmd+} and Cmd+{, and Next Split and
+Previous Split to Cmd+] and Cmd+[ (`makeMenu` in `Sources/Manijarness/main.swift`).
+On layouts where the brackets and braces need Option, such as Spanish and
+German ISO keyboards, those combinations cannot be pressed, and the four
+commands are reachable only from the View menu. This has not been tried on such
+a keyboard; it follows from how AppKit matches key equivalents. Suggested fix:
+add shortcuts that do not depend on the layout, such as Ctrl+Tab and
+Ctrl+Shift+Tab for tabs and Cmd+Option+arrows for splits.
+
+#### fish, and the bash that ships with macOS, get a warning on every close and lose their folder
+
+Whether a terminal "has a program running", and which folder its shell is in,
+both come from the shell integration that libghostty-spm bundles. That covers
+zsh and bash 4 or later only. In fish, in `/bin/bash` 3.2, and in any other
+shell, the terminal always counts as busy, so every close asks ("“fish” is
+still running in it"), and the folder is not reported, so new tabs, splits and
+restored terminals open in the folder the terminal started in rather than where
+the shell has moved to. A shell that reports its folder itself (OSC 7) keeps
+the folder part. Suggested fix: when the foreground process is the shell that
+the terminal started, treat it as idle; for bash 3.2, source the bundled
+`ghostty.bash` from `.bashrc`.
+
+#### Splits are always half and half
+
+A split divides its tab equally and has no divider to drag
+(`PaneNode.frames` in `Sources/Manijarness/Model.swift`). A tab splits at most
+once across and once down, by design.
+
+#### A terminal's screen and scrollback do not come back
+
+A restored terminal is a new shell in the old folder. Only an agent's
+conversation is brought back (see [Agent resume](#agent-resume)); output that
+was on screen, and any other program that was running, are gone.
+
+#### Closing the last space leaves an empty window
+
+The window stays open with nothing in it. Cmd+W then closes it.
+
+#### Pressing on a tab and dragging moves the window
+
+The whole tab bar drags the window (`MainWindow.sendEvent` in
+`Sources/Manijarness/main.swift`), so tabs cannot be reordered by dragging.
+
+### Agent status
+
+#### Status is read off the screen
+
+`AgentScreen.status` in `Sources/Manijarness/Agents.swift` matches the title
+and the last lines of the screen against one set of rules for every agent.
+"Error" is the least reliable: it needs the failure to be among the last
+lines. An agent whose wording changes can be misread until the rules follow.
+
+### Agent resume
+
+- **Credentials are never saved or typed.** Variables with KEY, TOKEN or
+  SECRET in the name (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) are recorded by
+  name only. A session that had one has its command typed but not run, so it
+  does not start under the default account; set the variable and press
+  Return. An API key given as a command-line option is dropped the same way.
+  Keeping them in the Keychain would close this.
+- **Pi, OpenCode and Cursor Agent are matched, not known.** None records which
+  process is in which session. The match can pick the wrong one when a process
+  has moved between sessions of the same folder, and Cursor Agent's is not
+  narrowed by folder at all.
+- **An agent with no session yet** (nothing said to it) comes back as a shell.
+  For Claude Code this is checked against its transcript on disk.
+- **Only an agent in the foreground when state was last saved is resumed.**
+  One that had exited comes back as a plain shell.
+- **Only Claude Code has been resumed for real.** Codex is written from its
+  file layout and has never run against a live Codex; Pi, OpenCode and Cursor
+  Agent were tested with stand-in processes against stores laid out like the
+  real ones.
+- **Other agents are not resumed.** Amp, Gemini CLI, Copilot CLI, Droid and
+  Qwen each have a resume command; none was installed to check against. Each
+  is one more `ResumeSpec` in `Sources/Manijarness/Resume.swift`.
+- **Started from another terminal app, the app inherits that app's
+  environment.** Variables an agent passes to its children are cleared at
+  startup (`AgentResume.forgetLaunchingAgent`). Others are not: cmux's
+  variables and its `claude`/`codex` shims on the PATH stay, so an agent typed
+  in Manijarness goes through cmux's wrapper. Launched from the Dock or
+  Finder, none of this applies.
+
+### Right panel
+
+- **Processes lists the foreground program only.** A job in the background
+  (`&`, Ctrl-Z) is not listed, since the shell is back at its prompt. A shell
+  started by hand inside another shows as a process unless it has the shell
+  integration.
+- **Processes shortens only the executable.** A long path given as an argument
+  is shown as typed and cut off at the end of the line.
+- **Git follows the agent's folder, when the agent says where it is.** For
+  Claude Code that is the folder in its session file, so a session that moved
+  into a worktree shows the worktree. For other agents it is the process's own
+  folder. An agent that stays in the main clone and works on a worktree
+  elsewhere (`git -C …`) cannot be told apart, and the tab shows the main
+  clone.
+- **Git re-reads every 3 seconds while its tab is showing**, with no way to
+  turn that off. On a very large repository each `git status` may be felt.
+- **Git is read-only.** No staging, committing or discarding. A diff is plain
+  unified text, cut off after 400 lines.
+- **Agents and Processes cover the window only**, not the other windows.
+
+### Emoji
+
+- **The picker leaves out skin tones and joined emoji** (families,
+  professions). It lists single-character emoji and flags from what the system
+  knows; the rest would need a bundled Unicode data file.
+- **The grid is in Unicode order**, weather and nature first, not smileys
+  first as the system picker has it.
+- **Names are Unicode's own**, so a few read oddly as a space's name ("Ear Of
+  Maize").
+
+### Not verified
+
+- **macOS 14, 15 and 26.** The deployment target is macOS 14 and the compiler
+  finds no API newer than that, but the app has only been run on macOS 27.
+  `MainWindow.placeTrafficLights` in `Sources/Manijarness/main.swift` moves the
+  window buttons by resizing AppKit's private title bar container view, which
+  is laid out differently from one macOS version to the next; that is the first
+  place to look if the buttons are misplaced or clipped on another version.
+- **Intel Macs.** The prebuilt terminal library has an x86_64 slice, but the
+  app has never been built or run on one.
+- **Release builds.** `scripts/build-app.sh release` compiles, but only debug
+  builds have been run.
+- **Changes made without running the app.** The following compile but were not
+  exercised in a running app: the paste and clipboard confirmation sheet;
+  hiding the terminals of tabs that are not showing (so they take no drops or
+  pointer events) and the focus hand-over that goes with it; the custom drag
+  type for reordering spaces and the reset of a drag dropped outside the
+  sidebar; and the privacy descriptions in `Info.plist`. If dragging a
+  space no longer reorders the list, the drag type
+  (`SpaceDragItem` in `Sources/Manijarness/Views.swift`) is the place to look.
+- **Interactions added without being clicked through.** These compile and, where
+  noted in their commits, were rendered or driven by a script, but were not
+  used by hand: dragging the window by the lower part of the tab bar; dragging
+  the sidebar's and the right panel's edges; the emoji popover; the right
+  panel's rows, toggle and shortcut; expanding a file in the Git tab; the
+  agent wording of the close warning.
+
+## Decisions
+
+- **Agent resume reads the live process; it installs nothing.** Herdr learns
+  sessions from hooks it installs into each agent and cmux from shims on the
+  PATH; neither records the environment, which is what tells one account from
+  another. Reading the session, options, folder and account variables off the
+  running process holds however the agent was started.
+- **The resume command is typed into the shell**, as `env NAME=value command`,
+  rather than run in place of the shell or given to the terminal as
+  environment. The variables then apply to that one command, and the shell is
+  there when the agent exits.
+- **Git goes through the `git` command**, not a library. The Swift libraries
+  wrap libgit2, a heavy dependency that can disagree with the person's own git
+  config. The command is run with optional locks off so polling cannot block
+  a commit.
+- **The emoji picker is the app's own.** The system picker cannot hand a
+  choice back: it only types into the focused text field, and every way of
+  catching that fought with the terminal for the keyboard.
+- **A new space is named after its emoji** and follows the emoji until it is
+  renamed by hand. New spaces draw from picture emoji only; the picker offers
+  all of them.
+- **Themes, the sidebar width and the right panel belong to the window**, not
+  to the app or the space, and are saved with it.
+- **A tab splits at most once each way.** No deeper layouts.
+- **The window drags by the whole height of its top bars** through
+  `sendEvent`. A toolbar would have made the title bar taller, but it took the
+  clicks meant for the tabs.
+- **The logo is drawn, not photographed.** `Resources/logo.svg` replaced a
+  shop's product photo, which is still in the first commit's history.

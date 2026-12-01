@@ -12,6 +12,10 @@ struct WindowSnapshot: Codable {
     /// Screen coordinates, as `NSWindow.frame`.
     var frame: CGRect?
     var sidebarWidth: CGFloat?
+    var panelShown: Bool?
+    var panelWidth: CGFloat?
+    /// A `PanelTab`.
+    var panelTab: String?
     /// A `Palette.id`.
     var theme: String?
     var spaces: [SpaceSnapshot]
@@ -27,6 +31,9 @@ extension WindowSnapshot {
         let earlier = try decoder.container(keyedBy: EarlierKeys.self)
         frame = try values.decodeIfPresent(CGRect.self, forKey: .frame)
         sidebarWidth = try values.decodeIfPresent(CGFloat.self, forKey: .sidebarWidth)
+        panelShown = try values.decodeIfPresent(Bool.self, forKey: .panelShown)
+        panelWidth = try values.decodeIfPresent(CGFloat.self, forKey: .panelWidth)
+        panelTab = try values.decodeIfPresent(String.self, forKey: .panelTab)
         theme = try values.decodeIfPresent(String.self, forKey: .theme)
         spaces = try values.decodeIfPresent([SpaceSnapshot].self, forKey: .spaces)
             ?? earlier.decode([SpaceSnapshot].self, forKey: .workspaces)
@@ -103,6 +110,9 @@ extension WindowState {
         WindowSnapshot(
             frame: frame,
             sidebarWidth: sidebarWidth,
+            panelShown: panelShown,
+            panelWidth: panelWidth,
+            panelTab: panelTab.rawValue,
             theme: palette.id,
             spaces: spaces.map(\.snapshot),
             activeSpace: spaces.firstIndex { $0.id == activeSpaceID }

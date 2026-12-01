@@ -23,6 +23,9 @@ final class TerminalSession: Identifiable {
     /// The coding agent running in it, and what that agent is doing.
     private(set) var agent: Agent?
     private(set) var agentStatus: AgentStatus?
+    /// The program in its foreground, when that is neither an agent nor the
+    /// shell waiting for a command.
+    private(set) var process: RunningProcess?
     /// What the screen said last time, kept until it says it twice.
     @ObservationIgnored private var pendingStatus: AgentStatus?
     /// Keeps its tab's focus in step with the keyboard; set by the space.
@@ -104,6 +107,8 @@ final class TerminalSession: Identifiable {
         let pid = pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid(raw))
         let agent = pid > 0 ? Agent.identify(pid: pid) : nil
         if agent != self.agent { self.agent = agent }
+        let running = agent == nil && pid > 0 ? foregroundProcess(pid, raw) : nil
+        if running != process { process = running }
         guard agent != nil else {
             pendingStatus = nil
             if agentStatus != nil { agentStatus = nil }
@@ -124,6 +129,32 @@ final class TerminalSession: Identifiable {
             if agentStatus == .done, !seen { next = .done }
         }
         if next != agentStatus { agentStatus = next }
+    }
+
+    private func foregroundProcess(_ pid: pid_t, _ raw: ghostty_surface_t) -> RunningProcess? {
+        // The shell says when it is at its prompt, if it has the integration.
+        guard ghostty_surface_needs_confirm_quit(raw) else { return nil }
+        if let process, process.pid == pid { return process }
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        // Without it: the terminal's own shell, started by `login`, is the
+        // one in front only while nothing else runs.
+        var parent = [CChar](repeating: 0, count: 64)
+        let parentPID = pid_t(info.pbi_ppid)
+        if parentPID == getpid() || (proc_name(parentPID, &parent, UInt32(parent.count)) > 0 && String(cString: parent) == "login") {
+            return nil
+        }
+        var name = [CChar](repeating: 0, count: 256)
+        let details = Agent.processDetails(pid)
+        let fallback = (details.arguments.first.map { ($0 as NSString).lastPathComponent }) ?? "process"
+        return RunningProcess(
+            pid: pid,
+            name: proc_name(pid, &name, UInt32(name.count)) > 0 ? String(cString: name) : fallback,
+            command: ([fallback] + details.arguments.dropFirst()).joined(separator: " "),
+            fullCommand: details.arguments.joined(separator: " "),
+            started: ProcessFiles.started(pid)
+        )
     }
 
     // MARK: Resuming its agent
@@ -147,6 +178,13 @@ final class TerminalSession: Identifiable {
         if agentProcess != nil { return captured ?? (resumeTicks < 240 ? restored : nil) }
         // Past two minutes at a shell, the agent was closed or never started.
         return resumePending || resumeTicks < 240 ? restored : nil
+    }
+
+    /// Where the work in it is happening: its agent's folder when it has
+    /// one, else the shell's.
+    var workingFolder: String {
+        guard let running = agentProcess else { return cwd }
+        return AgentResume.workingFolder(agent: running.agent, pid: running.pid) ?? cwd
     }
 
     /// The agent in the foreground, and its process.
@@ -182,6 +220,38 @@ final class TerminalSession: Identifiable {
     /// Where the shell is now (it reports each `cd`), else where it started.
     var cwd: String {
         state.workingDirectory ?? state.configuration.workingDirectory ?? NSHomeDirectory()
+    }
+}
+
+/// A program running in a terminal's foreground.
+struct RunningProcess: Equatable {
+    let pid: pid_t
+    let name: String
+    /// Its command line, the executable by name alone so it fits a row.
+    let command: String
+    /// The command line as it was run, path and all.
+    let fullCommand: String
+    let started: Date?
+}
+
+/// What the right panel lists.
+enum PanelTab: String, CaseIterable {
+    case agents, processes, git
+
+    var title: String {
+        switch self {
+        case .agents: "Agents"
+        case .processes: "Processes"
+        case .git: "Git"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .agents: "sparkles"
+        case .processes: "gearshape"
+        case .git: "arrow.triangle.branch"
+        }
     }
 }
 
@@ -436,6 +506,13 @@ final class WindowState: Identifiable {
     var activeSpaceID: Space.ID?
     /// Set by dragging the sidebar's edge.
     var sidebarWidth = Theme.sidebarWidth
+    /// The right panel: hidden until asked for, and as wide as it was dragged.
+    var panelShown = false
+    var panelWidth = Theme.panelWidth
+    var panelTab = PanelTab.agents
+    /// Whether Command is being held in this window: the spaces then show
+    /// the number that goes with it. Not saved.
+    var shortcutHints = false
     /// The window's theme, for its chrome and its terminals alike.
     var palette: Palette {
         didSet { _ = ConfigFiles.noting { controller.setTheme(palette.terminalTheme) } }
@@ -456,6 +533,11 @@ final class WindowState: Identifiable {
         for space in saved?.spaces ?? [] { add(Space(restoring: space, controller: controller)) }
         if let width = saved?.sidebarWidth {
             sidebarWidth = min(max(width, Theme.sidebarMinWidth), Theme.sidebarMaxWidth)
+        }
+        panelShown = saved?.panelShown ?? false
+        panelTab = saved?.panelTab.flatMap(PanelTab.init(rawValue:)) ?? .agents
+        if let width = saved?.panelWidth {
+            panelWidth = min(max(width, Theme.panelMinWidth), Theme.panelMaxWidth)
         }
         if let active = spaces[safe: saved?.activeSpace ?? -1] ?? spaces.first {
             select(active.id)

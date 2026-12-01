@@ -22,9 +22,24 @@ struct WindowContent: View {
             Sidebar(store: store)
                 .frame(width: store.sidebarWidth)
             theme.border.frame(width: 1)
-                .overlay { SidebarResizer(store: store) }
+                .overlay {
+                    EdgeResizer(width: store.sidebarWidth, grows: 1, range: Theme.sidebarMinWidth ... Theme.sidebarMaxWidth) {
+                        store.sidebarWidth = $0
+                    }
+                }
                 .zIndex(1)
             WorkArea(store: store)
+            if store.panelShown {
+                theme.border.frame(width: 1)
+                    .overlay {
+                        EdgeResizer(width: store.panelWidth, grows: -1, range: Theme.panelMinWidth ... Theme.panelMaxWidth) {
+                            store.panelWidth = $0
+                        }
+                    }
+                    .zIndex(1)
+                RightPanel(store: store)
+                    .frame(width: store.panelWidth)
+            }
         }
         .background(theme.canvas)
         .ignoresSafeArea()
@@ -35,10 +50,14 @@ struct WindowContent: View {
 
 // MARK: - Sidebar
 
-/// The sidebar's right edge: a strip wider than the 1pt line, dragged to resize.
-struct SidebarResizer: View {
-    @Environment(\.theme) private var theme
-    let store: WindowState
+/// The edge between a side panel and the work area: a strip wider than the
+/// 1pt line, dragged to resize the panel. `grows`: 1 when dragging right
+/// widens it (the sidebar), -1 when dragging left does (the right panel).
+struct EdgeResizer: View {
+    let width: CGFloat
+    let grows: CGFloat
+    let range: ClosedRange<CGFloat>
+    let resize: (CGFloat) -> Void
     /// The width when the drag began.
     @State private var origin: CGFloat?
 
@@ -52,9 +71,9 @@ struct SidebarResizer: View {
             .gesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .global)
                     .onChanged { drag in
-                        let start = origin ?? store.sidebarWidth
+                        let start = origin ?? width
                         origin = start
-                        store.sidebarWidth = min(max(start + drag.translation.width, Theme.sidebarMinWidth), Theme.sidebarMaxWidth)
+                        resize(min(max(start + grows * drag.translation.width, range.lowerBound), range.upperBound))
                     }
                     .onEnded { _ in origin = nil }
             )
@@ -105,6 +124,8 @@ struct Sidebar: View {
                       VStack(spacing: 0) {
                         SpaceRow(
                             space: space,
+                            // ⌘1 to ⌘9 go to the first nine.
+                            shortcut: store.shortcutHints ? store.spaces.firstIndex { $0.id == space.id }.flatMap { $0 < 9 ? $0 + 1 : nil } : nil,
                             active: space.id == store.activeSpaceID,
                             select: { store.select(space.id) },
                             close: { store.askToCloseSpace(space.id) }
@@ -201,6 +222,8 @@ struct SpaceDrop: DropDelegate {
 struct SpaceRow: View {
     @Environment(\.theme) private var theme
     @Bindable var space: Space
+    /// The number that selects it with Command, while Command is held.
+    let shortcut: Int?
     let active: Bool
     let select: () -> Void
     let close: () -> Void
@@ -256,7 +279,14 @@ struct SpaceRow: View {
                     .truncationMode(.tail)
             }
             Spacer(minLength: 0)
-            if hovered {
+            if let shortcut {
+                Text("⌘\(shortcut)")
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(theme.accent)
+                    .padding(.horizontal, 5)
+                    .frame(height: 18)
+                    .background(theme.accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 5))
+            } else if hovered {
                 Button(action: { space.newTab(); select() }) {
                     Image(systemName: "plus")
                         .font(.system(size: 10, weight: .medium))
@@ -364,11 +394,18 @@ struct WorkArea: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let space = store.activeSpace {
-                TabBar(space: space)
-            } else {
-                theme.chrome.frame(height: Theme.tabBarHeight)
+            HStack(spacing: 0) {
+                if let space = store.activeSpace {
+                    TabBar(space: space)
+                } else {
+                    theme.chrome.frame(height: Theme.tabBarHeight)
+                }
+                IconButton(systemName: "sidebar.right", size: 13, help: store.panelShown ? "Hide Right Panel (⌥⌘B)" : "Show Right Panel (⌥⌘B)") {
+                    store.panelShown.toggle()
+                }
+                .padding(.trailing, 8)
             }
+            .background(theme.chrome)
             theme.border.frame(height: 1)
 
             // Every terminal of every space stays mounted, so switching
@@ -568,5 +605,289 @@ struct EmptyState: View {
             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(theme.border, lineWidth: 1))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - Right panel
+
+/// The panel on the right of a window, shown and hidden from the tab bar.
+/// Its tabs are views over the window: its agents, and its other programs.
+struct RightPanel: View {
+    @Environment(\.theme) private var theme
+    let store: WindowState
+
+    var body: some View {
+        let terminals = store.spaces.flatMap(\.terminals)
+        VStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 3) {
+                    ForEach(PanelTab.allCases, id: \.self) { tab in
+                        PanelTabItem(
+                            tab: tab,
+                            count: tab == .agents ? terminals.filter { $0.agent != nil }.count
+                                : tab == .processes ? terminals.filter { $0.process != nil }.count : 0,
+                            active: tab == store.panelTab,
+                            select: { store.panelTab = tab }
+                        )
+                    }
+                }
+                .padding(.horizontal, 10)
+            }
+            .frame(height: Theme.tabBarHeight)
+            theme.border.frame(height: 1)
+            switch store.panelTab {
+            case .agents: AgentList(store: store)
+            case .processes: ProcessList(store: store)
+            case .git: GitPanel(store: store)
+            }
+        }
+        .background(theme.chrome)
+    }
+}
+
+struct PanelTabItem: View {
+    @Environment(\.theme) private var theme
+    let tab: PanelTab
+    let count: Int
+    let active: Bool
+    let select: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: tab.symbol)
+                .font(.system(size: 11))
+                .foregroundStyle(theme.muted)
+            Text(tab.title)
+                .font(.system(size: 12.8))
+                .foregroundStyle(active ? theme.foreground : theme.muted)
+                .lineLimit(1)
+            if count > 0 {
+                Text("\(count)")
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(theme.dim)
+            }
+        }
+        .padding(.horizontal, 9)
+        .frame(height: 29)
+        .background(active ? theme.raised : hovered ? theme.hover : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(active ? theme.border : .clear, lineWidth: 1))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: select)
+        .onHover { hovered = $0 }
+    }
+}
+
+/// What a panel tab shows when it has nothing to list.
+struct PanelEmpty: View {
+    @Environment(\.theme) private var theme
+    let symbol: String
+    let title: String
+    let hint: String
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(.system(size: 18))
+                .foregroundStyle(theme.dim)
+            Text(title)
+                .font(.system(size: 12.5))
+                .foregroundStyle(theme.muted)
+            Text(hint)
+                .font(.system(size: 11.5))
+                .foregroundStyle(theme.dim)
+                .multilineTextAlignment(.center)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// The folder a terminal is in, with the home folder as "~".
+func shortFolder(_ path: String) -> String {
+    let home = NSHomeDirectory()
+    return path == home ? "~" : path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+}
+
+/// Every program running in the window's terminals that is not an agent
+/// and not a shell waiting at its prompt, space by space.
+struct ProcessList: View {
+    let store: WindowState
+
+    var body: some View {
+        let entries = store.spaces.flatMap { space in
+            space.terminals.compactMap { terminal in terminal.process.map { (space: space, terminal: terminal, process: $0) } }
+        }
+        if entries.isEmpty {
+            PanelEmpty(symbol: "gearshape", title: "Nothing running",
+                       hint: "A command running in a terminal of this window shows up here until it ends.")
+        } else {
+            ScrollView {
+                VStack(spacing: 2) {
+                    ForEach(entries, id: \.terminal.id) { entry in
+                        ProcessRow(
+                            space: entry.space,
+                            process: entry.process,
+                            terminal: entry.terminal,
+                            state: entry.terminal.state,
+                            active: entry.space.id == store.activeSpaceID && entry.terminal.id == entry.space.activeTerminalID,
+                            select: {
+                                entry.space.select(entry.terminal.id)
+                                store.select(entry.space.id)
+                            }
+                        )
+                    }
+                }
+                .padding(8)
+            }
+        }
+    }
+}
+
+/// One running program: its name and how long it has run, its command
+/// line, where it runs, and the space it is in. A click goes to its terminal.
+struct ProcessRow: View {
+    @Environment(\.theme) private var theme
+    let space: Space
+    let process: RunningProcess
+    let terminal: TerminalSession
+    @ObservedObject var state: TerminalViewState
+    let active: Bool
+    let select: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 9) {
+            Image(systemName: "gearshape")
+                .font(.system(size: 11))
+                .foregroundStyle(theme.dim)
+                .frame(width: 13, height: 13)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(process.name)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(theme.foreground)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if let started = process.started {
+                        Text(started, style: .timer)
+                            .font(.system(size: 11.5).monospacedDigit())
+                            .foregroundStyle(theme.dim)
+                            .lineLimit(1)
+                    }
+                }
+                Text(process.command)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(theme.muted)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text(shortFolder(terminal.cwd))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(theme.muted)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                Text("\(space.emoji) \(space.name)")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(theme.dim)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(active ? theme.selected : hovered ? theme.hover : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: select)
+        .onHover { hovered = $0 }
+        .help("\(process.fullCommand)\npid \(process.pid)")
+    }
+}
+
+/// Every terminal in the window that is running an agent, space by space.
+struct AgentList: View {
+    let store: WindowState
+
+    var body: some View {
+        let entries = store.spaces.flatMap { space in
+            space.terminals.filter { $0.agent != nil }.map { (space: space, terminal: $0) }
+        }
+        if entries.isEmpty {
+            PanelEmpty(symbol: "sparkles", title: "No agents running",
+                       hint: "Start one in a terminal of this window and it shows up here.")
+        } else {
+            ScrollView {
+                VStack(spacing: 2) {
+                    ForEach(entries, id: \.terminal.id) { entry in
+                        AgentRow(
+                            space: entry.space,
+                            terminal: entry.terminal,
+                            state: entry.terminal.state,
+                            active: entry.space.id == store.activeSpaceID && entry.terminal.id == entry.space.activeTerminalID,
+                            select: {
+                                entry.space.select(entry.terminal.id)
+                                store.select(entry.space.id)
+                            }
+                        )
+                    }
+                }
+                .padding(8)
+            }
+        }
+    }
+}
+
+/// One agent: what it is and what it is doing, where it runs, and the space
+/// it is in. A click goes to its terminal.
+struct AgentRow: View {
+    @Environment(\.theme) private var theme
+    let space: Space
+    let terminal: TerminalSession
+    @ObservedObject var state: TerminalViewState
+    let active: Bool
+    let select: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 9) {
+            if let agent = terminal.agent, let status = terminal.agentStatus {
+                AgentStatusIcon(agent: agent, status: status)
+                    .padding(.top, 2)
+            } else {
+                Color.clear.frame(width: 13, height: 13)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(terminal.agent?.name ?? "")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(theme.foreground)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if let status = terminal.agentStatus {
+                        Text(status.label)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(theme.color(for: status))
+                            .lineLimit(1)
+                    }
+                }
+                Text(shortFolder(terminal.workingFolder))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(theme.muted)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                Text("\(space.emoji) \(space.name)")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(theme.dim)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(active ? theme.selected : hovered ? theme.hover : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: select)
+        .onHover { hovered = $0 }
+        .help(terminal.workingFolder)
     }
 }

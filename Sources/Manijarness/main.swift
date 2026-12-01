@@ -53,6 +53,38 @@ final class MainWindow: NSWindow {
         }
     }
 
+    // MARK: Shortcut hints
+
+    private var hintsDue: DispatchWorkItem?
+
+    /// Holding Command alone for a moment shows each space's number; a
+    /// quick ⌘T or ⌘C comes and goes before they appear.
+    private func commandChanged(_ flags: NSEvent.ModifierFlags) {
+        func alone(_ flags: NSEvent.ModifierFlags) -> Bool {
+            flags.intersection([.command, .shift, .option, .control]) == .command
+        }
+        hintsDue?.cancel()
+        hintsDue = nil
+        guard alone(flags) else {
+            if state.shortcutHints { state.shortcutHints = false }
+            return
+        }
+        let due = DispatchWorkItem { [weak self] in
+            guard let self, self.isKeyWindow, alone(NSEvent.modifierFlags) else { return }
+            self.state.shortcutHints = true
+        }
+        hintsDue = due
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: due)
+    }
+
+    /// Command let go while another window or app had the keyboard is never
+    /// reported here, so losing the keyboard ends the hints too.
+    override func resignKey() {
+        super.resignKey()
+        hintsDue?.cancel()
+        if state.shortcutHints { state.shortcutHints = false }
+    }
+
     // MARK: Dragging by the top bars
 
     /// A press in the brand row or the tab bar that has not moved yet.
@@ -64,6 +96,7 @@ final class MainWindow: NSWindow {
     /// anywhere in those bars that then moves drags the window; one that does
     /// not move stays a click on whatever is there.
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .flagsChanged { commandChanged(event.modifierFlags) }
         switch event.type {
         case .leftMouseDown:
             barPress = isInTopBars(event.locationInWindow) ? event : nil
@@ -87,6 +120,7 @@ final class MainWindow: NSWindow {
         guard !styleMask.contains(.fullScreen), attachedSheet == nil else { return false }
         // The sidebar's edge is dragged to resize it, all the way up.
         if abs(point.x - state.sidebarWidth) <= 5 { return false }
+        if state.panelShown, abs(point.x - (frame.width - state.panelWidth)) <= 5 { return false }
         let fromTop = frame.height - point.y
         return fromTop <= (point.x < state.sidebarWidth ? Theme.brandHeight : Theme.tabBarHeight)
     }
@@ -250,6 +284,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func nextPane() { store?.activeSpace?.focusNeighborPane(1) }
     @objc func previousPane() { store?.activeSpace?.focusNeighborPane(-1) }
 
+    @objc func toggleRightPanel() { store?.panelShown.toggle() }
+
     @objc func toggleResumeAgents() { AgentResume.isEnabled.toggle() }
 
     @objc func selectTheme(_ sender: NSMenuItem) {
@@ -280,6 +316,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case #selector(closeTerminal):
             item.title = tab != nil ? "Close Terminal" : "Close Window"
             return tab != nil || NSApp.keyWindow != nil
+        case #selector(toggleRightPanel):
+            item.title = store?.panelShown == true ? "Hide Right Panel" : "Show Right Panel"
+            return store != nil
         case #selector(toggleResumeAgents):
             item.state = AgentResume.isEnabled ? .on : .off
             return true
@@ -344,6 +383,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 item.representedObject = palette.id
             }
             m.addItem(withTitle: "Theme", action: nil, keyEquivalent: "").submenu = themes
+            add(m, "Show Right Panel", #selector(toggleRightPanel), "b", [.command, .option])
             m.addItem(.separator())
             add(m, "Next Tab", #selector(nextTab), "}")
             add(m, "Previous Tab", #selector(previousTab), "{")

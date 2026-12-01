@@ -207,6 +207,21 @@ extension AgentResume {
         return records
     }
 
+    /// Where a running agent is working now, which is not always where its
+    /// shell is: an agent that moves into a git worktree leaves the shell
+    /// behind. Claude Code names its folder in its session file; for the
+    /// rest it is the process's own.
+    static func workingFolder(agent: Agent, pid: pid_t) -> String? {
+        if agent.name == "Claude Code", let spec = ResumeSpec.all[agent.name] {
+            let environment = Agent.processDetails(pid).environment
+            let root = spec.root(environment, environment["HOME"] ?? NSHomeDirectory())
+            if let data = FileManager.default.contents(atPath: "\(root)/sessions/\(pid).json"),
+               let file = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let folder = file["cwd"] as? String, isDirectory(folder) { return folder }
+        }
+        return ProcessFiles.folder(of: pid)
+    }
+
     /// The record for one process on its own.
     static func capture(agent: Agent, pid: pid_t) -> AgentResume? {
         captureAll([(key: 0, agent: agent, pid: pid)])[0]

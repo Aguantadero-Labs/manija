@@ -9,6 +9,9 @@ enum Theme {
     static let sidebarWidth: CGFloat = 268
     static let sidebarMinWidth: CGFloat = 180
     static let sidebarMaxWidth: CGFloat = 480
+    static let panelWidth: CGFloat = 280
+    static let panelMinWidth: CGFloat = 200
+    static let panelMaxWidth: CGFloat = 520
     static let brandHeight: CGFloat = 46
     static let tabBarHeight: CGFloat = 42
     static let paneHeaderHeight: CGFloat = 30
