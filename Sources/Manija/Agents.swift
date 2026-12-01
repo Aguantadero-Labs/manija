@@ -193,7 +193,6 @@ struct AgentStatusIcon: View {
     @Environment(\.theme) private var theme
     let agent: Agent
     let status: AgentStatus
-    @State private var turning = false
 
     private var symbol: String {
         switch status {
@@ -208,13 +207,7 @@ struct AgentStatusIcon: View {
     var body: some View {
         Group {
             if status == .working {
-                Circle()
-                    .trim(from: 0.1, to: 0.8)
-                    .stroke(theme.color(for: status), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
-                    .frame(width: 10, height: 10)
-                    .rotationEffect(.degrees(turning ? 360 : 0))
-                    .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: turning)
-                    .onAppear { turning = true }
+                Spinner(color: theme.color(for: status))
             } else {
                 Image(systemName: symbol)
                     .font(.system(size: 11, weight: .semibold))
@@ -223,5 +216,23 @@ struct AgentStatusIcon: View {
         }
         .frame(width: 13, height: 13)
         .help("\(agent.name): \(status.label)")
+    }
+}
+
+/// The turning arc of an agent at work. The turn is its own state, so each
+/// time an agent goes back to work it starts from rest: kept by the icon, it
+/// would already be set the second time and nothing would move.
+private struct Spinner: View {
+    let color: Color
+    @State private var turning = false
+
+    var body: some View {
+        Circle()
+            .trim(from: 0.1, to: 0.8)
+            .stroke(color, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+            .frame(width: 10, height: 10)
+            .rotationEffect(.degrees(turning ? 360 : 0))
+            .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: turning)
+            .onAppear { turning = true }
     }
 }
