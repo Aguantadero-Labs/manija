@@ -1,10 +1,17 @@
 # Manija
 
+A terminal and agent manager for the gunslinger engineer.
+Herdr-inspired, [libghostty](https://github.com/ghostty-org/ghostty)-powered.
+
+*Manija* is Spanish for "handle": you are the one in control. And to *be
+manija* is to not be able to get enough of something.
+
+## What it is
+
 Manija is a native macOS terminal app. A window holds spaces, a space
 holds tabs, and a tab holds one terminal or up to four, split once across and
-once down. The terminals are [libghostty](https://github.com/ghostty-org/ghostty)
-surfaces, through the [libghostty-spm](https://github.com/Lakr233/libghostty-spm)
-package.
+once down. The terminals are libghostty surfaces, through the
+[libghostty-spm](https://github.com/Lakr233/libghostty-spm) package.
 
 What is in the code today:
 
@@ -179,3 +186,9 @@ File > Resume Agents on Launch turns it off.
 
 What is known to be missing, wrong or unverified, and the choices behind how
 things work, are kept in one place: [GAPS.md](GAPS.md).
+
+## License
+
+[MIT](LICENSE): do anything you like with it, as long as the copyright notice
+and the license stay with every copy and fork. No warranty of any kind. The
+libraries it is built on keep their own licenses.

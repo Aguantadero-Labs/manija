@@ -259,3 +259,9 @@ lines. An agent whose wording changes can be misread until the rules follow.
   clicks meant for the tabs.
 - **The logo is drawn, not photographed.** `Resources/logo.svg` replaced a
   shop's product photo, which is still in the first commit's history.
+- **The license is MIT.** Anyone may do anything with the code, but every copy
+  and fork has to keep the copyright notice, so the author stays credited; it
+  promises nothing. 0BSD was dropped for asking for no credit at all. Keeping
+  companies from using it without a paid license was wanted but left out: no
+  open source license can exclude a kind of user, so it would have meant a
+  source-available one (PolyForm Small Business or Noncommercial).
