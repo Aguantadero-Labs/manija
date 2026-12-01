@@ -1,0 +1,70 @@
+# What Manija does
+
+Everything that is in the code today. Where it stops is in
+[gaps.md](gaps.md).
+
+
+Manija is a native macOS terminal app. A window holds spaces, a space
+holds tabs, and a tab holds one terminal or up to four, split once across and
+once down. The terminals are libghostty surfaces, through the
+[libghostty-spm](https://github.com/Lakr233/libghostty-spm) package.
+
+What is in the code today:
+
+- A resizable sidebar that lists each space and its terminals, shown unless
+  hidden (the button at the start of the tab bar, or View > Hide Sidebar, ⌃⌘S). Spaces
+  can be reordered by dragging, renamed, and given an emoji.
+- A right panel per window, hidden until asked for (the button at the end of
+  the tab bar, or View > Show Right Panel, ⌥⌘B). Its Agents tab lists every
+  agent in the window with its status, folder and space, the ones that need
+  you first: failed, asking, done, working, idle, the latest to change on top
+  of each. The order holds still while
+  the pointer is over the list. Under a Claude Code agent are the sub-agents it
+  has running; a click on one has Claude Code show it in its terminal, and a
+  click on the agent brings its main conversation back. Its Processes tab
+  lists every other program running in the foreground of one of the window's
+  terminals (not a shell at its prompt), with its command line and how long it
+  has run. A click on either goes to the terminal. Its Git tab shows
+  the repository of the terminal in front: branch, ahead and behind, and the
+  staged and changed files with their line counts; a file opens to its diff
+  in place. It reads these from the `git` command every few seconds while
+  showing, and changes nothing. Whether it is shown, and its width, are saved with the window.
+- A title per window: double-click the name at the top of the sidebar, or
+  choose Window > Rename Window, to call a window something other than the
+  app's name. It is saved with the window; emptying it brings the app's name
+  back.
+- A theme per window: dark, light, and a dark and a light variant of seven
+  colors. Picking another from the View menu changes the window at once,
+  terminals included, with nothing to restart.
+- Windows, spaces, tab layouts, themes and each terminal's folder are saved
+  to `~/Library/Application Support/Manija/state.json` when the app goes to the
+  background and when it quits, and reopened at launch. A restored terminal is
+  a new shell in the old folder; its screen and running program do not come
+  back, except a coding agent (next). A state file that cannot be read is copied to `state.unreadable.json`
+  beside it before it is replaced.
+- A warning before closing a window, and before closing a terminal, tab or
+  space that has a program running.
+- A status icon on a terminal that is running a coding agent (Claude Code,
+  Codex, Gemini CLI and others listed in `Sources/Manija/Agents.swift`), read
+  from the process and from what its screen shows.
+- The agent's mode beside its name in the Agents tab, in the agent's own
+  words: Claude Code's permission mode (manual, accept edits, plan, auto,
+  bypass permissions), OpenCode's agent (build, plan, with "auto" when it
+  accepts permissions by itself), Codex's plan mode and the approval options
+  it was started with, and Pi's plan mode when its extension is loaded. Each
+  agent's rules are an entry in `ModeSpec.all` (`Sources/Manija/Modes.swift`);
+  an agent without one shows no mode.
+- A usage card at the bottom of the Agents tab: for each account the window's
+  agents run under (ten agents on two logins are two accounts), how much of
+  the plan's session and weekly limits is used and when each resets. It folds
+  to one line with each account's session figure. Claude Code and Codex for
+  now. It is read once for the whole app, every two minutes while a card is on
+  screen. Settings (⌘,) has a switch, on by default; off, the card is gone and
+  nothing is read.
+- Agent resume: a terminal that was running Claude Code, Codex, Pi, OpenCode
+  or Cursor Agent when state
+  was saved gets its conversation back at launch, under the account it was
+  using. See [Agent resume](agent-resume.md).
+- A confirmation before a paste that could run commands. Programs cannot read
+  the clipboard; they can replace it, and Settings (⌘,) has a switch, off by
+  default, to be asked first each time one does.

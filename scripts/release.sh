@@ -17,7 +17,7 @@
 #                          anyone can build the tag and compare
 #
 # The app is signed ad hoc: there is no Developer ID and it is not notarized
-# (see GAPS.md). The release notes say how to open it.
+# (see docs/gaps.md). The release notes say how to open it.
 set -eu
 cd "$(dirname "$0")/.."
 

@@ -22,7 +22,7 @@ there, and one more mark here in the same change.
 
 ¹ Written from the agent's documentation or file layout and never run against
 the real thing. ² Read from files a real Codex wrote; not seen in the app.
-What is unverified, and every other limit, is in [GAPS.md](../GAPS.md).
+What is unverified, and every other limit, is in [gaps.md](gaps.md).
 
 | Column | Where it is in the code | An entry says |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ click has Claude Code show that sub-agent in its terminal.
 
 A terminal that was running one of these when state was saved gets its
 conversation back at launch, under the account it was using. How it works is
-in the [README](../README.md#agent-resume).
+in the [agent-resume.md](agent-resume.md).
 
 | Agent | Account variable | How its session is found | Resumed with |
 | --- | --- | --- | --- |

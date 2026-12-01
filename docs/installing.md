@@ -1,0 +1,35 @@
+# Installing Manija
+
+Manija needs macOS 14 or later, on Apple silicon or Intel. There are three
+ways to get it. The app is not notarized by Apple (there is no paid developer
+account behind it), which is why the first one takes extra steps.
+
+**Download it.** Get `Manija-<version>.zip` from the
+[latest release](https://github.com/Aguantadero-Labs/manija/releases/latest), unzip it
+and move Manija to Applications. The first time, macOS will not open it:
+
+1. Open Manija. macOS says it could not verify the app; choose **Done**.
+2. Open **System Settings > Privacy & Security**, scroll to **Security** and
+   choose **Open Anyway** next to the line about Manija.
+3. Confirm with your password or Touch ID. It opens normally from then on.
+
+**Or install it from a terminal:**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Aguantadero-Labs/manija/main/scripts/install.sh | sh
+```
+
+This downloads the same zip, checks it and puts the app in /Applications,
+replacing the one there. What `curl` downloads is not marked as downloaded, so
+macOS does not hold it back; that also means macOS checks nothing, and you are
+trusting this repository. The script is
+[short](../scripts/install.sh). Run it again to update.
+
+**Or build it**, which needs Xcode: `scripts/build-prod.sh --install`, as
+described in [Building](building.md#the-production-app). An app built on the Mac it runs on is
+never held back.
+
+To check a download against the source, build its tag with the Xcode the
+release notes name: `scripts/build-prod.sh` ends with a `sha256` line, and the
+release notes carry the same one when the two apps are the same, byte for
+byte.

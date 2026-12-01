@@ -2,7 +2,8 @@
 
 The one place for what Manija is known not to do, what was left for
 later, what has not been verified, and why things were built the way they
-were. The README says what the app does; this says where it stops.
+were. [features.md](features.md) says what the app does; this says where it
+stops.
 
 How to use it:
 
@@ -185,7 +186,7 @@ never run. What follows from this:
 - **A new account can take a minute to show numbers**: a collection within
   the last minute makes the next one wait, as in claude-monitor.
 - **The other eleven agents have no usage.** See
-  [docs/agent-support.md](docs/agent-support.md#usage) for why; each is one
+  [agent-support.md](agent-support.md#usage) for why; each is one
   more `UsageSpec` in `Sources/Manija/Usage.swift` once a source is found.
 - **The throttle is per app.** The development and the production app each
   keep their own, and neither knows of claude-monitor's.
@@ -302,7 +303,7 @@ never run. What follows from this:
   [Decisions](#decisions)). Built and installed on the same Mac, it runs.
   Downloaded with a browser or sent by AirDrop, macOS refuses to open it until
   the person allows it in System Settings > Privacy & Security > Open Anyway;
-  the README and the release notes give the steps. Installed with
+  [installing.md](installing.md) and the release notes give the steps. Installed with
   `scripts/install.sh` it is not held back, because `curl` does not mark what
   it downloads. The signature changes whenever the binary does, so macOS asks
   again for the privacy permissions (Documents, Desktop and so on) that
@@ -311,8 +312,8 @@ never run. What follows from this:
 - **The Open Anyway steps are written from Apple's description, not seen.**
   On macOS 27 `spctl --assess` rejects a copy of the app marked as downloaded,
   as expected, but nobody has clicked through the refusal and System Settings
-  with it. The wording in the README and in `scripts/release.sh` may be off on
-  some macOS version.
+  with it. The wording in [installing.md](installing.md), on the website and
+  in `scripts/release.sh` may be off on some macOS version.
 - **The installer has only been run against files on this Mac**, not against
   a GitHub release: the download, the digest check, the refusals and the copy
   work, and the copy carries no quarantine mark. Finding the latest version
@@ -359,7 +360,62 @@ never run. What follows from this:
 - **`--install` only looks for a running copy at the path it installs to.** A
   copy of the app started from somewhere else is not noticed.
 
+### Distribution
+
+The README, the website in `site/` and the workflow that publishes it.
+
+- **GitHub Pages is not turned on for the repository.** The address the
+  README links, https://aguantadero-labs.github.io/manija/, answers 404 until
+  someone with admin rights sets Settings > Pages > Source to "GitHub
+  Actions" and `.github/workflows/pages.yml` has run once. Until then the
+  workflow fails at its first Pages step. The workflow has never run, so
+  nothing in it is verified beyond its being written to the actions' current
+  major versions.
+- **No release is published.** The Download buttons on the website and the
+  link in the README go to `releases/latest`, which shows an empty page, and
+  the install command stops with "has no release yet". The website says
+  "First release coming soon". `scripts/release.sh --publish` closes this.
+- **The website's download link is the release page, not the zip.** A few
+  lines in `site/script.js` ask GitHub's API for the latest release and, when
+  there is one, show its version and point the buttons at its
+  `Manija-<version>.zip`. That has never met a real release. Without
+  JavaScript, or past the API's limit of 60 requests an hour per address, the
+  buttons stay on the release page, which still works. The places to change by
+  hand are marked `<!-- TBD: download link -->` in `site/index.html`.
+- **The screenshots are staged by hand** and nothing in the repository makes
+  them again, so they go stale as the interface changes. They are
+  `site/img/*.png`, used by both the README and the website. The sizes
+  written in `site/index.html` (`width` and `height` on each image) were
+  assumed before the images existed; a wrong one only makes the page shift
+  as that image loads.
+- **The website was not looked at in a browser when it was written.** Its
+  HTML parses and its local links resolve; how it looks at phone width, in
+  the light scheme and with the real screenshots is unchecked.
+- **The website says some things a second time.** The list of agents, what
+  each gets, the install steps and the requirements are written out in
+  `site/index.html` and in the README as well as in the docs, and nothing
+  keeps them in step. [agent-support.md](agent-support.md) and
+  [installing.md](installing.md) are the ones to trust; a change there needs
+  the same change in the README and the site.
+- **The README's pictures are the website's**, at `site/img/`. Moving or
+  renaming one breaks both.
+
 ## Decisions
+
+- **The README sells, `docs/` documents.** The README is a short page with
+  screenshots, the install command and a list of links; how things work, how
+  to build and what is missing are in `docs/`, with [README.md](README.md)
+  there as the index. The long README it replaced was all of that in one
+  page, which nobody arriving at the repository reads to the end.
+- **The website is plain HTML in `site/`, published by a workflow**, not
+  Jekyll building from `docs/`. `docs/` holds the documentation as Markdown
+  to be read on GitHub, and Pages serving that folder would have made every
+  one of those files a page of the site. One HTML file, one stylesheet and a
+  small script need no build step, no theme and no dependency to keep up.
+  The site links to the docs on GitHub rather than rendering them.
+- **The website loads nothing from anywhere else**: system fonts, no
+  analytics, no CDN. Its one request outside the page is the release lookup
+  to GitHub's API, and the page is whole without it.
 
 - **A program may replace the clipboard without asking, unless Settings says
   to ask.** Agents copy through the terminal all the time and the sheet on each
@@ -418,7 +474,7 @@ never run. What follows from this:
   tokens and history are claude-monitor's business and were left out on
   purpose.
 - **What each agent is supported for is kept in one table**,
-  [docs/agent-support.md](docs/agent-support.md), updated in the same change
+  [agent-support.md](agent-support.md), updated in the same change
   as the code's own tables.
 - **The Agents list is sorted by who needs the person**: error, waiting,
   done, working, idle, and within each the one whose status changed last
