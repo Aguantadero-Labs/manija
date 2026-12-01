@@ -119,7 +119,7 @@ cp Resources/Info.plist "$PLIST"
 plutil -replace CFBundleVersion -string "$MANIJA_BUILD" "$PLIST"
 plutil -insert ManijaCommit -string "$MANIJA_COMMIT" "$PLIST"
 plutil -convert xml1 "$PLIST"
-cp Resources/AppIcon.icns Resources/logo.svg "$APP/Contents/Resources/"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 # The terminal's resource bundles (terminfo, shell integration).
 for bundle in "$BIN"/*.bundle; do
     [ -e "$bundle" ] && cp -R "$bundle" "$APP/Contents/Resources/"

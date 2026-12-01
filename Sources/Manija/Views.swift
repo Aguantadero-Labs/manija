@@ -83,14 +83,19 @@ struct EdgeResizer: View {
     }
 }
 
-/// The logo and the window's title. The title is the app's name until the
-/// window is given one of its own: by a double click here, or Rename Window
-/// in the Window menu.
+/// The window's title, alone on the sidebar's centre line. The title is the
+/// app's name until the window is given one: by a double click on it, or
+/// Rename Window in the Window menu.
 struct BrandRow: View {
     @Environment(\.theme) private var theme
     let store: WindowState
     @State private var draft = ""
+    @State private var hovered = false
     @FocusState private var titleFocused: Bool
+
+    private static let font = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
+    /// Clear of the window buttons, which end 6pt short of the inset.
+    private static let side = Theme.trafficLightsInset + 12
 
     private func commit() {
         guard store.renamingTitle else { return }
@@ -103,19 +108,24 @@ struct BrandRow: View {
         store.activeSpace?.activeTerminal?.state.requestFocus()
     }
 
+    /// The centre line is the sidebar's, so the title needs as much room on
+    /// its right as the window buttons take on its left. One too long for
+    /// that starts after the buttons instead and runs to the edge.
+    private var centered: Bool {
+        let room = store.sidebarWidth - 2 * Self.side
+        if store.renamingTitle { return room >= 96 }
+        let width = (store.displayTitle as NSString).size(withAttributes: [.font: Self.font]).width
+        return width + 16 <= room
+    }
+
     var body: some View {
-        HStack(spacing: 8) {
-            if let logo = Theme.logo {
-                Image(nsImage: logo)
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: 20, height: 20)
-            }
+        Group {
             if store.renamingTitle {
                 // Emptied, the window goes back to the app's name.
                 TextField(AppIdentity.name, text: $draft)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .multilineTextAlignment(centered ? .center : .leading)
+                    .font(Font(Self.font))
                     .foregroundStyle(theme.foreground)
                     .focused($titleFocused)
                     .onSubmit(commit)
@@ -128,19 +138,27 @@ struct BrandRow: View {
                     }
             } else {
                 Text(store.displayTitle)
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(Font(Self.font))
                     .foregroundStyle(theme.foreground)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .help("Double-click to rename the window")
             }
-            Spacer(minLength: 0)
         }
-        .padding(.leading, Theme.trafficLightsInset)
-        .padding(.trailing, 10)
+        .padding(.horizontal, 8)
+        .frame(height: 24)
+        // Nothing around it until the pointer is over it or it is being typed.
+        .background(store.renamingTitle ? theme.raised : hovered ? theme.hover : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(store.renamingTitle ? theme.accent : .clear, lineWidth: 1))
+        .background(GeometryReader { title in
+            Color.clear.onChange(of: title.frame(in: .global), initial: true) { _, frame in store.titleFrame = frame }
+        })
+        .onHover { hovered = $0 }
+        .help("Double-click to rename the window")
+        .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
+        .padding(.leading, Self.side - 8)
+        .padding(.trailing, centered ? Self.side - 8 : 10)
         .frame(height: Theme.brandHeight)
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { store.renamingTitle = true }
         .contextMenu {
             Button("Rename Window…") { store.renamingTitle = true }
             if store.title != nil {
@@ -419,7 +437,7 @@ struct TreeRow: View {
                 }
                 .frame(width: 13)
             }
-            Text(state.title.isEmpty ? "Terminal" : state.title)
+            Text(state.tabTitle)
                 .font(.system(size: 13))
                 .foregroundStyle(active ? theme.foreground : theme.muted)
                 .lineLimit(1)
@@ -546,7 +564,7 @@ struct TabItem: View {
             Image(systemName: "terminal")
                 .font(.system(size: 11))
                 .foregroundStyle(theme.muted)
-            Text(state.title.isEmpty ? "Terminal" : state.title)
+            Text(state.tabTitle)
                 .font(.system(size: 12.8))
                 .foregroundStyle(active ? theme.foreground : theme.muted)
                 .lineLimit(1)
@@ -1016,8 +1034,9 @@ struct SubAgentRow: View {
     }
 }
 
-/// One agent: what it is and what it is doing, where it runs, and the space
-/// it is in. A click goes to its terminal.
+/// One agent, in three lines: what it is doing, in its terminal's title, and
+/// its status; the folder it runs in; and its space, which agent it is and
+/// its mode, as badges. A click goes to its terminal.
 struct AgentRow: View {
     @Environment(\.theme) private var theme
     let space: Space
@@ -1035,16 +1054,14 @@ struct AgentRow: View {
             } else {
                 Color.clear.frame(width: 13, height: 13)
             }
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 6) {
-                    Text(terminal.agent?.name ?? "")
+                    // The title the tab and the sidebar show, so the three agree.
+                    Text(state.tabTitle)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(theme.foreground)
                         .lineLimit(1)
                         .layoutPriority(1)
-                    if let agent = terminal.agent, let mode = terminal.agentMode {
-                        AgentModeTag(agent: agent, mode: mode)
-                    }
                     Spacer(minLength: 4)
                     if let status = terminal.agentStatus {
                         Text(status.label)
@@ -1059,19 +1076,32 @@ struct AgentRow: View {
                     .foregroundStyle(theme.muted)
                     .lineLimit(1)
                     .truncationMode(.head)
-                Text("\(space.emoji) \(space.name)")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(theme.dim)
-                    .lineLimit(1)
+                // In a narrow panel the space's name is cut first, then the
+                // agent's; the mode is the shortest and is never cut.
+                HStack(spacing: 5) {
+                    AgentBadge(emoji: space.emoji, symbol: "square.stack", text: space.name)
+                        .help("Space: \(space.name)")
+                    if let agent = terminal.agent {
+                        AgentBadge(symbol: "sparkles", text: agent.name)
+                            .layoutPriority(1)
+                            .help("Agent: \(agent.name)")
+                        if let mode = terminal.agentMode {
+                            AgentBadge(symbol: mode.kind.symbol, text: mode.label)
+                                .fixedSize()
+                                .layoutPriority(2)
+                                .help("\(agent.name) mode: \(mode.label)" + (mode.kind == .other ? "" : " (\(mode.kind.summary))"))
+                        }
+                    }
+                }
             }
         }
         .padding(.horizontal, 9)
-        .padding(.vertical, 10)
+        .padding(.vertical, 11)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(active ? theme.selected : hovered ? theme.hover : .clear, in: RoundedRectangle(cornerRadius: 8))
         .contentShape(Rectangle())
         .onTapGesture(perform: select)
         .onHover { hovered = $0 }
-        .help(terminal.workingFolder)
+        .help("\(state.tabTitle)\n\(terminal.workingFolder)")
     }
 }

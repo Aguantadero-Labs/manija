@@ -13,6 +13,13 @@ final class TerminalHostView: TerminalView {
     }
 }
 
+extension TerminalViewState {
+    /// What a terminal is called wherever it is listed, in the tab bar, the
+    /// sidebar and the Agents tab: the title its program set, or "Terminal"
+    /// until one does.
+    var tabTitle: String { title.isEmpty ? "Terminal" : title }
+}
+
 /// One terminal: a libghostty surface running the user's shell.
 @MainActor
 @Observable
@@ -590,6 +597,10 @@ final class WindowState: Identifiable {
     var title: String?
     /// Whether the brand row is showing the field to rename it. Not saved.
     var renamingTitle = false
+    /// Where the brand row draws the title, from the window's top left. The
+    /// window reads it to tell a double click on the title from one on the
+    /// bar around it.
+    @ObservationIgnored var titleFrame: CGRect = .zero
     /// Set by dragging the sidebar's edge.
     var sidebarWidth = Theme.sidebarWidth
     /// The sidebar can be hidden; it shows unless it was.

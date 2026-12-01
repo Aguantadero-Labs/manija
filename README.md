@@ -51,11 +51,13 @@ want to see, in one glance, which of them needs them.
 
 ## Agents
 
-<img src="site/img/agents.png" width="520" alt="The Agents tab: Claude Code agents with a status icon each, their mode (plan, manual, auto) beside the name, and running sub-agents listed under one of them">
+<img src="site/img/agents.png" width="520" alt="The Agents tab as it was before rows led with the terminal's title: Claude Code agents with a status icon each, their mode (plan, manual, auto), and running sub-agents listed under one of them">
 
-The Agents tab lists every coding agent in the window with its status, folder
-and space, sorted by who needs you: failed, asking, done, working, idle. Beside
-the name is the agent's mode, in its own words: plan, manual, auto. Under a
+The Agents tab lists every coding agent in the window, sorted by who needs
+you: failed, asking, done, working, idle. Each row leads with what the agent
+is doing, the title it gives its terminal, and its status; under that its
+folder, and badges for its space, which agent it is and its mode, in its own
+words: plan, manual, auto. Under a
 Claude Code agent are the sub-agents it has running; click one and Claude Code
 shows it in its terminal.
 

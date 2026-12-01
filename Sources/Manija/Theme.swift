@@ -23,9 +23,6 @@ enum Theme {
     static let trafficLightsInset: CGFloat = 76
 
     static let terminalFontSize: Float = 14
-
-    /// The door handle, from the app bundle; absent when run unbundled.
-    static let logo: NSImage? = Bundle.main.url(forResource: "logo", withExtension: "svg").flatMap(NSImage.init(contentsOf:))
 }
 
 extension Color {

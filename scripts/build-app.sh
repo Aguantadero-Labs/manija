@@ -27,7 +27,7 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string dev.manija.app.dev "$APP/Contents/Info.plist"
 plutil -replace CFBundleName -string "Manija Dev" "$APP/Contents/Info.plist"
 plutil -replace CFBundleDisplayName -string "Manija Dev" "$APP/Contents/Info.plist"
-cp Resources/AppIcon.icns Resources/logo.svg "$APP/Contents/Resources/"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 # The terminal's resource bundles (terminfo, shell integration).
 for bundle in "$BIN"/*.bundle; do
     [ -e "$bundle" ] && cp -R "$bundle" "$APP/Contents/Resources/"

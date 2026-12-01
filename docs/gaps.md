@@ -240,11 +240,33 @@ never run. What follows from this:
 - **Git is read-only.** No staging, committing or discarding. A diff is plain
   unified text, cut off after 400 lines.
 - **Agents and Processes cover the window only**, not the other windows.
+- **The agent row's three lines were not seen in a running app.** The row
+  (`AgentRow` in `Sources/Manija/Views.swift`) is the terminal's title and
+  the status, the folder, and badges for space, agent and mode
+  (`AgentBadge` in `Sources/Manija/Agents.swift`). It compiles; its spacing,
+  the badges' look in each theme and on the selected row, and how the badges
+  give way in a narrow panel (the space's name cut first, then the agent's,
+  the mode never) were not looked at.
+- **The screenshot of the Agents tab is of the old row** (`site/img/agents.png`,
+  in the README and on the site): the agent's name first with the mode beside
+  it, and the space as plain text. Its alt text says so. It needs retaking.
+- **An agent that does not title its terminal has a row led by whatever the
+  title is**: the shell's title (often the folder or the command), or
+  "Terminal" when nothing set one. Which agent it is is still in its badge.
+- **An agent's title can carry its own mark** (Claude Code's "✳", a spinner
+  frame while it works), which then sits beside the row's status icon. It is
+  shown as the tab shows it, not stripped.
+- **A sub-agent row and the Processes rows keep their old layout**: no
+  badges, and in Processes the space as plain text.
 
 ### Window title
 
-- **Every window has the same icon.** A window can be given its own title,
-  but the logo beside it is the app's on all of them.
+- **A long title is not centred.** The brand row shows the title alone, on
+  the sidebar's centre line, with no logo. Centring needs as much room on
+  its right as the window buttons take on its left, so a title too long
+  for that, or any title in a narrow sidebar, starts after the buttons
+  instead and is cut with an ellipsis at the edge; it changes place as
+  the sidebar is dragged across that width.
 - **A renamed window in the development app no longer says Manija Dev** in
   its sidebar or in the Window menu; only the menu bar still does.
 
@@ -401,6 +423,18 @@ The README, the website in `site/` and the workflow that publishes it.
   renaming one breaks both.
 
 ## Decisions
+
+- **An agent's row leads with its terminal's title, not the agent's name.**
+  Ten Claude Code agents all said "Claude Code" first, and what tells them
+  apart is what each is doing. The title is `TerminalViewState.tabTitle`
+  (`Sources/Manija/Model.swift`), the one rule the tab bar, the sidebar and
+  the row share, so the three cannot disagree. The name moved to a badge.
+- **Badges use SF Symbols, not the vendors' logos.** One symbol stands for
+  every agent ("sparkles", as on the Agents tab itself), and the mode's
+  follows its kind (`AgentMode.Kind.symbol` in `Sources/Manija/Agents.swift`).
+  Logos would be artwork to bundle, keep up and have the right to use, for
+  thirteen agents, and their colours would compete with the status, the one
+  thing colour is kept for. The space's badge shows its emoji.
 
 - **The README sells, `docs/` documents.** The README is a short page with
   screenshots, the install command and a list of links; how things work, how

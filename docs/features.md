@@ -16,10 +16,14 @@ What is in the code today:
   can be reordered by dragging, renamed, and given an emoji.
 - A right panel per window, hidden until asked for (the button at the end of
   the tab bar, or View > Show Right Panel, ⌥⌘B). Its Agents tab lists every
-  agent in the window with its status, folder and space, the ones that need
+  agent in the window, the ones that need
   you first: failed, asking, done, working, idle, the latest to change on top
   of each. The order holds still while
-  the pointer is over the list. Under a Claude Code agent are the sub-agents it
+  the pointer is over the list. A row is three lines: the terminal's title,
+  the same one its tab and the sidebar show (what the agent says it is doing,
+  when it titles its terminal; "Terminal" until a title is set), with the
+  status beside it; the folder; and badges, each an icon and a word, for the
+  space, the agent and its mode. Under a Claude Code agent are the sub-agents it
   has running; a click on one has Claude Code show it in its terminal, and a
   click on the agent brings its main conversation back. Its Processes tab
   lists every other program running in the foreground of one of the window's
@@ -47,13 +51,14 @@ What is in the code today:
 - A status icon on a terminal that is running a coding agent (Claude Code,
   Codex, Gemini CLI and others listed in `Sources/Manija/Agents.swift`), read
   from the process and from what its screen shows.
-- The agent's mode beside its name in the Agents tab, in the agent's own
+- The agent's mode as a badge in its row of the Agents tab, in the agent's own
   words: Claude Code's permission mode (manual, accept edits, plan, auto,
   bypass permissions), OpenCode's agent (build, plan, with "auto" when it
   accepts permissions by itself), Codex's plan mode and the approval options
   it was started with, and Pi's plan mode when its extension is loaded. Each
   agent's rules are an entry in `ModeSpec.all` (`Sources/Manija/Modes.swift`);
-  an agent without one shows no mode.
+  an agent without one shows no mode. The badge's icon follows what the mode
+  comes to (plans, asks, edits, acts on its own, unrestricted).
 - A usage card at the bottom of the Agents tab: for each account the window's
   agents run under (ten agents on two logins are two accounts), how much of
   the plan's session and weekly limits is used and when each resets. It folds

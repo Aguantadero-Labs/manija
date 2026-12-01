@@ -97,6 +97,19 @@ final class MainWindow: NSWindow {
     /// not move stays a click on whatever is there.
     override func sendEvent(_ event: NSEvent) {
         if event.type == .flagsChanged { commandChanged(event.modifierFlags) }
+        // The title sits inside the title bar, where AppKit answers a double
+        // click by zooming the window before any view hears of it. On the
+        // title it renames instead; anywhere else in the bar it still zooms.
+        if event.type == .leftMouseDown, event.clickCount == 2, isOnTitle(event.locationInWindow) {
+            barPress = nil
+            titlePress = true
+            state.renamingTitle = true
+            return
+        }
+        if event.type == .leftMouseUp, titlePress {
+            titlePress = false
+            return
+        }
         switch event.type {
         case .leftMouseDown:
             barPress = isInTopBars(event.locationInWindow) ? event : nil
@@ -114,6 +127,14 @@ final class MainWindow: NSWindow {
             break
         }
         super.sendEvent(event)
+    }
+
+    /// A double click on the title is under way: its release is not passed on.
+    private var titlePress = false
+
+    private func isOnTitle(_ point: NSPoint) -> Bool {
+        guard state.sidebarShown, !state.renamingTitle, attachedSheet == nil else { return false }
+        return state.titleFrame.contains(CGPoint(x: point.x, y: frame.height - point.y))
     }
 
     private func isInTopBars(_ point: NSPoint) -> Bool {

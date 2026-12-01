@@ -193,22 +193,47 @@ extension ThemeColors {
     }
 }
 
-/// An agent's mode, in the agent's own word, as a small tag in the theme's
-/// own muted tone: the word says which mode, and colour is left to the status.
-struct AgentModeTag: View {
+/// One thing about an agent, as a small capsule in the theme's own muted
+/// tone: an icon and a word. The word says what it is, and colour is left to
+/// the status. The icon is the emoji when there is one, else the symbol.
+struct AgentBadge: View {
     @Environment(\.theme) private var theme
-    let agent: Agent
-    let mode: AgentMode
+    var emoji = ""
+    let symbol: String
+    let text: String
 
     var body: some View {
-        Text(mode.label)
-            .font(.system(size: 10.5, weight: .medium))
-            .foregroundStyle(theme.muted)
-            .lineLimit(1)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1)
-            .background(theme.muted.opacity(0.14), in: Capsule())
-            .help("\(agent.name) mode: \(mode.label)" + (mode.kind == .other ? "" : " (\(mode.kind.summary))"))
+        HStack(spacing: 3) {
+            if emoji.isEmpty {
+                Image(systemName: symbol)
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(theme.dim)
+            } else {
+                Text(emoji).font(.system(size: 10))
+            }
+            Text(text)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(theme.muted)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(theme.muted.opacity(0.14), in: Capsule())
+    }
+}
+
+extension AgentMode.Kind {
+    /// The symbol for a mode's badge: what the mode comes to, at a glance.
+    var symbol: String {
+        switch self {
+        case .plan: "list.bullet.clipboard"
+        case .manual: "questionmark.circle"
+        case .edits: "pencil"
+        case .auto: "bolt"
+        case .unrestricted: "lock.open"
+        case .other: "slider.horizontal.3"
+        }
     }
 }
 

@@ -101,5 +101,4 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift build
 There is no test target yet; `swift test` reports `no tests found`.
 
 `swift scripts/make-icon.swift`, run from the repository root, regenerates
-`Resources/AppIcon.icns` from `Resources/logo.svg`, which is also the logo the
-sidebar shows.
+`Resources/AppIcon.icns` from `Resources/logo.svg`.

@@ -49,6 +49,10 @@ struct UsageCard: View {
             if collapsed {
                 HStack(spacing: 7) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        // A dot between one agent's accounts and the next agent's.
+                        if index > 0, rows[index - 1].agent != row.agent {
+                            Text("·").foregroundStyle(theme.dim)
+                        }
                         HStack(spacing: 3) {
                             // An agent is named once, before the first of its accounts.
                             if index == 0 || rows[index - 1].agent != row.agent {
@@ -76,7 +80,15 @@ struct UsageCard: View {
 
     private func details(_ rows: [AccountUsage], now: Date) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(rows) { row in
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                // The folded line's dot, here between every account and the next:
+                // two logins of one agent are as separate as two agents.
+                if index > 0 {
+                    Text("·")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(theme.dim)
+                        .frame(maxWidth: .infinity, maxHeight: 6)
+                }
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
                         Text(row.agent)
