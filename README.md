@@ -58,6 +58,13 @@ What is in the code today:
 - A status icon on a terminal that is running a coding agent (Claude Code,
   Codex, Gemini CLI and others listed in `Sources/Manija/Agents.swift`), read
   from the process and from what its screen shows.
+- The agent's mode beside its name in the Agents tab, in the agent's own
+  words: Claude Code's permission mode (manual, accept edits, plan, auto,
+  bypass permissions), OpenCode's agent (build, plan, with "auto" when it
+  accepts permissions by itself), Codex's plan mode and the approval options
+  it was started with, and Pi's plan mode when its extension is loaded. Each
+  agent's rules are an entry in `ModeSpec.all` (`Sources/Manija/Modes.swift`);
+  an agent without one shows no mode.
 - Agent resume: a terminal that was running Claude Code, Codex, Pi, OpenCode
   or Cursor Agent when state
   was saved gets its conversation back at launch, under the account it was

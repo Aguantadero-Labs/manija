@@ -125,6 +125,32 @@ screens; the click itself has not been tried in the app. Known limits:
 - If Claude Code changes the list's marks (`⏺`, `◯`, `❯`) or its `main` row,
   a click only goes to the terminal.
 
+#### Mode is read off the screen too, and for Codex and Pi it is not verified
+
+`ModeSpec` in `Sources/Manija/Modes.swift` holds, for each agent, the pattern
+its screen shows while in a mode and the options that start it in one. The
+patterns for Claude Code (2.1.333) and OpenCode (2.3.0) were taken from their
+real screens. Codex was not installed: its entry follows its documentation
+("Plan mode (shift+tab to cycle)", `--yolo`, `--full-auto`,
+`--ask-for-approval`) and has never been run. Pi has no modes of its own; its
+entry expects the plan-mode extension to show "⏸ plan" and add `--plan`, also
+never run. What follows from this:
+
+- **A Codex approval mode changed with `/approvals` is not seen.** Codex does
+  not show it on screen by default, so the tag keeps what the command line
+  said, and shows nothing when the mode came from `config.toml`. A fix would
+  start with Codex's status line (`/statusline` can show the approval mode)
+  or its session file.
+- **Gemini CLI, Cursor Agent and the other agents show no mode.** Each needs
+  an entry in `ModeSpec.all`, written from its real screen.
+- **OpenCode's "build" counts as asking** and "build auto" as not. What it
+  really asks for depends on the permissions in its configuration, which are
+  not read.
+- **A mode not listed shows in neutral colour** under whatever name the
+  agent gives it, so a new or renamed mode is still shown, only not tinted.
+- **The tag is only in the right panel's Agents tab**, not in the sidebar or
+  on the terminal's header.
+
 ### Agent resume
 
 - **Credentials are never saved or typed.** Variables with KEY, TOKEN or

@@ -23,6 +23,8 @@ final class TerminalSession: Identifiable {
     /// The coding agent running in it, and what that agent is doing.
     private(set) var agent: Agent?
     private(set) var agentStatus: AgentStatus?
+    /// The mode that agent is in, for the agents that have and show one.
+    private(set) var agentMode: AgentMode?
     /// The program in its foreground, when that is neither an agent nor the
     /// shell waiting for a command.
     private(set) var process: RunningProcess?
@@ -31,6 +33,8 @@ final class TerminalSession: Identifiable {
     @ObservationIgnored private var looks = 0
     /// What the screen said last time, kept until it says it twice.
     @ObservationIgnored private var pendingStatus: AgentStatus?
+    /// The mode the agent's command line started it in, read once per process.
+    @ObservationIgnored private var launchedMode: (pid: pid_t, mode: AgentMode?)?
     /// Keeps its tab's focus in step with the keyboard; set by the space.
     @ObservationIgnored var focusObserver: AnyCancellable?
 
@@ -117,13 +121,17 @@ final class TerminalSession: Identifiable {
             let helpers = agent.map { SubAgents.running(under: $0, pid: pid) } ?? []
             if helpers != subAgents { subAgents = helpers }
         }
-        guard agent != nil else {
+        guard let agent else {
             pendingStatus = nil
+            launchedMode = nil
             if agentStatus != nil { agentStatus = nil }
+            if agentMode != nil { agentMode = nil }
             return
         }
 
-        var next = AgentScreen.status(title: state.title, screen: screenText(raw))
+        let screen = screenText(raw)
+        refreshMode(of: agent, pid: pid, screen: screen)
+        var next = AgentScreen.status(title: state.title, screen: screen)
         // A redraw can blank the busy line for a frame: calming down has to
         // show twice in a row, while starting work or asking shows at once.
         if next == .idle || next == .error, next != pendingStatus, agentStatus == .working || agentStatus == .waiting {
@@ -171,6 +179,19 @@ final class TerminalSession: Identifiable {
                 try? await Task.sleep(for: .milliseconds(key == .enter ? 350 : 120))
             }
         }
+    }
+
+    /// Reads the agent's mode off its screen, or failing that off how it was started.
+    private func refreshMode(of agent: Agent, pid: pid_t, screen: String) {
+        let spec = ModeSpec.all[agent.name]
+        var held = agentMode
+        if launchedMode?.pid != pid {
+            // Another process: what the last one showed says nothing of it.
+            launchedMode = (pid, spec?.launched(Agent.processDetails(pid).arguments))
+            held = nil
+        }
+        let next = spec?.read(AgentScreen.recent(screen)) ?? (spec?.alwaysShown == true ? held : nil) ?? launchedMode?.mode
+        if next != agentMode { agentMode = next }
     }
 
     private func foregroundProcess(_ pid: pid_t, _ raw: ghostty_surface_t) -> RunningProcess? {

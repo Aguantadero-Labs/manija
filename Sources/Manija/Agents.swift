@@ -129,10 +129,15 @@ struct Agent: Equatable {
 /// of its screen. The same signals Herdr matches on, as one set of rules for
 /// every agent rather than a manifest each.
 enum AgentScreen {
+    /// The bottom of a screen: its last lines with anything on them, in lower case.
+    static func recent(_ screen: String) -> [String] {
+        let lines = screen.lowercased().split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return Array(lines.suffix(14))
+    }
+
     static func status(title: String, screen: String) -> AgentStatus {
         let title = title.lowercased()
-        let lines = screen.lowercased().split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        let recent = lines.suffix(14)
+        let recent = recent(screen)[...]
         let text = recent.joined(separator: "\n")
         func has(_ needles: String...) -> Bool { needles.allSatisfy(text.contains) }
 
@@ -185,6 +190,37 @@ extension ThemeColors {
         case .error: Color(hex: isDark ? 0xFF6B6B : 0xD0302F)
         case .idle: dim
         }
+    }
+}
+
+extension ThemeColors {
+    /// Plan, auto and unrestricted each have a hue; the modes that ask stay quiet.
+    func color(for mode: AgentMode.Kind) -> Color {
+        switch mode {
+        case .plan: Color(hex: isDark ? 0x2DD4BF : 0x0F766E)
+        case .auto: Color(hex: isDark ? 0xB79CFF : 0x6D3FD1)
+        case .unrestricted: Color(hex: isDark ? 0xFF6B6B : 0xD0302F)
+        case .manual, .edits, .other: muted
+        }
+    }
+}
+
+/// An agent's mode, in the agent's own word, as a small tag.
+struct AgentModeTag: View {
+    @Environment(\.theme) private var theme
+    let agent: Agent
+    let mode: AgentMode
+
+    var body: some View {
+        let color = theme.color(for: mode.kind)
+        Text(mode.label)
+            .font(.system(size: 10.5, weight: .medium))
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(color.opacity(0.14), in: Capsule())
+            .help("\(agent.name) mode: \(mode.label)" + (mode.kind == .other ? "" : " (\(mode.kind.summary))"))
     }
 }
 

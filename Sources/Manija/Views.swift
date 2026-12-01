@@ -1004,18 +1004,23 @@ struct AgentRow: View {
             } else {
                 Color.clear.frame(width: 13, height: 13)
             }
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     Text(terminal.agent?.name ?? "")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(theme.foreground)
                         .lineLimit(1)
+                        .layoutPriority(1)
+                    if let agent = terminal.agent, let mode = terminal.agentMode {
+                        AgentModeTag(agent: agent, mode: mode)
+                    }
                     Spacer(minLength: 4)
                     if let status = terminal.agentStatus {
                         Text(status.label)
                             .font(.system(size: 11.5))
                             .foregroundStyle(theme.color(for: status))
                             .lineLimit(1)
+                            .layoutPriority(2)
                     }
                 }
                 Text(shortFolder(terminal.workingFolder))
@@ -1030,7 +1035,7 @@ struct AgentRow: View {
             }
         }
         .padding(.horizontal, 9)
-        .padding(.vertical, 8)
+        .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(active ? theme.selected : hovered ? theme.hover : .clear, in: RoundedRectangle(cornerRadius: 8))
         .contentShape(Rectangle())
