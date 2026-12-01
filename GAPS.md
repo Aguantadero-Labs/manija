@@ -203,13 +203,49 @@ lines. An agent whose wording changes can be misread until the rules follow.
 
 ### Production build
 
-- **Signed ad hoc, not notarized.** There is no Developer ID. Built and
-  installed on the same Mac it runs; copied to another Mac by download or
-  AirDrop, Gatekeeper refuses it until it is allowed by hand. The signature
-  changes whenever the binary does, so macOS asks again for the privacy
-  permissions (Documents, Desktop and so on) that programs in its terminals
-  had been given, after each install of a changed build. A Developer ID
+- **Signed ad hoc, not notarized.** There is no Developer ID (see
+  [Decisions](#decisions)). Built and installed on the same Mac, it runs.
+  Downloaded with a browser or sent by AirDrop, macOS refuses to open it until
+  the person allows it in System Settings > Privacy & Security > Open Anyway;
+  the README and the release notes give the steps. Installed with
+  `scripts/install.sh` it is not held back, because `curl` does not mark what
+  it downloads. The signature changes whenever the binary does, so macOS asks
+  again for the privacy permissions (Documents, Desktop and so on) that
+  programs in its terminals had been given, after each update. A Developer ID
   signature in `scripts/build-prod.sh` would close both.
+- **The Open Anyway steps are written from Apple's description, not seen.**
+  On macOS 27 `spctl --assess` rejects a copy of the app marked as downloaded,
+  as expected, but nobody has clicked through the refusal and System Settings
+  with it. The wording in the README and in `scripts/release.sh` may be off on
+  some macOS version.
+- **The installer has only been run against files on this Mac**, not against
+  a GitHub release: the download, the digest check, the refusals and the copy
+  work, and the copy carries no quarantine mark. Finding the latest version
+  (it follows the redirect of `releases/latest`) has not run, and the copy it
+  installed was not opened.
+- **The installer's digest check guards against a damaged download only.**
+  `SHA256SUMS` comes from the same release as the zip, so whoever could
+  replace one could replace the other. Building the tag and comparing the
+  `sha256` line is the check that says something about the source.
+- **Releases are made by hand on one Mac**, with whatever Xcode is on it.
+  Nothing builds or checks a release anywhere else.
+- **No updates.** The app does not look for a new version. People download
+  again or run the installer again.
+- **No Homebrew cask.** Homebrew's own cask repository is dropping apps that
+  do not pass Gatekeeper, so it would need the Developer ID first.
+- **The bundled licenses cover Ghostty, libghostty-spm and DisplayLink only.**
+  The libraries and fonts Ghostty itself builds in are not covered by the
+  notices the terminal package ships (its README says so); theirs are not in
+  `Contents/Resources/Licenses`. A fix would start from
+  `src/build/SharedDeps.zig` in Ghostty at the commit the package pins.
+- **Reproducibility depends on a linker workaround.** The production build
+  links with `-objc_stubs_small` because the linker of Xcode 27.2
+  (ld-27106.1) otherwise gives one of two binaries at random from the same
+  objects: it makes two import slots for `objc_msgSend` and which stub uses
+  which varies. With the option, six builds in a row were identical; without
+  it, the build at commit 23da6fc gave two results in three tries, so
+  `--check-reproducible` could pass by luck. Another Xcode may not need it, or
+  may vary somewhere else.
 - **One object of the terminal library is marked macOS 15.** In the prebuilt
   `libghostty.a`, `libcxx-verbose-abort-compat.o` is built for macOS 15 and
   the other 135 for macOS 13; the app says macOS 14. It links without a
@@ -222,7 +258,9 @@ lines. An agent whose wording changes can be misread until the rules follow.
   macOS. That is what has been running all along; a build through an Xcode
   project would record the real SDK and may look or act differently.
 - **No hardened runtime.** It is not needed without notarization and has not
-  been tried with the programs the terminals start.
+  been tried with the programs the terminals start. With it, those programs
+  can be given the microphone, the camera, AppleScript and so on only if the
+  app is signed with the matching entitlements.
 - **`--install` only looks for a running copy at the path it installs to.** A
   copy of the app started from somewhere else is not noticed.
 
@@ -245,6 +283,25 @@ lines. An agent whose wording changes can be misread until the rules follow.
   (seen at a `DispatchQueue.sync` call in libghostty-spm), so the same sources
   in two folders gave two binaries. Only one production build can run at a
   time on a Mac because of it.
+- **No Developer ID for now.** Releases are signed ad hoc and not notarized.
+  The Apple Developer Program costs US$99 a year, and a notarized app needs a
+  signature with a timestamp, so the download would no longer be the same,
+  byte for byte, as a build of its tag. The price is the Open Anyway steps for
+  anyone who downloads with a browser. Changing this takes a Developer ID
+  Application certificate, the hardened runtime with its entitlements (not
+  yet tried, see Production build), `notarytool` and `stapler` in
+  `scripts/release.sh`, and a way to compare a signed download with a local
+  build that sets the signature aside.
+- **Releases are built on the maintainer's Mac by `scripts/release.sh`**, not
+  by GitHub Actions. The Xcode that decides the binary stays known, and
+  nothing that signs or publishes is kept in the repository's settings.
+- **The release zip has a versioned name**, `Manija-<version>.zip`, so two
+  downloads do not get mixed up. `scripts/install.sh` finds the version from
+  where `releases/latest` redirects to, so it needs neither the GitHub API nor
+  a fixed file name.
+- **The licenses in the bundle are copied from the dependencies at build
+  time**, not kept as a file in this repository, so an update of a dependency
+  brings its own text and the build stops if one is missing.
 
 - **Agent resume reads the live process; it installs nothing.** Herdr learns
   sessions from hooks it installs into each agent and cmux from shims on the

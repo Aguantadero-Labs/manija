@@ -61,6 +61,42 @@ What is in the code today:
 - A confirmation before a paste that could run commands, and before a program
   replaces the clipboard. Programs cannot read the clipboard.
 
+## Installing
+
+Manija needs macOS 14 or later, on Apple silicon or Intel. There are three
+ways to get it. The app is not notarized by Apple (there is no paid developer
+account behind it), which is why the first one takes extra steps.
+
+**Download it.** Get `Manija-<version>.zip` from the
+[latest release](https://github.com/OWNER/manija/releases/latest), unzip it
+and move Manija to Applications. The first time, macOS will not open it:
+
+1. Open Manija. macOS says it could not verify the app; choose **Done**.
+2. Open **System Settings > Privacy & Security**, scroll to **Security** and
+   choose **Open Anyway** next to the line about Manija.
+3. Confirm with your password or Touch ID. It opens normally from then on.
+
+**Or install it from a terminal:**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/OWNER/manija/main/scripts/install.sh | sh
+```
+
+This downloads the same zip, checks it and puts the app in /Applications,
+replacing the one there. What `curl` downloads is not marked as downloaded, so
+macOS does not hold it back; that also means macOS checks nothing, and you are
+trusting this repository. The script is
+[short](scripts/install.sh). Run it again to update.
+
+**Or build it**, which needs Xcode: `scripts/build-prod.sh --install`, as
+described [below](#the-production-app). An app built on the Mac it runs on is
+never held back.
+
+To check a download against the source, build its tag with the Xcode the
+release notes name: `scripts/build-prod.sh` ends with a `sha256` line, and the
+release notes carry the same one when the two apps are the same, byte for
+byte.
+
 ## Building
 
 Requirements:
@@ -134,6 +170,26 @@ app in /Applications while it is running.
 
 With changes not yet committed, the build is of the working tree and the
 commit is recorded as `<commit>+changes`.
+
+The bundle carries the licenses of what is compiled into it, in
+`Contents/Resources/Licenses`: Manija's own and those of Ghostty,
+libghostty-spm and DisplayLink, copied from the pinned dependencies.
+
+### Releases
+
+```sh
+scripts/release.sh             # build, pack and check, into build/release
+scripts/release.sh --publish   # then tag the commit and publish on GitHub
+```
+
+A release is the production app of one commit, zipped. The version is
+`CFBundleShortVersionString` in `Resources/Info.plist` and the tag is
+`v<version>`; the script stops if there are uncommitted changes or that tag
+exists. It runs the production build with the reproducibility check, zips the
+app, unpacks the zip again to check the app in it is the one that was built,
+and writes `SHA256SUMS` (the zip's digest, which `scripts/install.sh` checks),
+`manifest.txt` and the release notes. `--publish` needs the commit to be on
+`origin` and the GitHub CLI, `gh`, logged in.
 
 To compile without making the bundle:
 

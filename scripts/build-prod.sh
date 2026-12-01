@@ -75,6 +75,11 @@ else
     rsync -a --exclude .build --exclude build --exclude .git ./ "$STAGE/"
 fi
 
+# -objc_stubs_small is for reproducibility, not size. With the default stubs
+# the linker (ld-27106.1, Xcode 27.2) makes two import slots for
+# objc_msgSend and picks at random which of them each kind of stub loads, so
+# the same objects linked twice gave one of two binaries. Small stubs leave
+# one slot.
 build() {
     swift build -c release \
         --package-path "$STAGE" \
@@ -85,7 +90,7 @@ build() {
         --disable-local-rpath \
         -Xswiftc -file-prefix-map -Xswiftc "$STAGE=." \
         -Xcc "-ffile-prefix-map=$STAGE=." \
-        -Xlinker -dead_strip -Xlinker -S \
+        -Xlinker -dead_strip -Xlinker -S -Xlinker -objc_stubs_small \
         "$@"
 }
 # The warnings were seen in the development build; here only errors matter.
@@ -118,6 +123,25 @@ cp Resources/AppIcon.icns Resources/logo.svg "$APP/Contents/Resources/"
 # The terminal's resource bundles (terminfo, shell integration).
 for bundle in "$BIN"/*.bundle; do
     [ -e "$bundle" ] && cp -R "$bundle" "$APP/Contents/Resources/"
+done
+
+# The licenses of what is compiled into the binary travel with it: this
+# app's, and those of Ghostty, the package that wraps it and DisplayLink, each
+# as the pinned dependency itself ships it, so an update brings its own.
+LICENSES="$APP/Contents/Resources/Licenses"
+GHOSTTY_LICENSES="$STAGE/.build/artifacts/libghostty-spm/libghostty/GhosttyKit.xcframework/macos-arm64_x86_64/Headers/Licenses"
+for license in \
+    "Manija:LICENSE" \
+    "ghostty:$GHOSTTY_LICENSES/ghostty/LICENSE" \
+    "libghostty-spm:$GHOSTTY_LICENSES/libghostty-spm/LICENSE" \
+    "DisplayLink:$STAGE/.build/checkouts/DisplayLink/LICENSE"
+do
+    [ -s "${license#*:}" ] ||
+        { echo "error: the license of ${license%%:*} is not at ${license#*:}" >&2; exit 1; }
+    mkdir -p "$LICENSES/${license%%:*}"
+    # Not cp: the package manager's checkouts are read-only, and a copy
+    # would be too.
+    cat "${license#*:}" >"$LICENSES/${license%%:*}/LICENSE"
 done
 
 # Same permissions, dates and (no) extended attributes whoever builds it.
@@ -176,15 +200,7 @@ done
 
 # One line per file: digest, permissions, path. The digest of that list names
 # the build.
-manifest() {
-    (cd "$1" && find . \( -type f -o -type l \) | sort | while IFS= read -r f; do
-        if [ -L "$f" ]; then
-            printf 'link:%s  %s  %s\n' "$(readlink "$f")" "$(stat -f %Lp "$f")" "$f"
-        else
-            printf '%s  %s  %s\n' "$(shasum -a 256 "$f" | cut -d' ' -f1)" "$(stat -f %Lp "$f")" "$f"
-        fi
-    done)
-}
+. scripts/manifest.sh
 manifest "$APP" >"$OUT/manifest.txt"
 DIGEST="$(shasum -a 256 "$OUT/manifest.txt" | cut -d' ' -f1)"
 
