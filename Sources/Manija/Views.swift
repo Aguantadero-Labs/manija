@@ -878,9 +878,14 @@ struct AgentList: View {
         let entries = store.spaces.flatMap { space in
             space.terminals.filter { $0.agent != nil }.map { (space: space, terminal: $0) }
         }
-        // By what each needs, and as they are in the window within that.
+        // By what each needs, and within that the one whose status changed
+        // last first: an agent moves when something happened to it, and the
+        // ones nothing happened to keep their places.
         let ranked = entries.enumerated()
-            .sorted { ($0.element.terminal.agentStatus.rank, $0.offset) < ($1.element.terminal.agentStatus.rank, $1.offset) }
+            .sorted {
+                let (a, b) = ($0.element.terminal, $1.element.terminal)
+                return (a.agentStatus.rank, b.statusSince, $0.offset) < (b.agentStatus.rank, a.statusSince, $1.offset)
+            }
             .map(\.element.terminal.id)
         // One that has just started goes last until the list is sorted again.
         let place = { (id: TerminalSession.ID) in order.firstIndex(of: id) ?? Int.max }

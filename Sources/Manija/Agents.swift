@@ -193,33 +193,21 @@ extension ThemeColors {
     }
 }
 
-extension ThemeColors {
-    /// Plan, auto and unrestricted each have a hue; the modes that ask stay quiet.
-    func color(for mode: AgentMode.Kind) -> Color {
-        switch mode {
-        case .plan: Color(hex: isDark ? 0x2DD4BF : 0x0F766E)
-        case .auto: Color(hex: isDark ? 0xB79CFF : 0x6D3FD1)
-        case .unrestricted: Color(hex: isDark ? 0xFF6B6B : 0xD0302F)
-        case .manual, .edits, .other: muted
-        }
-    }
-}
-
-/// An agent's mode, in the agent's own word, as a small tag.
+/// An agent's mode, in the agent's own word, as a small tag in the theme's
+/// own muted tone: the word says which mode, and colour is left to the status.
 struct AgentModeTag: View {
     @Environment(\.theme) private var theme
     let agent: Agent
     let mode: AgentMode
 
     var body: some View {
-        let color = theme.color(for: mode.kind)
         Text(mode.label)
             .font(.system(size: 10.5, weight: .medium))
-            .foregroundStyle(color)
+            .foregroundStyle(theme.muted)
             .lineLimit(1)
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
-            .background(color.opacity(0.14), in: Capsule())
+            .background(theme.muted.opacity(0.14), in: Capsule())
             .help("\(agent.name) mode: \(mode.label)" + (mode.kind == .other ? "" : " (\(mode.kind.summary))"))
     }
 }

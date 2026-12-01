@@ -154,8 +154,8 @@ never run. What follows from this:
 - **OpenCode's "build" counts as asking** and "build auto" as not. What it
   really asks for depends on the permissions in its configuration, which are
   not read.
-- **A mode not listed shows in neutral colour** under whatever name the
-  agent gives it, so a new or renamed mode is still shown, only not tinted.
+- **A mode not listed shows** under whatever name the agent gives it, so a
+  new or renamed mode is still shown. No mode has a colour of its own.
 - **The tag is only in the right panel's Agents tab**, not in the sidebar or
   on the terminal's header.
 
@@ -379,7 +379,8 @@ never run. What follows from this:
   brings its own text and the build stops if one is missing.
 
 - **The Agents list is sorted by who needs the person**: error, waiting,
-  done, working, idle, and window order within each. It is not re-sorted while
+  done, working, idle, and within each the one whose status changed last
+  first, so only an agent something happened to moves. It is not re-sorted while
   the pointer is over it, so a row cannot move from under a click; it catches
   up, animated, when the pointer leaves. An agent that starts meanwhile goes
   last until then.

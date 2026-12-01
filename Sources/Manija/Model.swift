@@ -22,7 +22,11 @@ final class TerminalSession: Identifiable {
 
     /// The coding agent running in it, and what that agent is doing.
     private(set) var agent: Agent?
-    private(set) var agentStatus: AgentStatus?
+    private(set) var agentStatus: AgentStatus? {
+        didSet { if agentStatus != oldValue { statusSince = Date() } }
+    }
+    /// When its agent's status last changed: the latest goes first in its group.
+    private(set) var statusSince = Date()
     /// The mode that agent is in, for the agents that have and show one.
     private(set) var agentMode: AgentMode?
     /// The program in its foreground, when that is neither an agent nor the
