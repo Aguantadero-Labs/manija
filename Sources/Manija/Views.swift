@@ -19,15 +19,17 @@ struct WindowContent: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Sidebar(store: store)
-                .frame(width: store.sidebarWidth)
-            theme.border.frame(width: 1)
-                .overlay {
-                    EdgeResizer(width: store.sidebarWidth, grows: 1, range: Theme.sidebarMinWidth ... Theme.sidebarMaxWidth) {
-                        store.sidebarWidth = $0
+            if store.sidebarShown {
+                Sidebar(store: store)
+                    .frame(width: store.sidebarWidth)
+                theme.border.frame(width: 1)
+                    .overlay {
+                        EdgeResizer(width: store.sidebarWidth, grows: 1, range: Theme.sidebarMinWidth ... Theme.sidebarMaxWidth) {
+                            store.sidebarWidth = $0
+                        }
                     }
-                }
-                .zIndex(1)
+                    .zIndex(1)
+            }
             WorkArea(store: store)
             if store.panelShown {
                 theme.border.frame(width: 1)
@@ -449,6 +451,11 @@ struct WorkArea: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
+                IconButton(systemName: "sidebar.left", size: 13, help: store.sidebarShown ? "Hide Sidebar (⌃⌘S)" : "Show Sidebar (⌃⌘S)") {
+                    store.sidebarShown.toggle()
+                }
+                // Without the sidebar, the window buttons are over this bar.
+                .padding(.leading, store.sidebarShown ? 8 : Theme.trafficLightsInset)
                 if let space = store.activeSpace {
                     TabBar(space: space)
                 } else {

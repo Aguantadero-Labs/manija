@@ -574,6 +574,10 @@ final class WindowState: Identifiable {
     var renamingTitle = false
     /// Set by dragging the sidebar's edge.
     var sidebarWidth = Theme.sidebarWidth
+    /// The sidebar can be hidden; it shows unless it was.
+    var sidebarShown = true
+    /// How much of the window's left the sidebar takes now.
+    var sidebarEdge: CGFloat { sidebarShown ? sidebarWidth : 0 }
     /// The right panel: hidden until asked for, and as wide as it was dragged.
     var panelShown = false
     var panelWidth = Theme.panelWidth
@@ -611,6 +615,7 @@ final class WindowState: Identifiable {
         if let width = saved?.sidebarWidth {
             sidebarWidth = min(max(width, Theme.sidebarMinWidth), Theme.sidebarMaxWidth)
         }
+        sidebarShown = saved?.sidebarShown ?? true
         panelShown = saved?.panelShown ?? false
         panelTab = saved?.panelTab.flatMap(PanelTab.init(rawValue:)) ?? .agents
         if let width = saved?.panelWidth {

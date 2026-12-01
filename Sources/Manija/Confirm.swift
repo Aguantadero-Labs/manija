@@ -4,8 +4,9 @@ import GhosttyTerminal
 /// Answers a clipboard request the terminal will not decide alone, on a sheet
 /// over `window` that shows the text. A paste that could run commands (line
 /// breaks into a program that did not ask for pastes to be marked, or the
-/// mark itself) and a program writing the clipboard both ask, with Cancel
-/// as the default; a program reading the clipboard is refused.
+/// mark itself) asks, with Cancel as the default. A program writing the
+/// clipboard asks the same way if the person set it to (`Settings.warnOnCopy`)
+/// and is otherwise let through; a program reading the clipboard is refused.
 @MainActor
 func confirmClipboard(_ request: TerminalClipboardConfirmationRequest, on window: NSWindow?) {
     let alert = NSAlert()
@@ -17,6 +18,7 @@ func confirmClipboard(_ request: TerminalClipboardConfirmationRequest, on window
         alert.informativeText = "It has line breaks or control characters, so pasting it could run commands."
         action = "Paste"
     case .osc52Write:
+        guard Settings.warnOnCopy else { return request.respond(allow: true) }
         alert.messageText = "Let a program copy to the clipboard?"
         alert.informativeText = "A program in this terminal wants to replace the clipboard with this text."
         action = "Allow"

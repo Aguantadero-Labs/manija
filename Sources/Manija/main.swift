@@ -119,12 +119,12 @@ final class MainWindow: NSWindow {
     private func isInTopBars(_ point: NSPoint) -> Bool {
         guard !styleMask.contains(.fullScreen), attachedSheet == nil else { return false }
         // The sidebar's edge is dragged to resize it, all the way up.
-        if abs(point.x - state.sidebarWidth) <= 5 { return false }
+        if state.sidebarShown, abs(point.x - state.sidebarWidth) <= 5 { return false }
         if state.panelShown, abs(point.x - (frame.width - state.panelWidth)) <= 5 { return false }
         let fromTop = frame.height - point.y
         // While the title is being typed, a drag there selects its text.
-        if state.renamingTitle, point.x < state.sidebarWidth { return false }
-        return fromTop <= (point.x < state.sidebarWidth ? Theme.brandHeight : Theme.tabBarHeight)
+        if state.renamingTitle, point.x < state.sidebarEdge { return false }
+        return fromTop <= (point.x < state.sidebarEdge ? Theme.brandHeight : Theme.tabBarHeight)
     }
 }
 
@@ -274,6 +274,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// With nothing left to close in the window, ⌘W closes the window itself.
     @objc func closeTerminal() {
+        // In front of the terminals, the settings window is what ⌘W closes.
+        if SettingsWindow.isKey() { return NSApp.keyWindow?.performClose(nil) ?? () }
         guard let space = store?.activeSpace, let id = space.activeTerminalID else {
             NSApp.keyWindow?.performClose(nil)
             return
@@ -286,9 +288,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func nextPane() { store?.activeSpace?.focusNeighborPane(1) }
     @objc func previousPane() { store?.activeSpace?.focusNeighborPane(-1) }
 
+    @objc func toggleSidebar() { store?.sidebarShown.toggle() }
     @objc func toggleRightPanel() { store?.panelShown.toggle() }
 
     @objc func renameWindow() { store?.renamingTitle = true }
+
+    @objc func showSettings() { SettingsWindow.show() }
 
     @objc func toggleResumeAgents() { AgentResume.isEnabled.toggle() }
 
@@ -320,6 +325,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case #selector(closeTerminal):
             item.title = tab != nil ? "Close Terminal" : "Close Window"
             return tab != nil || NSApp.keyWindow != nil
+        case #selector(toggleSidebar):
+            item.title = store?.sidebarShown == false ? "Show Sidebar" : "Hide Sidebar"
+            return store != nil
         case #selector(toggleRightPanel):
             item.title = store?.panelShown == true ? "Hide Right Panel" : "Show Right Panel"
             return store != nil
@@ -356,6 +364,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu(AppIdentity.name) { m in
             add(m, "About \(AppIdentity.name)", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "")
             m.addItem(.separator())
+            add(m, "Settings…", #selector(showSettings), ",")
+            m.addItem(.separator())
             add(m, "Hide \(AppIdentity.name)", #selector(NSApplication.hide(_:)), "h")
             add(m, "Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option])
             m.addItem(.separator())
@@ -388,6 +398,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 item.representedObject = palette.id
             }
             m.addItem(withTitle: "Theme", action: nil, keyEquivalent: "").submenu = themes
+            add(m, "Hide Sidebar", #selector(toggleSidebar), "s", [.command, .control])
             add(m, "Show Right Panel", #selector(toggleRightPanel), "b", [.command, .option])
             m.addItem(.separator())
             add(m, "Next Tab", #selector(nextTab), "}")

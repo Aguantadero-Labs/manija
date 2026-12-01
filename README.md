@@ -25,7 +25,8 @@ once down. The terminals are libghostty surfaces, through the
 
 What is in the code today:
 
-- A resizable sidebar that lists each space and its terminals. Spaces
+- A resizable sidebar that lists each space and its terminals, shown unless
+  hidden (the button at the start of the tab bar, or View > Hide Sidebar, ⌃⌘S). Spaces
   can be reordered by dragging, renamed, and given an emoji.
 - A right panel per window, hidden until asked for (the button at the end of
   the tab bar, or View > Show Right Panel, ⌥⌘B). Its Agents tab lists every
@@ -69,8 +70,9 @@ What is in the code today:
   or Cursor Agent when state
   was saved gets its conversation back at launch, under the account it was
   using. See [Agent resume](#agent-resume).
-- A confirmation before a paste that could run commands, and before a program
-  replaces the clipboard. Programs cannot read the clipboard.
+- A confirmation before a paste that could run commands. Programs cannot read
+  the clipboard; they can replace it, and Settings (⌘,) has a switch, off by
+  default, to be asked first each time one does.
 
 ## Installing
 

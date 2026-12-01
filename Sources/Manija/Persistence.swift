@@ -14,6 +14,7 @@ struct WindowSnapshot: Codable {
     /// The name the window was given by hand; nil while it goes by the app's.
     var title: String?
     var sidebarWidth: CGFloat?
+    var sidebarShown: Bool?
     var panelShown: Bool?
     var panelWidth: CGFloat?
     /// A `PanelTab`.
@@ -34,6 +35,7 @@ extension WindowSnapshot {
         frame = try values.decodeIfPresent(CGRect.self, forKey: .frame)
         title = try values.decodeIfPresent(String.self, forKey: .title)
         sidebarWidth = try values.decodeIfPresent(CGFloat.self, forKey: .sidebarWidth)
+        sidebarShown = try values.decodeIfPresent(Bool.self, forKey: .sidebarShown)
         panelShown = try values.decodeIfPresent(Bool.self, forKey: .panelShown)
         panelWidth = try values.decodeIfPresent(CGFloat.self, forKey: .panelWidth)
         panelTab = try values.decodeIfPresent(String.self, forKey: .panelTab)
@@ -120,6 +122,7 @@ extension WindowState {
             frame: frame,
             title: title,
             sidebarWidth: sidebarWidth,
+            sidebarShown: sidebarShown,
             panelShown: panelShown,
             panelWidth: panelWidth,
             panelTab: panelTab.rawValue,

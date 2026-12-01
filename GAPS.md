@@ -65,6 +65,14 @@ the folder part. Suggested fix: when the foreground process is the shell that
 the terminal started, treat it as idle; for bash 3.2, source the bundled
 `ghostty.bash` from `.bashrc`.
 
+#### A hidden sidebar leaves a gap in the tab bar in full screen
+
+With the sidebar hidden, the tab bar starts 76pt in to clear the window
+buttons (`WorkArea` in `Sources/Manija/Views.swift`). In full screen there are
+no buttons and the gap stays. Hiding and showing the sidebar compiles but was
+not tried in a running app. Suggested fix: have the window tell its state when
+it enters and leaves full screen, and drop the inset then.
+
 #### Splits are always half and half
 
 A split divides its tab equally and has no divider to drag
@@ -321,6 +329,17 @@ never run. What follows from this:
   copy of the app started from somewhere else is not noticed.
 
 ## Decisions
+
+- **A program may replace the clipboard without asking, unless Settings says
+  to ask.** Agents copy through the terminal all the time and the sheet on each
+  copy got in the way, so "Warn when copying from a terminal" is off by default
+  (`Settings.warnOnCopy`, checked in `confirmClipboard`). With it off, any
+  program in a terminal, one reached over ssh included, can put text on the
+  clipboard unseen; the paste check still catches text that would run commands
+  when pasted back into a terminal. Reading the clipboard stays refused. The
+  settings window and the switch compile but were not tried in a running app.
+- **Resume Agents on Launch is still in the File menu**, not in Settings, which
+  holds this one switch for now.
 
 - **Two apps, told apart by bundle identifier.** The development build is
   `dev.manija.app.dev` and keeps its state in its own folder
