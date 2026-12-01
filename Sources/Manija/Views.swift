@@ -44,7 +44,8 @@ struct WindowContent: View {
         .background(theme.canvas)
         .ignoresSafeArea()
         // Names the window in the Window menu and Mission Control.
-        .navigationTitle(store.activeSpace.map { "\($0.name) — Manija" } ?? "Manija")
+        // A window named by hand goes by that name alone.
+        .navigationTitle(store.title ?? store.activeSpace.map { "\($0.name) — \(AppIdentity.name)" } ?? AppIdentity.name)
     }
 }
 
@@ -80,6 +81,73 @@ struct EdgeResizer: View {
     }
 }
 
+/// The logo and the window's title. The title is the app's name until the
+/// window is given one of its own: by a double click here, or Rename Window
+/// in the Window menu.
+struct BrandRow: View {
+    @Environment(\.theme) private var theme
+    let store: WindowState
+    @State private var draft = ""
+    @FocusState private var titleFocused: Bool
+
+    private func commit() {
+        guard store.renamingTitle else { return }
+        store.rename(draft)
+        end()
+    }
+
+    private func end() {
+        store.renamingTitle = false
+        store.activeSpace?.activeTerminal?.state.requestFocus()
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let logo = Theme.logo {
+                Image(nsImage: logo)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 20, height: 20)
+            }
+            if store.renamingTitle {
+                // Emptied, the window goes back to the app's name.
+                TextField(AppIdentity.name, text: $draft)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(theme.foreground)
+                    .focused($titleFocused)
+                    .onSubmit(commit)
+                    .onExitCommand(perform: end)
+                    .onChange(of: titleFocused) { _, focused in if !focused { commit() } }
+                    .onAppear {
+                        draft = store.title ?? ""
+                        // The field takes the keyboard only once it is in the window.
+                        DispatchQueue.main.async { titleFocused = true }
+                    }
+            } else {
+                Text(store.displayTitle)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(theme.foreground)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help("Double-click to rename the window")
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, Theme.trafficLightsInset)
+        .padding(.trailing, 10)
+        .frame(height: Theme.brandHeight)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { store.renamingTitle = true }
+        .contextMenu {
+            Button("Rename Window…") { store.renamingTitle = true }
+            if store.title != nil {
+                Button("Use the App’s Name") { store.title = nil }
+            }
+        }
+    }
+}
+
 struct Sidebar: View {
     @Environment(\.theme) private var theme
     let store: WindowState
@@ -89,21 +157,7 @@ struct Sidebar: View {
     var body: some View {
         VStack(spacing: 0) {
             // Brand row; the window buttons sit in its left 76pt.
-            HStack(spacing: 8) {
-                if let logo = Theme.logo {
-                    Image(nsImage: logo)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: 20, height: 20)
-                }
-                Text("Manija")
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(theme.foreground)
-                Spacer()
-            }
-            .padding(.leading, Theme.trafficLightsInset)
-            .padding(.trailing, 10)
-            .frame(height: Theme.brandHeight)
+            BrandRow(store: store)
 
             HStack {
                 Text("Spaces")

@@ -6,6 +6,16 @@ Herdr-inspired, [libghostty](https://github.com/ghostty-org/ghostty)-powered.
 *Manija* is Spanish for "handle": you are the one in control. And to *be
 manija* is to not be able to get enough of something.
 
+## What sets it apart
+
+- **Many windows, one saved state.** Open as many windows as you like. Each
+  keeps its own spaces, tabs, splits, theme and panels, and all of them are
+  saved together and come back as they were at the next launch, coding agents
+  included.
+- **Themes switch on the fly.** Pick another theme from the View menu and the
+  window changes at once, terminals included, with nothing to restart. Each
+  window has its own, so two projects can look different side by side.
+
 ## What it is
 
 Manija is a native macOS terminal app. A window holds spaces, a space
@@ -27,6 +37,10 @@ What is in the code today:
   staged and changed files with their line counts; a file opens to its diff
   in place. It reads these from the `git` command every few seconds while
   showing, and changes nothing. Whether it is shown, and its width, are saved with the window.
+- A title per window: double-click the name at the top of the sidebar, or
+  choose Window > Rename Window, to call a window something other than the
+  app's name. It is saved with the window; emptying it brings the app's name
+  back.
 - A theme per window: dark, light, and a dark and a light variant of seven
   colors.
 - Windows, spaces, tab layouts, themes and each terminal's folder are saved
@@ -72,7 +86,7 @@ scripts/build-app.sh release
 open build/Manija.app
 ```
 
-It is called Manija Dev and has its own bundle identifier
+It is called Manija Dev, in its window, menus and sidebar too, and has its own bundle identifier
 (`dev.manija.app.dev`), so its settings are its own and its state is in
 `~/Library/Application Support/Manija Dev/`, which rebuilding leaves
 alone. It can run beside the production app without touching that one's

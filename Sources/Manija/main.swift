@@ -12,7 +12,7 @@ final class MainWindow: NSWindow {
             backing: .buffered,
             defer: false
         )
-        title = "Manija"
+        title = AppIdentity.name
         titleVisibility = .hidden
         titlebarAppearsTransparent = true
         isReleasedWhenClosed = false
@@ -122,6 +122,8 @@ final class MainWindow: NSWindow {
         if abs(point.x - state.sidebarWidth) <= 5 { return false }
         if state.panelShown, abs(point.x - (frame.width - state.panelWidth)) <= 5 { return false }
         let fromTop = frame.height - point.y
+        // While the title is being typed, a drag there selects its text.
+        if state.renamingTitle, point.x < state.sidebarWidth { return false }
         return fromTop <= (point.x < state.sidebarWidth ? Theme.brandHeight : Theme.tabBarHeight)
     }
 }
@@ -286,6 +288,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc func toggleRightPanel() { store?.panelShown.toggle() }
 
+    @objc func renameWindow() { store?.renamingTitle = true }
+
     @objc func toggleResumeAgents() { AgentResume.isEnabled.toggle() }
 
     @objc func selectTheme(_ sender: NSMenuItem) {
@@ -319,6 +323,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case #selector(toggleRightPanel):
             item.title = store?.panelShown == true ? "Hide Right Panel" : "Show Right Panel"
             return store != nil
+        case #selector(renameWindow): return store != nil
         case #selector(toggleResumeAgents):
             item.state = AgentResume.isEnabled ? .on : .off
             return true
@@ -348,13 +353,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             item.tag = tag
         }
 
-        menu("Manija") { m in
-            add(m, "About Manija", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "")
+        menu(AppIdentity.name) { m in
+            add(m, "About \(AppIdentity.name)", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "")
             m.addItem(.separator())
-            add(m, "Hide Manija", #selector(NSApplication.hide(_:)), "h")
+            add(m, "Hide \(AppIdentity.name)", #selector(NSApplication.hide(_:)), "h")
             add(m, "Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option])
             m.addItem(.separator())
-            add(m, "Quit Manija", #selector(NSApplication.terminate(_:)), "q")
+            add(m, "Quit \(AppIdentity.name)", #selector(NSApplication.terminate(_:)), "q")
         }
         menu("File") { m in
             add(m, "New Window", #selector(newWindow), "N")
@@ -398,6 +403,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             add(m, "Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")
             add(m, "Zoom", #selector(NSWindow.performZoom(_:)), "")
             add(m, "Toggle Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])
+            m.addItem(.separator())
+            add(m, "Rename Window…", #selector(renameWindow), "")
             NSApp.windowsMenu = m
         }
         return main

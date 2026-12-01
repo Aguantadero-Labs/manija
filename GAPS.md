@@ -145,6 +145,13 @@ lines. An agent whose wording changes can be misread until the rules follow.
   unified text, cut off after 400 lines.
 - **Agents and Processes cover the window only**, not the other windows.
 
+### Window title
+
+- **Every window has the same icon.** A window can be given its own title,
+  but the logo beside it is the app's on all of them.
+- **A renamed window in the development app no longer says Manija Dev** in
+  its sidebar or in the Window menu; only the menu bar still does.
+
 ### Emoji
 
 - **The picker leaves out skin tones and joined emoji** (families,
@@ -188,6 +195,11 @@ lines. An agent whose wording changes can be misread until the rules follow.
   the sidebar's and the right panel's edges; the emoji popover; the right
   panel's rows, toggle and shortcut; expanding a file in the Git tab; the
   agent wording of the close warning.
+- **Renaming a window was compiled, not used.** Not tried in a running app:
+  the double click on the brand row (it sits in the part of the window that
+  drags it and that AppKit treats as the title bar), the field taking the
+  keyboard, Rename Window in the Window menu, and the title coming back after
+  a restart. `BrandRow` in `Sources/Manija/Views.swift` is the place to look.
 
 ### Production build
 
@@ -222,8 +234,10 @@ lines. An agent whose wording changes can be misread until the rules follow.
   production folder is used only by the exact production identifier, so
   anything else, a bare binary included, falls to the development one. A
   change being tried, or a change to the saved format, cannot damage the
-  windows of the app in /Applications. The state the development build had
-  under the shared folder is now the production app's.
+  windows of the app in /Applications. The development build names itself
+  Manija Dev in its window, menus and sidebar (`AppIdentity` in the same
+  file): with the same name and icon on screen, a session opened in one was
+  looked for in the other. The icon is still the same for both.
 - **The production build compiles in one fixed folder**,
   `/private/tmp/manija-prod-build`, from a copy of the sources. Mapping
   paths away with compiler options was not enough: in release builds the
@@ -253,6 +267,10 @@ lines. An agent whose wording changes can be misread until the rules follow.
   all of them.
 - **Themes, the sidebar width and the right panel belong to the window**, not
   to the app or the space, and are saved with it.
+- **A window's title belongs to the window** and is saved with it, like its
+  theme. It replaces the app's name in the brand row and, in the Window menu
+  and Mission Control, the "space — app" name as a whole. Emptying it gives
+  the window back the app's name.
 - **A tab splits at most once each way.** No deeper layouts.
 - **The window drags by the whole height of its top bars** through
   `sendEvent`. A toolbar would have made the title bar taller, but it took the

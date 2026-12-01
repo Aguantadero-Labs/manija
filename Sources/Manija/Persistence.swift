@@ -11,6 +11,8 @@ struct AppSnapshot: Codable {
 struct WindowSnapshot: Codable {
     /// Screen coordinates, as `NSWindow.frame`.
     var frame: CGRect?
+    /// The name the window was given by hand; nil while it goes by the app's.
+    var title: String?
     var sidebarWidth: CGFloat?
     var panelShown: Bool?
     var panelWidth: CGFloat?
@@ -30,6 +32,7 @@ extension WindowSnapshot {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         let earlier = try decoder.container(keyedBy: EarlierKeys.self)
         frame = try values.decodeIfPresent(CGRect.self, forKey: .frame)
+        title = try values.decodeIfPresent(String.self, forKey: .title)
         sidebarWidth = try values.decodeIfPresent(CGFloat.self, forKey: .sidebarWidth)
         panelShown = try values.decodeIfPresent(Bool.self, forKey: .panelShown)
         panelWidth = try values.decodeIfPresent(CGFloat.self, forKey: .panelWidth)
@@ -75,17 +78,22 @@ struct TerminalSnapshot: Codable {
     var cwd: String
 }
 
+/// Which of the two apps this is. Only the production app
+/// (scripts/build-prod.sh) is Manija; anything else, the development app or
+/// the bare binary from `swift run`, is Manija Dev. The name is what the
+/// window, the menus and the state folder all use, so the two cannot be
+/// mistaken for one another on screen.
+enum AppIdentity {
+    static let isProduction = Bundle.main.bundleIdentifier == "dev.manija.app"
+    static let name = isProduction ? "Manija" : "Manija Dev"
+}
+
 extension AppSnapshot {
+    /// Each app keeps its own state, so trying a change in the development
+    /// app cannot disturb the windows of the app in /Applications.
     static var fileURL: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        // Only the production app (scripts/build-prod.sh) uses the production
-        // state. Anything else, the development app or the bare binary from
-        // `swift run`, keeps its own, so trying a change cannot disturb the
-        // windows of the app in /Applications.
-        guard Bundle.main.bundleIdentifier == "dev.manija.app" else {
-            return support.appendingPathComponent("Manija Dev").appendingPathComponent("state.json")
-        }
-        return support.appendingPathComponent("Manija").appendingPathComponent("state.json")
+        return support.appendingPathComponent(AppIdentity.name).appendingPathComponent("state.json")
     }
 
     static func load() -> AppSnapshot? {
@@ -110,6 +118,7 @@ extension WindowState {
     func snapshot(frame: CGRect?) -> WindowSnapshot {
         WindowSnapshot(
             frame: frame,
+            title: title,
             sidebarWidth: sidebarWidth,
             panelShown: panelShown,
             panelWidth: panelWidth,

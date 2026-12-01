@@ -504,6 +504,11 @@ final class WindowState: Identifiable {
     let id = UUID()
     private(set) var spaces: [Space] = []
     var activeSpaceID: Space.ID?
+    /// The name given to the window by hand, shown in the brand row, the
+    /// Window menu and Mission Control. Nil until then: the app's name.
+    var title: String?
+    /// Whether the brand row is showing the field to rename it. Not saved.
+    var renamingTitle = false
     /// Set by dragging the sidebar's edge.
     var sidebarWidth = Theme.sidebarWidth
     /// The right panel: hidden until asked for, and as wide as it was dragged.
@@ -524,12 +529,21 @@ final class WindowState: Identifiable {
         spaces.first { $0.id == activeSpaceID }
     }
 
+    var displayTitle: String { title ?? AppIdentity.name }
+
+    /// Names the window; an empty name gives it back the app's.
+    func rename(_ name: String) {
+        let name = name.trimmingCharacters(in: .whitespaces)
+        title = name.isEmpty || name == AppIdentity.name ? nil : name
+    }
+
     /// A new window with one space, or a saved one with its spaces.
     /// `palette`: a new window's theme; a saved window brings its own.
     init(restoring saved: WindowSnapshot? = nil, palette: Palette = .dark) {
         let palette = Palette.named(saved?.theme) ?? palette
         self.palette = palette
         controller = palette.makeTerminalController()
+        if let saved = saved?.title { rename(saved) }
         for space in saved?.spaces ?? [] { add(Space(restoring: space, controller: controller)) }
         if let width = saved?.sidebarWidth {
             sidebarWidth = min(max(width, Theme.sidebarMinWidth), Theme.sidebarMaxWidth)
