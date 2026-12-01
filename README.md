@@ -5,7 +5,7 @@
 <h1 align="center">Manija</h1>
 
 <p align="center">
-  <b>A terminal and agent manager for the gunslinger engineer.</b><br>
+  <b>A terminal and agent manager for the software gunslinger.</b><br>
   Herdr-inspired, <a href="https://github.com/ghostty-org/ghostty">libghostty</a>-powered.
 </p>
 
@@ -33,6 +33,13 @@ want to see, in one glance, which of them needs them.
 
 ## Why
 
+- **Many projects at once.** A window per project, each with its own title
+  and theme, or a space per project in one window, each with its own tabs
+  and splits. Switch between them without losing where any of them was.
+- **Several accounts of the same agent, side by side.** Run Claude Code
+  under your work login in one terminal and your personal one in the next.
+  Each keeps its own account through restarts, and the usage card shows
+  every account's limits.
 - **Many windows, one saved state.** Every window keeps its own spaces, tabs,
   splits, theme and panels. All of them come back as they were at the next
   launch.

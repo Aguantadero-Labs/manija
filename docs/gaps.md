@@ -386,13 +386,6 @@ never run. What follows from this:
 
 The README, the website in `site/` and the workflow that publishes it.
 
-- **GitHub Pages is not turned on for the repository.** The address the
-  README links, https://aguantadero-labs.github.io/manija/, answers 404 until
-  someone with admin rights sets Settings > Pages > Source to "GitHub
-  Actions" and `.github/workflows/pages.yml` has run once. Until then the
-  workflow fails at its first Pages step. The workflow has never run, so
-  nothing in it is verified beyond its being written to the actions' current
-  major versions.
 - **No release is published.** The Download buttons on the website and the
   link in the README go to `releases/latest`, which shows an empty page, and
   the install command stops with "has no release yet". The website says
