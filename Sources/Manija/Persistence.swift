@@ -57,7 +57,11 @@ extension AppSnapshot {
 
     static func load() -> AppSnapshot? {
         guard let data = try? Data(contentsOf: fileURL) else { return nil }
-        return try? JSONDecoder().decode(AppSnapshot.self, from: data)
+        if let snapshot = try? JSONDecoder().decode(AppSnapshot.self, from: data) { return snapshot }
+        // Damaged, or written by a newer version: the next save writes over
+        // it, so a copy is kept beside it.
+        try? data.write(to: fileURL.deletingLastPathComponent().appendingPathComponent("state.unreadable.json"), options: .atomic)
+        return nil
     }
 
     func save() {

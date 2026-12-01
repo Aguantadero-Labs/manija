@@ -1,5 +1,6 @@
 import GhosttyTerminal
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Sets the window's colors for everything inside it.
 struct RootView: View {
@@ -110,8 +111,9 @@ struct Sidebar: View {
                             close: { store.askToCloseWorkspace(workspace.id) }
                         )
                         .onDrag {
-                            dragging = workspace.id
-                            return NSItemProvider(object: workspace.id.uuidString as NSString)
+                            let id = workspace.id
+                            dragging = id
+                            return WorkspaceDragItem(id) { if dragging == id { dragging = nil } }
                         }
                         // A row per tab; a split tab is its terminals, joined by tree lines.
                         ForEach(workspace.tabs) { tab in
@@ -133,7 +135,7 @@ struct Sidebar: View {
                         }
                       }
                       .opacity(dragging == workspace.id ? 0.5 : 1)
-                      .onDrop(of: [.text], delegate: WorkspaceDrop(target: workspace.id, store: store, dragging: $dragging))
+                      .onDrop(of: [WorkspaceDragItem.type], delegate: WorkspaceDrop(target: workspace.id, store: store, dragging: $dragging))
                     }
                 }
                 .padding(.horizontal, 8)
@@ -141,6 +143,39 @@ struct Sidebar: View {
             }
         }
         .background(theme.chrome)
+        // A drag let go anywhere but on a workspace tells nobody; the
+        // pointer coming back with no button down means it is over.
+        .onHover { _ in
+            if dragging != nil, NSEvent.pressedMouseButtons == 0 { dragging = nil }
+        }
+    }
+}
+
+/// What a dragged workspace carries: a type of the app's own, so the drag
+/// lands only on the sidebar and not as text in a terminal or another app.
+final class WorkspaceDragItem: NSItemProvider {
+    static let type = UTType(exportedAs: "dev.manija.workspace")
+
+    private var onEnd: (() -> Void)?
+
+    /// `onEnd` runs when the drag is over, wherever it ended.
+    convenience init(_ id: Workspace.ID, onEnd: @escaping () -> Void) {
+        self.init()
+        self.onEnd = onEnd
+        registerDataRepresentation(forTypeIdentifier: Self.type.identifier, visibility: .ownProcess) { completion in
+            completion(Data(id.uuidString.utf8), nil)
+            return nil
+        }
+    }
+
+    /// The drag holds the item until it ends, so its release is the one
+    /// sign that a drag dropped outside the sidebar is over. Released any
+    /// earlier, the button is still down and nothing is done.
+    deinit {
+        guard let onEnd else { return }
+        DispatchQueue.main.async {
+            if NSEvent.pressedMouseButtons == 0 { onEnd() }
+        }
     }
 }
 
@@ -335,6 +370,7 @@ struct WorkArea: View {
                                     terminal: pane.terminal,
                                     shown: shown,
                                     focused: split && pane.id == tab.focusedID,
+                                    active: pane.id == tab.focusedID,
                                     close: { workspace.askToClose(pane.id) }
                                 )
                                 .frame(width: max(pane.rect.width, 1), height: max(pane.rect.height, 1))
@@ -432,6 +468,8 @@ struct TerminalPane: View {
     let shown: Bool
     /// One of several in its tab, and the one with the keyboard.
     let focused: Bool
+    /// The one its tab gives the keyboard to.
+    let active: Bool
     let close: () -> Void
 
     var body: some View {
@@ -444,7 +482,7 @@ struct TerminalPane: View {
         .clipShape(RoundedRectangle(cornerRadius: Theme.paneRadius))
         .overlay(RoundedRectangle(cornerRadius: Theme.paneRadius).strokeBorder(focused ? theme.accent : theme.border, lineWidth: 1))
         .onChange(of: shown, initial: true) { _, shown in
-            terminal.state.isSurfaceVisible = shown
+            terminal.setShown(shown, focus: active)
         }
     }
 }

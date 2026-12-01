@@ -1,3 +1,4 @@
+import CoreText
 import SwiftUI
 
 /// Emoji that are pictures of things: nature, animals, food, vehicles, toys.
@@ -35,7 +36,9 @@ extension Emoji {
         let blocks: [ClosedRange<UInt32>] = [0x1F300 ... 0x1FAFF, 0x1F000 ... 0x1F2FF, 0x203C ... 0x3299]
         let single = blocks.joined().compactMap { value -> String? in
             guard let scalar = Unicode.Scalar(value), scalar.properties.isEmoji,
-                  !scalar.properties.isEmojiModifier, !(0x1F1E6 ... 0x1F1FF).contains(value) else { return nil }
+                  !scalar.properties.isEmojiModifier, !(0x1F1E6 ... 0x1F1FF).contains(value),
+                  // Hair styles: parts of joined sequences, not pictures.
+                  !(0x1F9B0 ... 0x1F9B3).contains(value) else { return nil }
             // Those that draw as text on their own need the emoji selector.
             return scalar.properties.isEmojiPresentation ? String(scalar) : String(scalar) + "\u{FE0F}"
         }
@@ -43,13 +46,21 @@ extension Emoji {
     }()
 
     /// A flag is its region's two letters as regional indicators.
-    private static let flags: [(emoji: String, name: String)] = Locale.Region.isoRegions.compactMap { region in
-        let code = region.identifier
-        guard code.count == 2, code.allSatisfy({ $0.isASCII && $0.isLetter }),
-              let name = Locale(identifier: "en_US").localizedString(forRegionCode: code) else { return nil }
-        let emoji = String(String.UnicodeScalarView(code.unicodeScalars.compactMap { Unicode.Scalar(0x1F1A5 + $0.value) }))
-        return (emoji, "flag \(name)".lowercased())
-    }
+    private static let flags: [(emoji: String, name: String)] = {
+        let font = CTFontCreateWithName("Apple Color Emoji" as CFString, 12, nil)
+        return Locale.Region.isoRegions.compactMap { region in
+            let code = region.identifier
+            guard code.count == 2, code.allSatisfy({ $0.isASCII && $0.isUppercase }),
+                  let name = Locale(identifier: "en_US").localizedString(forRegionCode: code) else { return nil }
+            let emoji = String(String.UnicodeScalarView(code.unicodeScalars.compactMap { Unicode.Scalar(0x1F1A5 + $0.value) }))
+            // A region with no flag (QO, EZ) draws as its two letters.
+            let line = CTLineCreateWithAttributedString(
+                NSAttributedString(string: emoji, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
+            )
+            guard CTLineGetGlyphCount(line) == 1 else { return nil }
+            return (emoji, "flag \(name)".lowercased())
+        }
+    }()
 
     /// Unicode's name for an emoji, lowercased: what the search matches.
     static let names: [String: String] = {

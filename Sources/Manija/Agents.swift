@@ -62,11 +62,28 @@ struct Agent: Equatable {
         let (executable, arguments) = processArguments(pid)
         var paths = [executable] + arguments.prefix(1)
         if runtimes.contains(name) { paths += arguments.dropFirst().prefix(2) }
-        for path in paths {
-            let parts = path.lowercased().split(separator: "/").map { part in
-                part.split(separator: ".").first.map(String.init) ?? String(part)
-            }
-            if let agent = known.first(where: { !$0.commands.isDisjoint(with: parts) }) { return agent }
+        return paths.lazy.compactMap(agent(at:)).first
+    }
+
+    /// The agent a path names: by its last part ("/opt/homebrew/bin/claude",
+    /// "aider.py"), as a version of one (".../claude/versions/2.1.0"), or as a
+    /// file of its package (".../node_modules/@openai/codex/bin/codex.js").
+    /// A folder that merely shares an agent's name ("~/work/codex/train.py",
+    /// "/Users/claude") does not count.
+    static func agent(at path: String) -> Agent? {
+        let parts = path.lowercased().split(separator: "/").map(String.init)
+        func named(_ part: String?) -> Agent? {
+            guard let part else { return nil }
+            let stem = part.split(separator: ".").first.map(String.init) ?? part
+            return known.first { $0.commands.contains(stem) }
+        }
+        if let agent = named(parts.last) { return agent }
+        if parts.count >= 3, parts[parts.count - 2] == "versions", parts[parts.count - 1].first?.isNumber == true,
+           let agent = named(parts[parts.count - 3]) { return agent }
+        if let modules = parts.lastIndex(of: "node_modules") {
+            // The package, past its scope if it has one ("@openai/codex").
+            let package = parts.dropFirst(modules + 1).first { !$0.hasPrefix("@") }
+            if let agent = named(package) { return agent }
         }
         return nil
     }

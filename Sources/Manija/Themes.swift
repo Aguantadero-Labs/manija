@@ -143,11 +143,56 @@ extension Palette {
     /// A libghostty app in this theme. Each window has its own, since a
     /// terminal takes its colors from its app.
     @MainActor func makeTerminalController() -> TerminalController {
-        TerminalController(theme: terminalTheme) { b in
-            b.withFontFamily("JetBrains Mono")
-            b.withFontSize(Theme.terminalFontSize)
-            b.withWindowPaddingX(10)
-            b.withWindowPaddingY(6)
+        ConfigFiles.noting {
+            TerminalController(theme: terminalTheme) { b in
+                b.withFontFamily("JetBrains Mono")
+                b.withFontSize(Theme.terminalFontSize)
+                b.withWindowPaddingX(10)
+                b.withWindowPaddingY(6)
+                // A program writing the clipboard (OSC 52) asks first; one
+                // reading it is refused (`confirmClipboard`).
+                b.withCustom("clipboard-write", "ask")
+                b.withCustom("clipboard-read", "ask")
+            }
+        }
+    }
+}
+
+/// The config files libghostty writes for each window's controller, one per
+/// theme it is given, in a temporary folder all copies of the app share. A
+/// controller removes its own when it goes, which a quit never lets it do.
+@MainActor
+enum ConfigFiles {
+    private static var directory: URL { TerminalController.managedConfigDirectory }
+    /// Those this process had written for it.
+    private static var own: Set<String> = []
+
+    private static func names() -> Set<String> {
+        Set((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])
+    }
+
+    /// Runs `work`, which makes or re-themes a controller, and counts the
+    /// files that appear meanwhile as this process's.
+    static func noting<T>(_ work: () -> T) -> T {
+        let before = names()
+        defer { own.formUnion(names().subtracting(before)) }
+        return work()
+    }
+
+    /// At quit: removes this process's files, and no other's.
+    static func removeOwn() {
+        for name in own { try? FileManager.default.removeItem(at: directory.appendingPathComponent(name)) }
+        own = []
+    }
+
+    /// At launch: removes what a crash or a force quit left, going by age so
+    /// that another copy of the app running now keeps its files.
+    static func removeStale(olderThan age: TimeInterval = 24 * 60 * 60) {
+        for name in names() where name.hasPrefix("ghostty-config-") {
+            let url = directory.appendingPathComponent(name)
+            guard let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                  modified.timeIntervalSinceNow < -age else { continue }
+            try? FileManager.default.removeItem(at: url)
         }
     }
 }

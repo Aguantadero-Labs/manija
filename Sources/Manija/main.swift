@@ -102,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func applicationDidFinishLaunching(_: Notification) {
         NSApp.mainMenu = makeMenu()
+        ConfigFiles.removeStale()
         restore()
         NSApp.activate(ignoringOtherApps: true)
         agentTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
@@ -153,6 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func applicationWillTerminate(_: Notification) {
         save()
         terminating = true
+        ConfigFiles.removeOwn()
     }
     /// Also when the app goes to the background, so a crash loses little.
     func applicationDidResignActive(_: Notification) { save() }

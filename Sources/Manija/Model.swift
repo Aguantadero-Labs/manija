@@ -28,13 +28,44 @@ final class TerminalSession: Identifiable {
     /// Keeps its tab's focus in step with the keyboard; set by the workspace.
     @ObservationIgnored var focusObserver: AnyCancellable?
 
+    /// Its AppKit view, once SwiftUI has made it.
+    @ObservationIgnored private weak var hostView: TerminalHostView?
+    /// Whether its tab is the one on screen.
+    @ObservationIgnored private var shown = true
+
     init(folder: String, controller: TerminalController) {
         state = TerminalViewState(controller: controller)
-        state.makePlatformView = { TerminalHostView(frame: .zero) }
         state.configuration = TerminalSurfaceOptions(
             backend: .exec,
             workingDirectory: folder
         )
+        state.makePlatformView = { [weak self] in
+            let view = TerminalHostView(frame: .zero)
+            view.isHidden = self?.shown == false
+            self?.hostView = view
+            return view
+        }
+        // An unsafe paste and a program writing the clipboard ask first.
+        state.onClipboardConfirmationRequest = { [weak self] request in
+            confirmClipboard(request, on: self?.hostView?.window)
+        }
+    }
+
+    /// Shows or hides it as its tab comes and goes. Every terminal stays
+    /// mounted, stacked over the others; AppKit must not see the ones out of
+    /// view, or the topmost takes the drops and pointer meant for the one
+    /// showing. Its shell and screen are untouched. `focus`: it is the one
+    /// that should have the keyboard once shown.
+    func setShown(_ shown: Bool, focus: Bool) {
+        self.shown = shown
+        state.isSurfaceVisible = shown
+        if let view = hostView {
+            // Hiding the first responder has AppKit hand the keyboard to
+            // whichever view is next; give it up first instead.
+            if !shown, view.window?.firstResponder === view { view.window?.makeFirstResponder(nil) }
+            view.isHidden = !shown
+        }
+        if shown, focus { state.requestFocus() }
     }
 
     /// libghostty's own handle. The Swift wrapper keeps it private and has
@@ -348,7 +379,7 @@ final class WindowState: Identifiable {
     var sidebarWidth = Theme.sidebarWidth
     /// The window's theme, for its chrome and its terminals alike.
     var palette: Palette {
-        didSet { _ = controller.setTheme(palette.terminalTheme) }
+        didSet { _ = ConfigFiles.noting { controller.setTheme(palette.terminalTheme) } }
     }
 
     @ObservationIgnored private let controller: TerminalController
