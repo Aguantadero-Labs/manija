@@ -99,7 +99,25 @@ To compile without making the bundle:
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift build
 ```
 
-There is no test target yet; `swift test` reports `no tests found`.
+The tests cover what needs no window: recognizing agents and reading their
+screens, modes, resume (the command line it types, which is run through zsh,
+bash, sh and fish, whichever are installed, and what a saved record may run),
+sub-agents, usage, the Git tab's parsing and that a repository's config runs
+nothing, the paste preview, the saved state, and that the agent tables in the
+code agree with [agent-support.md](agent-support.md) and the README:
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
+```
+
+`Tests/ManijaTests/Benchmarks.swift` times what the app does twice a second for
+every terminal, against the agent the tests are run from, if there is one. It
+reads that agent's real folders and prints times only, and runs only when
+asked:
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer MANIJA_BENCH=1 swift test -c release --filter Benchmarks
+```
 
 `swift scripts/make-icon.swift`, run from the repository root, regenerates
 `Resources/AppIcon.icns` from `Resources/logo.svg`.

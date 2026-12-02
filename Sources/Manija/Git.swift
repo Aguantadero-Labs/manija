@@ -30,26 +30,30 @@ struct GitState: Equatable {
 /// config, hooks or repository format.
 enum Git {
     /// Runs git in `folder` and returns what it printed, or nil if it could
-    /// not be run. Never takes the index lock, so polling cannot get in the
-    /// way of a commit being made in the terminal.
+    /// not be run or took over half a minute. Never takes the index lock, so
+    /// polling cannot get in the way of a commit being made in the terminal.
+    ///
+    /// The folder is whatever a terminal is in, and a repository's own
+    /// config can name programs for git to run: a downloaded archive with a
+    /// `.git` in it would have them run just by being `cd`'d into with the
+    /// Git tab open. `core.fsmonitor`, which `git status` runs, is turned
+    /// off, and diffs are taken with no external diff or text conversion.
+    /// Filter drivers still run (docs/gaps.md).
     static func run(_ arguments: [String], in folder: String) -> (status: Int32, output: String)? {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-        process.arguments = ["-c", "core.quotePath=false", "-c", "color.ui=false"] + arguments
-        process.currentDirectoryURL = URL(fileURLWithPath: folder)
-        var environment = ProcessInfo.processInfo.environment
+        // None of the app's own: launched from inside a repository's hook or
+        // alias, those would point every command at that repository.
+        var environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GIT_") }
         environment["GIT_OPTIONAL_LOCKS"] = "0"
         environment["GIT_TERMINAL_PROMPT"] = "0"
-        process.environment = environment
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-        process.standardInput = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return nil }
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+        let options = ["-c", "core.quotePath=false", "-c", "color.ui=false", "-c", "core.fsmonitor=false"]
+        guard let result = Subprocess.run("/usr/bin/git", options + arguments, in: folder, environment: environment, timeout: 30)
+        else { return nil }
+        return (result.status, String(decoding: result.output, as: UTF8.self))
     }
+
+    /// The options every diff is taken with: git's own diff of the text as
+    /// it is, never a program the repository names.
+    private static let plainDiff = ["--no-ext-diff", "--no-textconv"]
 
     /// The state of the repository `folder` is in; nil outside of one.
     static func state(of folder: String) -> GitState? {
@@ -57,9 +61,16 @@ enum Git {
         let root = top.output.trimmingCharacters(in: .newlines)
         guard !root.isEmpty, let status = run(["status", "--porcelain=v1", "--branch", "-z", "--untracked-files=all"], in: root),
               status.status == 0 else { return nil }
+        var state = parseStatus(status.output, root: root)
+        count(&state.staged, in: root, staged: true)
+        count(&state.changes, in: root, staged: false)
+        return state
+    }
 
+    /// `git status --porcelain=v1 --branch -z`, read.
+    static func parseStatus(_ output: String, root: String) -> GitState {
         var state = GitState(root: root, branch: "")
-        var entries = status.output.split(separator: "\0", omittingEmptySubsequences: true).map(String.init)[...]
+        var entries = output.split(separator: "\0", omittingEmptySubsequences: true).map(String.init)[...]
         while let entry = entries.popFirst() {
             if entry.hasPrefix("## ") {
                 readBranch(String(entry.dropFirst(3)), into: &state)
@@ -79,14 +90,12 @@ enum Git {
                 if codes[1] != " " { state.changes.append(GitFile(path: path, code: codes[1], staged: false)) }
             }
         }
-        count(&state.staged, in: root, staged: true)
-        count(&state.changes, in: root, staged: false)
         return state
     }
 
     /// "main...origin/main [ahead 1, behind 2]", "No commits yet on main",
     /// "HEAD (no branch)".
-    private static func readBranch(_ line: String, into state: inout GitState) {
+    static func readBranch(_ line: String, into state: inout GitState) {
         var name = line
         if let range = name.range(of: " [") {
             let counts = String(name[range.upperBound...])
@@ -105,9 +114,21 @@ enum Git {
 
     /// Fills in the lines added and deleted in each file.
     private static func count(_ files: inout [GitFile], in root: String, staged: Bool) {
-        guard !files.isEmpty, let stat = run(["diff", "--numstat", "-z"] + (staged ? ["--cached"] : []), in: root) else { return }
+        guard !files.isEmpty,
+              let stat = run(["diff"] + plainDiff + ["--numstat", "-z"] + (staged ? ["--cached"] : []), in: root) else { return }
+        let counts = parseNumstat(stat.output)
+        for index in files.indices {
+            guard let (added, deleted) = counts[files[index].path] else { continue }
+            files[index].added = added
+            files[index].deleted = deleted
+        }
+    }
+
+    /// `git diff --numstat -z`, read: lines added and deleted by path, nil
+    /// for a binary file.
+    static func parseNumstat(_ output: String) -> [String: (Int?, Int?)] {
         var counts: [String: (Int?, Int?)] = [:]
-        var entries = stat.output.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)[...]
+        var entries = output.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)[...]
         while let entry = entries.popFirst() {
             let fields = entry.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
             guard fields.count == 3 else { continue }
@@ -116,19 +137,15 @@ enum Git {
             if path.isEmpty { _ = entries.popFirst(); path = entries.popFirst() ?? "" }
             counts[path] = (Int(fields[0]), Int(fields[1]))
         }
-        for index in files.indices {
-            guard let (added, deleted) = counts[files[index].path] else { continue }
-            files[index].added = added
-            files[index].deleted = deleted
-        }
+        return counts
     }
 
     /// A file's changes as unified diff lines from the first hunk on, cut
     /// off after `limit` with a line saying how many were left out.
     static func diff(of file: GitFile, in root: String, limit: Int = 400) -> [String] {
         let arguments = file.code == "U"
-            ? ["diff", "--no-index", "--", "/dev/null", file.path]
-            : ["diff"] + (file.staged ? ["--cached"] : []) + ["--", file.path]
+            ? ["diff"] + plainDiff + ["--no-index", "--", "/dev/null", file.path]
+            : ["diff"] + plainDiff + (file.staged ? ["--cached"] : []) + ["--", file.path]
         guard let result = run(arguments, in: root) else { return [] }
         var lines = result.output.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         if lines.last == "" { lines.removeLast() }
@@ -175,7 +192,7 @@ struct GitPanel: View {
                     .padding(8)
                 }
             } else if loaded {
-                PanelEmpty(symbol: "arrow.triangle.branch", title: "Not a git repository", hint: shortFolder(folder))
+                PanelEmpty(symbol: "arrow.triangle.branch", title: "Not a git repository", hint: shortPath(folder))
             } else {
                 Color.clear
             }
@@ -240,7 +257,7 @@ struct GitPanel: View {
                 if state.behind > 0 { count("arrow.down", state.behind) }
                 Spacer(minLength: 0)
             }
-            Text(shortFolder(state.root))
+            Text(shortPath(state.root))
                 .font(.system(size: 11.5))
                 .foregroundStyle(theme.dim)
                 .lineLimit(1)

@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 import SQLite3
 
 /// What it takes to bring an agent's conversation back in a new terminal:
@@ -39,14 +40,9 @@ struct StoredSession {
 }
 
 /// How one agent keeps and resumes its conversations. Supporting another
-/// agent is one more of these in `ResumeSpec.all`.
+/// agent is one more of these in `ResumeSpec.all`, with an `AgentConfig`
+/// that says where its configuration, and so its account, is.
 struct ResumeSpec {
-    /// The variable that moves its whole configuration, and so its account.
-    var accountVariable: String?
-    /// Where that is otherwise, given the environment and the home folder.
-    var root: (_ environment: [String: String], _ home: String) -> String
-    /// Variables with these prefixes are its settings.
-    var prefixes: [String]
     /// Options passed again on resume.
     var flags: [String: Flags.Takes]
     /// Options whose value is the session; never passed again as they were.
@@ -66,42 +62,26 @@ struct ResumeSpec {
     /// to pick the likeliest from.
     var stored: (_ root: String, _ folder: String, _ since: Date, _ process: Flags, _ environment: [String: String]) -> [StoredSession] = { _, _, _, _, _ in [] }
     /// Whether a session is on disk to come back to. An agent can be in one
-    /// it has written nothing of yet, and resuming that only fails.
-    var saved: (_ root: String, _ session: String) -> Bool = { _, _ in true }
+    /// it has written nothing of yet, and resuming that only fails. `folder`:
+    /// where the agent ran.
+    var saved: (_ root: String, _ session: String, _ folder: String) -> Bool = { _, _, _ in true }
+    /// Where a running process says it is working, when it says so: an agent
+    /// that moves into a git worktree leaves its process's folder behind.
+    var folder: (_ pid: pid_t, _ root: String) -> String? = { _, _ in nil }
     /// The words that resume a session: some go before the kept options
     /// (`codex resume <id>`), some after (`claude --resume <id>`).
     var resume: (_ session: String) -> (lead: [String], trail: [String])
 
-    static let all: [String: ResumeSpec] = [
-        "Claude Code": ResumeSpec(
-            accountVariable: "CLAUDE_CONFIG_DIR",
-            root: { $0["CLAUDE_CONFIG_DIR"] ?? $1 + "/.claude" },
-            prefixes: ["CLAUDE_", "ANTHROPIC_"],
+    static let all: [Agent: ResumeSpec] = [
+        .claudeCode: ResumeSpec(
             flags: Flags.claude,
             sessionFlags: ["--resume", "-r", "--session-id"],
-            // `sessions/<pid>.json` names the conversation the process is in
-            // now, which `/clear` and `/resume` change under it.
-            running: { pid, root, _ in
-                guard let data = FileManager.default.contents(atPath: "\(root)/sessions/\(pid).json"),
-                      let file = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      (file["pid"] as? Int).map({ $0 == Int(pid) }) ?? true,
-                      (file["kind"] as? String ?? "interactive") == "interactive"
-                else { return nil }
-                return (file["sessionId"] as? String).flatMap(AgentResume.sessionID)
-            },
-            // A transcript is `projects/<folder, dashed>/<id>.jsonl`, there
-            // from the first thing said.
-            saved: { root, session in
-                ((try? FileManager.default.contentsOfDirectory(atPath: root + "/projects")) ?? []).contains {
-                    FileManager.default.fileExists(atPath: "\(root)/projects/\($0)/\(session).jsonl")
-                }
-            },
+            running: { pid, root, _ in Stores.claudeSession(pid: pid, root: root)?.id },
+            saved: { root, session, folder in Stores.claudeProject(of: session, root: root, near: [folder], fresh: true) != nil },
+            folder: { pid, root in Stores.claudeSession(pid: pid, root: root)?.folder },
             resume: { ([], ["--resume", $0]) }
         ),
-        "Codex": ResumeSpec(
-            accountVariable: "CODEX_HOME",
-            root: { $0["CODEX_HOME"] ?? $1 + "/.codex" },
-            prefixes: ["CODEX_", "OPENAI_"],
+        .codex: ResumeSpec(
             flags: Flags.codex,
             sessionFlags: [],
             valued: ["--image", "-i"],
@@ -116,10 +96,7 @@ struct ResumeSpec {
             stored: { root, folder, since, _, _ in Stores.codex(root: root, folder: folder, since: since) },
             resume: { (["resume", $0], []) }
         ),
-        "Pi": ResumeSpec(
-            accountVariable: "PI_CODING_AGENT_DIR",
-            root: { $0["PI_CODING_AGENT_DIR"] ?? $1 + "/.pi/agent" },
-            prefixes: ["PI_"],
+        .pi: ResumeSpec(
             flags: Flags.pi,
             sessionFlags: ["--session", "--session-id"],
             valued: ["--api-key", "--fork", "--name", "-n", "--export", "--mode"],
@@ -133,10 +110,7 @@ struct ResumeSpec {
             // By path: an id is only looked up in the folder it is run from.
             resume: { ([], ["--session", $0]) }
         ),
-        "OpenCode": ResumeSpec(
-            accountVariable: nil,
-            root: { ($0["XDG_DATA_HOME"] ?? $1 + "/.local/share") + "/opencode" },
-            prefixes: ["OPENCODE_"],
+        .openCode: ResumeSpec(
             flags: ["--standalone": .nothing, "--auto": .nothing, "--server": .one],
             sessionFlags: ["--session", "-s"],
             valued: ["--prompt", "--log-level", "--completions"],
@@ -148,10 +122,7 @@ struct ResumeSpec {
             stored: { root, folder, since, _, _ in Stores.openCode(database: root + "/opencode.db", folder: folder, since: since) },
             resume: { ([], ["--session", $0]) }
         ),
-        "Cursor Agent": ResumeSpec(
-            accountVariable: nil,
-            root: { _, home in home + "/.cursor" },
-            prefixes: ["CURSOR_"],
+        .cursorAgent: ResumeSpec(
             flags: ["--model": .one, "--sandbox": .one, "--workspace": .one, "-f": .nothing, "--force": .nothing,
                     "--approve-mcps": .nothing, "--browser": .nothing],
             sessionFlags: ["--resume"],
@@ -179,6 +150,8 @@ extension AgentResume {
     /// one made since the process started, else the one touched last. The
     /// latest process chooses first and no session is given out twice, so
     /// two of the same agent in one folder each get their own.
+    ///
+    /// It reads processes and files only, and can run off the main thread.
     static func captureAll<Key: Hashable>(_ processes: [(key: Key, agent: Agent, pid: pid_t)]) -> [Key: AgentResume] {
         var records: [Key: AgentResume] = [:]
         var claimed: Set<String> = []
@@ -187,7 +160,7 @@ extension AgentResume {
         for process in processes {
             guard let reading = Reading(agent: process.agent, pid: process.pid) else { continue }
             if let session = reading.known {
-                guard reading.spec.saved(reading.root, session) else { continue }
+                guard reading.spec.saved(reading.root, session, reading.folder) else { continue }
                 claimed.insert(reading.claim(session))
                 records[process.key] = reading.record(session)
             } else if let started = ProcessFiles.started(process.pid) {
@@ -209,38 +182,12 @@ extension AgentResume {
 
     /// Where a running agent is working now, which is not always where its
     /// shell is: an agent that moves into a git worktree leaves the shell
-    /// behind. Claude Code names its folder in its session file; for the
-    /// rest it is the process's own.
-    static func workingFolder(agent: Agent, pid: pid_t) -> String? {
-        if agent.name == "Claude Code", let spec = ResumeSpec.all[agent.name] {
-            let environment = Agent.processDetails(pid).environment
-            let root = spec.root(environment, environment["HOME"] ?? NSHomeDirectory())
-            if let data = FileManager.default.contents(atPath: "\(root)/sessions/\(pid).json"),
-               let file = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let folder = file["cwd"] as? String, isDirectory(folder) { return folder }
-        }
+    /// behind. An agent that says so itself is believed (`ResumeSpec.folder`);
+    /// for the rest it is the process's own folder.
+    static func workingFolder(agent: Agent, pid: pid_t, environment: [String: String]) -> String? {
+        if let spec = ResumeSpec.all[agent], let config = AgentConfig.all[agent],
+           let folder = spec.folder(pid, config.root(in: environment)) { return folder }
         return ProcessFiles.folder(of: pid)
-    }
-
-    /// The account a running agent is using, for the agents whose usage can
-    /// be read. Nil when it runs on something other than its stored plan
-    /// login (an API key, a token of its own, a cloud provider): the plan's
-    /// limits then say nothing of it.
-    static func account(agent: Agent, pid: pid_t) -> AgentAccount? {
-        guard UsageSpec.all[agent.name] != nil, let spec = ResumeSpec.all[agent.name] else { return nil }
-        let environment = Agent.processDetails(pid).environment
-        let elsewhere = [
-            "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK",
-            "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "OPENAI_API_KEY", "CODEX_API_KEY",
-        ]
-        guard !elsewhere.contains(where: { name in
-            spec.prefixes.contains(where: name.hasPrefix) && !(environment[name] ?? "").isEmpty
-        }) else { return nil }
-        let home = environment["HOME"] ?? NSHomeDirectory()
-        return AgentAccount(
-            agent: agent.name, root: spec.root(environment, home),
-            configured: spec.accountVariable.flatMap { environment[$0] }, home: home
-        )
     }
 
     /// The record for one process on its own.
@@ -264,6 +211,7 @@ extension AgentResume {
     private struct Reading {
         let agent: Agent
         let spec: ResumeSpec
+        let config: AgentConfig
         let launcher: [String]
         let flags: Flags
         let environment: [String: String]
@@ -274,7 +222,7 @@ extension AgentResume {
 
         init?(agent: Agent, pid: pid_t) {
             let process = Agent.processDetails(pid)
-            guard let spec = ResumeSpec.all[agent.name], let first = process.arguments.first,
+            guard let spec = ResumeSpec.all[agent], let config = AgentConfig.all[agent], let first = process.arguments.first,
                   let folder = ProcessFiles.folder(of: pid) else { return nil }
 
             // The launcher: the command itself, or a runtime and the script it runs.
@@ -297,11 +245,12 @@ extension AgentResume {
 
             self.agent = agent
             self.spec = spec
+            self.config = config
             self.launcher = launcher
             self.flags = flags
             self.folder = folder
             environment = process.environment
-            root = spec.root(process.environment, process.environment["HOME"] ?? NSHomeDirectory())
+            root = config.root(in: process.environment)
             let named = command.map(spec.sessionCommands.contains) == true
                 ? flags.positionals[safe: 1]
                 : spec.sessionFlags.lazy.compactMap { flags.value($0) }.first
@@ -314,7 +263,7 @@ extension AgentResume {
 
         func record(_ session: String) -> AgentResume {
             let words = spec.resume(session)
-            let (environment, secrets, unset) = AgentResume.accountEnvironment(environment, for: spec)
+            let (environment, secrets, unset) = AgentResume.accountEnvironment(environment, for: config)
             return AgentResume(
                 agent: agent.name, command: launcher + words.lead + flags.kept + words.trail,
                 environment: environment, folder: folder,
@@ -323,27 +272,14 @@ extension AgentResume {
         }
     }
 
-    /// What an agent sets for the programs it runs: it says which session
-    /// started this one, not how to start it.
-    static func isPassedDown(_ name: String) -> Bool {
-        let names: Set<String> = [
-            "CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "CLAUDE_CODE_EXECPATH",
-            "CODEX_THREAD_ID", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "CODEX_MANAGED_BY_NPM", "CODEX_MANAGED_BY_BUN",
-            "PI_VERSION", "PI_PACKAGE_DIR", "OPENCODE", "OPENCODE_PID", "CURSOR_AGENT", "CURSOR_TRACE_ID", "AI_AGENT",
-        ]
-        let families = [
-            "CLAUDE_CODE_SESSION_", "CLAUDE_CODE_CHILD_", "CLAUDE_CODE_PARENT_", "CLAUDE_CODE_BRIDGE_",
-            "CLAUDE_CODE_MESSAGING_", "CODEX_SANDBOX",
-        ]
-        return names.contains(name) || families.contains(where: name.hasPrefix)
-    }
-
-    /// Clears those from this app's own environment. Started from inside an
-    /// agent's terminal, the app inherits them and so would every shell it
-    /// opens: an agent started there takes itself for a child of that one
-    /// (Claude Code then saves no transcript, leaving nothing to resume).
+    /// Clears the variables agents set for the programs they run
+    /// (`Agent.isPassedDown`) from this app's own environment. Started from
+    /// inside an agent's terminal, the app inherits them and so would every
+    /// shell it opens: an agent started there takes itself for a child of
+    /// that one (Claude Code then saves no transcript, leaving nothing to
+    /// resume).
     static func forgetLaunchingAgent() {
-        for name in ProcessInfo.processInfo.environment.keys where isPassedDown(name) { unsetenv(name) }
+        for name in ProcessInfo.processInfo.environment.keys where Agent.isPassedDown(name) { unsetenv(name) }
     }
 
     /// The variables that pick the agent's account and configuration, the
@@ -352,23 +288,22 @@ extension AgentResume {
     /// A variable this app has too reaches every shell it starts, so it is
     /// left out, except the ones that name the account: the app may be
     /// started some other way next time, and those must not depend on it.
-    private static func accountEnvironment(_ all: [String: String], for spec: ResumeSpec) -> (kept: [String: String], secrets: [String], unset: [String]) {
-        let own = ProcessInfo.processInfo.environment
-        let account = spec.accountVariable
-        let prefixes = spec.prefixes
-        let exact: Set<String> = ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "AWS_PROFILE", "AWS_REGION", "CLOUD_ML_REGION"]
+    static func accountEnvironment(
+        _ all: [String: String], for config: AgentConfig,
+        own: [String: String] = ProcessInfo.processInfo.environment, home: String = NSHomeDirectory()
+    ) -> (kept: [String: String], secrets: [String], unset: [String]) {
+        let account = config.accountVariable
         var kept: [String: String] = [:]
         var secrets: [String] = []
-        for (name, value) in all where !isPassedDown(name) {
-            guard exact.contains(name) || prefixes.contains(where: name.hasPrefix) else { continue }
-            if ["KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL"].contains(where: name.contains) {
+        for (name, value) in all where name != "HOME" && !Agent.isPassedDown(name) && config.isSetting(name) {
+            if AgentConfig.isCredential(name) {
                 if own[name] != value { secrets.append(name) }
             } else if name == account || own[name] != value {
                 kept[name] = value
             }
         }
         // A home of its own is an account of its own.
-        if let home = all["HOME"], home != NSHomeDirectory() { kept["HOME"] = home }
+        if let other = all["HOME"], other != home { kept["HOME"] = other }
         // Running under the default account while this app has another set.
         let unset = account.map { all[$0] == nil && own[$0] != nil ? [$0] : [] } ?? []
         return (kept, secrets.sorted(), unset)
@@ -378,21 +313,62 @@ extension AgentResume {
 // MARK: - Starting it again
 
 extension AgentResume {
-    /// Whether it is what this app would have written: a known agent's
-    /// command. The state file must not be a way to have anything typed.
+    /// Whether it is what this app would have written, so that the state
+    /// file cannot be a way to have anything else typed: a known agent's
+    /// command, setting none but that agent's own settings.
+    ///
+    /// The command is the agent itself, or an interpreter running the
+    /// agent's script with nothing before the script but options that load
+    /// no code of their own, or a package runner (`node …/npx
+    /// @openai/codex`). `sh -c …`, `node evil.js claude`, `node -e …` and a
+    /// `NODE_OPTIONS` of their own are not.
     var isSound: Bool {
-        guard let known = Agent.known.first(where: { $0.name == agent }), !command.isEmpty else { return false }
-        return command.prefix(4).contains { Agent.agent(at: $0) == known }
+        guard let known = Agent.named(agent), let config = AgentConfig.all[known], let first = command.first else { return false }
+        guard environment.keys.allSatisfy({ config.isSetting($0) && !AgentConfig.isCredential($0) }),
+              (unset ?? []).allSatisfy({ $0 == config.accountVariable }) else { return false }
+        if Agent.agent(at: first) == known { return true }
+        // An interpreter, with or without its version in its name ("node22").
+        guard Self.interpreters.contains(String(Self.stem(first).prefix { !$0.isNumber })),
+              let script = command.indices.dropFirst().prefix(3).first(where: { Agent.agent(at: command[$0]) == known })
+        else { return false }
+        return command[1 ..< script].allSatisfy { word in
+            Self.packageRunners.contains(Self.stem(word))
+                || word.hasPrefix("--") && !Self.loadsCode(String(word.prefix { $0 != "=" }))
+        }
+    }
+
+    /// What runs a resumable agent's script, by name. All of them are
+    /// JavaScript; an agent in Python would add its interpreter here, and
+    /// with it the short options (`-c`, `-m`) that options are checked for.
+    private static let interpreters: Set<String> = ["node", "bun", "deno"]
+    /// What runs a package's own command, between the interpreter and the package.
+    private static let packageRunners: Set<String> = ["npx", "npx-cli", "bunx", "pnpx"]
+
+    /// A path's last part, without its extension or a version in its name.
+    private static func stem(_ path: String) -> String {
+        let name = (path as NSString).lastPathComponent.lowercased()
+        return String(name.prefix { $0 != "." })
+    }
+
+    /// Interpreter options that run code other than the script, or open it to
+    /// another program.
+    private static func loadsCode(_ option: String) -> Bool {
+        let named: Set<String> = [
+            "--eval", "--print", "--require", "--import", "--loader", "--experimental-loader", "--preload",
+            "--env-file", "--env-file-if-exists", "--experimental-policy", "--snapshot-blob", "--build-snapshot",
+        ]
+        return named.contains(option) || option.hasPrefix("--inspect") || option.hasPrefix("--debug")
     }
 
     /// Whether its session is still on disk, under the account it names.
     var isSaved: Bool {
         // Only Claude Code checks, and its session is its last word.
-        guard let spec = ResumeSpec.all[agent], let session = command.last else { return false }
+        guard let known = Agent.named(agent), let spec = ResumeSpec.all[known], let config = AgentConfig.all[known],
+              let session = command.last else { return false }
         var all = ProcessInfo.processInfo.environment
         for name in unset ?? [] { all[name] = nil }
         all.merge(environment) { $1 }
-        return spec.saved(spec.root(all, all["HOME"] ?? NSHomeDirectory()), session)
+        return spec.saved(config.root(in: all), session, folder)
     }
 
     /// The line to type at a shell sitting in `shellFolder`, or nil if any
@@ -404,17 +380,32 @@ extension AgentResume {
         guard isSound, !words.contains(where: { $0.unicodeScalars.contains(where: \.properties.generalCategory.isControl) }),
               (environment.keys + cleared).allSatisfy({ $0.range(of: #"^[A-Za-z_][A-Za-z0-9_]*$"#, options: .regularExpression) != nil })
         else { return nil }
-        func quoted(_ word: String) -> String {
-            if word.range(of: #"^[A-Za-z0-9_@%+=:,./-]+$"#, options: .regularExpression) != nil { return word }
-            return "'" + word.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
-        }
         var line = " " // kept out of the shell's history, where the shell allows
-        if folder != shellFolder { line += "cd \(quoted(folder)) && " }
+        if folder != shellFolder { line += "cd \(Self.quoted(folder)) && " }
         if !environment.isEmpty || !cleared.isEmpty {
-            let settings = cleared.sorted().map { "-u \($0)" } + environment.sorted { $0.key < $1.key }.map { "\($0.key)=\(quoted($0.value))" }
+            let settings = cleared.sorted().map { "-u \($0)" } + environment.sorted { $0.key < $1.key }.map { "\($0.key)=\(Self.quoted($0.value))" }
             line += "env " + settings.joined(separator: " ") + " "
         }
-        return line + command.map(quoted).joined(separator: " ")
+        return line + command.map(Self.quoted).joined(separator: " ")
+    }
+
+    /// A word as zsh, bash, sh and fish all read it back unchanged. Inside
+    /// single quotes fish still takes `\\` and `\'` as escapes, so a
+    /// backslash ending a quoted part would swallow the closing quote and
+    /// what follows would run as commands. Quotes and backslashes are
+    /// therefore written outside the quotes, as `\'` and `\\`, which every
+    /// one of those shells reads as the character itself.
+    static func quoted(_ word: String) -> String {
+        if word.range(of: #"^[A-Za-z0-9_@%+:,./-][A-Za-z0-9_@%+=:,./-]*$"#, options: .regularExpression) != nil { return word }
+        var out = "'"
+        for character in word {
+            switch character {
+            case "'": out += #"'\''"#
+            case "\\": out += #"'\\'"#
+            default: out.append(character)
+            }
+        }
+        return out + "'"
     }
 
     static let enabledKey = "resumeAgents"
@@ -516,7 +507,7 @@ struct Flags {
 // MARK: - Session stores
 
 /// Where each agent keeps its conversations, read for the ones a process
-/// could be in.
+/// could be in. Files only, so any of it can run off the main thread.
 enum Stores {
     private static let files = FileManager.default
 
@@ -524,10 +515,6 @@ enum Stores {
         guard let attributes = try? files.attributesOfItem(atPath: path),
               let made = attributes[.creationDate] as? Date, let touched = attributes[.modificationDate] as? Date else { return nil }
         return (made, touched)
-    }
-
-    private static func children(_ path: String) -> [String] {
-        ((try? files.contentsOfDirectory(atPath: path)) ?? []).sorted(by: >).map { "\(path)/\($0)" }
     }
 
     /// The first line of a JSON-lines file, when it is an object and short
@@ -540,6 +527,57 @@ enum Stores {
         return try? JSONSerialization.jsonObject(with: line) as? [String: Any]
     }
 
+    /// Claude Code: `sessions/<pid>.json`, kept per process. It names the
+    /// conversation the process is in now, which `/clear` and `/resume`
+    /// change under it (nil for a run that is not a conversation in the
+    /// terminal), and the folder it is working in.
+    static func claudeSession(pid: pid_t, root: String) -> (id: String?, folder: String?)? {
+        guard let data = files.contents(atPath: "\(root)/sessions/\(pid).json"),
+              let file = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        let interactive = ((file["pid"] as? Int).map { $0 == Int(pid) } ?? true)
+            && (file["kind"] as? String ?? "interactive") == "interactive"
+        let id = interactive ? (file["sessionId"] as? String).flatMap(AgentResume.sessionID) : nil
+        let folder = (file["cwd"] as? String).flatMap { isDirectory($0) ? $0 : nil }
+        return (id, folder)
+    }
+
+    /// The name Claude Code gives the project folder for a working folder:
+    /// every character but a letter or digit made a dash. A very long one
+    /// is shortened some other way, which `claudeProject` finds by looking.
+    static func claudeProjectName(_ folder: String) -> String {
+        String(folder.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" })
+    }
+
+    /// Where each conversation's project folder was found, so that it is
+    /// looked for once: finding it means trying every project there is.
+    private static let claudeProjects = OSAllocatedUnfairLock(initialState: [String: (path: String?, looked: Date)]())
+
+    /// Claude Code: the project folder a conversation is filed in,
+    /// `projects/<folder, dashed>`, which holds `<id>.jsonl` from the first
+    /// thing said and `<id>/subagents`. Nil while there is none.
+    ///
+    /// The folders in `near` are tried first; then every project, once, and
+    /// where it was is kept. One not found is looked for again after ten
+    /// seconds, or at once when `fresh`.
+    static func claudeProject(of session: String, root: String, near: [String] = [], fresh: Bool = false) -> String? {
+        let key = "\(root)\n\(session)"
+        let projects = root + "/projects"
+        func holds(_ project: String) -> Bool { files.fileExists(atPath: "\(project)/\(session).jsonl") }
+
+        if let known = claudeProjects.withLock({ $0[key] }) {
+            if let path = known.path, holds(path) { return path }
+            if known.path == nil, !fresh, known.looked.timeIntervalSinceNow > -10 { return nil }
+        }
+        let guesses = near.map { "\(projects)/\(claudeProjectName($0))" }
+        let found = guesses.first(where: holds)
+            ?? ((try? files.contentsOfDirectory(atPath: projects)) ?? []).lazy.map { "\(projects)/\($0)" }.first(where: holds)
+        claudeProjects.withLock { cache in
+            if cache.count > 1024 { cache.removeAll() }
+            cache[key] = (found, Date())
+        }
+        return found
+    }
+
     static func codexSession(inRollout path: String) -> String? {
         let name = (path as NSString).lastPathComponent
         guard path.contains("/sessions/"), name.hasPrefix("rollout-"), name.hasSuffix(".jsonl"), name.count > 50 else { return nil }
@@ -549,8 +587,8 @@ enum Stores {
     /// Codex: `sessions/<year>/<month>/<day>/rollout-…-<id>.jsonl`, whose
     /// header line names the folder. Only the last few days are looked at.
     static func codex(root: String, folder: String, since: Date) -> [StoredSession] {
-        let days = children("\(root)/sessions").prefix(2).flatMap(children).prefix(3).flatMap(children).prefix(4)
-        return days.flatMap(children).compactMap { rollout in
+        let days = folderEntries("\(root)/sessions").prefix(2).flatMap(folderEntries).prefix(3).flatMap(folderEntries).prefix(4)
+        return days.flatMap(folderEntries).compactMap { rollout in
             guard let id = codexSession(inRollout: rollout), let dates = dates(rollout), dates.touched >= since,
                   (header(of: rollout)?["payload"] as? [String: Any])?["cwd"] as? String == folder else { return nil }
             return StoredSession(name: id, made: dates.made, touched: dates.touched)
@@ -562,8 +600,8 @@ enum Stores {
     static func pi(sessions: String, folder: String, since: Date) -> [StoredSession] {
         let dashed = "--" + folder.dropFirst().map { $0.isLetter || $0.isNumber || $0 == "." || $0 == "_" ? String($0) : "-" }.joined() + "--"
         let own = "\(sessions)/\(dashed)"
-        let folders = isDirectory(own) ? [own] : [sessions] + children(sessions).filter(isDirectory)
-        return folders.flatMap(children).compactMap { file in
+        let folders = isDirectory(own) ? [own] : [sessions] + folderEntries(sessions).filter(isDirectory)
+        return folders.flatMap(folderEntries).compactMap { file in
             guard file.hasSuffix(".jsonl"), let dates = dates(file), dates.touched >= since,
                   let header = header(of: file), header["type"] as? String == "session", header["cwd"] as? String == folder
             else { return nil }
@@ -605,7 +643,7 @@ enum Stores {
     /// Cursor Agent: `chats/<workspace>/<id>/store.db`. Which folder a
     /// workspace is cannot be read from outside, so every chat counts.
     static func cursor(chats: String, since: Date) -> [StoredSession] {
-        children(chats).flatMap(children).compactMap { chat in
+        folderEntries(chats).flatMap(folderEntries).compactMap { chat in
             let store = chat + "/store.db"
             guard let id = cursorChat(inStore: store), let made = dates(chat)?.made,
                   let touched = [store, store + "-wal"].compactMap({ dates($0)?.touched }).max(), touched >= since else { return nil }

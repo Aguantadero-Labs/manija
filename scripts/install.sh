@@ -36,7 +36,9 @@ main() {
     ZIP="Manija-$VERSION.zip"
     DEST="${MANIJA_INSTALL_DIR:-/Applications}/Manija.app"
 
-    if pgrep -f "$DEST/Contents/MacOS/Manija" >/dev/null 2>&1; then
+    # -a: pgrep leaves out its own ancestors, and this is often run from a
+    # terminal inside the very app it is about to replace.
+    if pgrep -a -f "$DEST/Contents/MacOS/Manija" >/dev/null 2>&1; then
         fail "$DEST is running; quit it, then run this again"
     fi
     [ -w "$(dirname "$DEST")" ] ||

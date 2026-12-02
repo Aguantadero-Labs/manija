@@ -26,11 +26,18 @@ What is unverified, and every other limit, is in [gaps.md](gaps.md).
 
 | Column | Where it is in the code | An entry says |
 | --- | --- | --- |
-| Recognized, with status | `Agent.known` and `AgentScreen` in `Sources/Manija/Agents.swift` | the names its program goes by; status uses one set of rules for all |
+| Recognized, with status | `Agent.known` and `AgentScreen` in `Sources/Manija/Agents.swift` | the names its program goes by, and the variables it sets for the programs it runs; status uses one set of rules for all |
 | Mode | `ModeSpec.all` in `Sources/Manija/Modes.swift` | what its screen shows in a mode, and the options that start it in one |
-| Sub-agents | `SubAgents` in `Sources/Manija/SubAgents.swift` | Claude Code only: no other agent keeps a record to read |
-| Resume | `ResumeSpec.all` in `Sources/Manija/Resume.swift` | where its sessions are, how the running one is found, what resumes it |
-| Usage | `UsageSpec.all` in `Sources/Manija/Usage.swift` | who the account is, and where its plan's limits are read |
+| Sub-agents | `SubAgentSpec.all` in `Sources/Manija/SubAgents.swift` | where its running sub-agents are recorded; Claude Code only: no other agent keeps a record to read |
+| Resume | `ResumeSpec.all` in `Sources/Manija/Resume.swift` | where its sessions are, how the running one is found, where it says it works, what resumes it |
+| Usage | `UsageSpec.all` in `Sources/Manija/Usage.swift` | who the account is, where its plan's limits are read, and the variables that mean it is not on its plan |
+
+Each table is keyed by the agent's constant (`Agent.claudeCode`, `Agent.codex`
+and so on), not by a name in quotes. Sub-agents, Resume and Usage also need the
+agent's entry in `AgentConfig.all` (`Sources/Manija/Agents.swift`): the
+variable that moves its configuration, where that is otherwise, and the
+prefixes of its settings. `swift test` fails when a table and the marks above,
+or the README's list, disagree.
 
 ## Recognized, with status
 

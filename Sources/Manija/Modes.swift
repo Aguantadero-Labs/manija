@@ -38,8 +38,9 @@ struct AgentMode: Equatable {
 /// more of these in `ModeSpec.all`.
 struct ModeSpec {
     /// What its screen shows while in a mode: a pattern over one line, in
-    /// lower case, whose first group is the mode's name.
-    var shown: String
+    /// lower case, whose first group is the mode's name. Compiled once, as
+    /// it is matched twice a second.
+    let shown: NSRegularExpression
     /// Whether its screen names the mode all the time. If so, a screen
     /// without it has something drawn over it and the last one read stands;
     /// if not, it means the mode the agent was started in.
@@ -50,9 +51,17 @@ struct ModeSpec {
     /// What its names come to. One not listed is a mode of its own.
     var kinds: [String: AgentMode.Kind]
 
-    static let all: [String: ModeSpec] = [
+    /// The patterns are the app's own; a test compiles every one.
+    init(shown: String, alwaysShown: Bool = true, options: [String: [String: String]] = [:], kinds: [String: AgentMode.Kind]) {
+        self.shown = try! NSRegularExpression(pattern: shown)
+        self.alwaysShown = alwaysShown
+        self.options = options
+        self.kinds = kinds
+    }
+
+    static let all: [Agent: ModeSpec] = [
         // Its footer: "⏸ plan mode on (shift+tab to cycle)", "⏵⏵ accept edits on".
-        "Claude Code": ModeSpec(
+        .claudeCode: ModeSpec(
             shown: #"^[⏸⏵]+ *(.+?)(?: mode)? on\b"#,
             kinds: [
                 "plan": .plan, "manual": .manual, "accept edits": .edits, "auto": .auto,
@@ -61,7 +70,7 @@ struct ModeSpec {
         ),
         // Only plan mode is on its screen: "Plan mode (shift+tab to cycle)".
         // How it asks for approval is set when it starts, or by `/approvals`.
-        "Codex": ModeSpec(
+        .codex: ModeSpec(
             shown: #"\b(\w+) mode \((?:shift\+|⇧ ?)tab to cycle\)"#,
             alwaysShown: false,
             options: [
@@ -78,13 +87,13 @@ struct ModeSpec {
         ),
         // Under its prompt: "Build · <model>", or "Plan auto · <model>" when
         // it accepts permissions by itself. Agents can be added and renamed.
-        "OpenCode": ModeSpec(
+        .openCode: ModeSpec(
             shown: #"^┃ +(\S+(?: auto)?) · "#,
             kinds: ["plan": .plan, "plan auto": .plan, "build": .manual, "build auto": .auto]
         ),
         // It has no modes of its own. Its plan-mode extension adds `--plan`
         // and a "⏸ plan" in the footer.
-        "Pi": ModeSpec(
+        .pi: ModeSpec(
             shown: #"⏸ (plan)\b"#,
             alwaysShown: false,
             options: ["--plan": ["": "plan"]],
@@ -99,10 +108,9 @@ struct ModeSpec {
     /// The mode on screen, given its last lines in lower case. The lowest
     /// line that names one is the agent's own; any above it are transcript.
     func read(_ lines: [String]) -> AgentMode? {
-        guard let pattern = try? NSRegularExpression(pattern: shown) else { return nil }
         for line in lines.reversed() {
             let all = NSRange(line.startIndex..., in: line)
-            guard let match = pattern.firstMatch(in: line, range: all), match.numberOfRanges > 1,
+            guard let match = shown.firstMatch(in: line, range: all), match.numberOfRanges > 1,
                   let name = Range(match.range(at: 1), in: line) else { continue }
             return mode(named: String(line[name]))
         }

@@ -1,0 +1,149 @@
+import Foundation
+@testable import Manija
+import Testing
+
+@Suite struct GitReading {
+    @Test func status() {
+        let output = "## main...origin/main [ahead 1, behind 2]\0M  staged.txt\0 M changed.txt\0?? new.txt\0R  new.name\0old.name\0UU conflict.txt\0"
+        let state = Git.parseStatus(output, root: "/r")
+        #expect(state.branch == "main")
+        #expect(state.ahead == 1 && state.behind == 2)
+        #expect(state.staged.map(\.path) == ["staged.txt", "new.name"])
+        #expect(state.staged.map(\.code) == ["M", "R"])
+        #expect(state.changes.map(\.path) == ["changed.txt", "new.txt", "conflict.txt"])
+        #expect(state.changes.map(\.code) == ["M", "U", "!"])
+    }
+
+    @Test func branches() {
+        var state = GitState(root: "/r", branch: "")
+        Git.readBranch("No commits yet on trunk", into: &state)
+        #expect(state.branch == "trunk")
+        Git.readBranch("HEAD (no branch)", into: &state)
+        #expect(state.branch == "detached")
+    }
+
+    @Test func numstat() {
+        let counts = Git.parseNumstat("3\t1\ta.txt\0-\t-\tbin.png\0" + "2\t0\t\0old\0new\0")
+        #expect(counts["a.txt"]?.0 == 3 && counts["a.txt"]?.1 == 1)
+        #expect(counts["bin.png"].map { $0.0 == nil && $0.1 == nil } == true)
+        #expect(counts["new"]?.0 == 2)
+    }
+
+    /// A repository's own config names a program for git to run when the
+    /// Git tab reads it; the tab must not run it.
+    @Test func repositoryConfigRunsNothing() throws {
+        let git = try #require(Scratch.find("git"))
+        try Scratch.folder { folder in
+            let repo = folder + "/repo"
+            let marker = folder + "/ran"
+            let hook = folder + "/hook.sh"
+            Scratch.write("#!/bin/sh\ntouch '\(marker)'\necho hi\n", to: hook)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook)
+            Scratch.write("one\n", to: repo + "/a.txt")
+            func setUp(_ arguments: [String]) { Scratch.run(git, ["-c", "user.name=t", "-c", "user.email=t@t"] + arguments, in: repo) }
+            setUp(["init", "-q"])
+            setUp(["add", "a.txt"])
+            setUp(["commit", "-qm", "one"])
+            setUp(["config", "core.fsmonitor", hook])
+            setUp(["config", "diff.external", hook])
+            setUp(["config", "diff.evil.textconv", hook])
+            Scratch.write("*.txt diff=evil\n", to: repo + "/.gitattributes")
+            Scratch.write("two\n", to: repo + "/a.txt")
+
+            let state = try #require(Git.state(of: repo))
+            #expect(state.changes.contains { $0.path == "a.txt" })
+            let diff = Git.diff(of: GitFile(path: "a.txt", code: "M", staged: false), in: repo)
+            #expect(diff.contains("+two"))
+            #expect(!FileManager.default.fileExists(atPath: marker), "the repository's program ran")
+
+            // The same read as before this was guarded does run it: the test means something.
+            Scratch.run(git, ["status", "--porcelain"], in: repo)
+            #expect(FileManager.default.fileExists(atPath: marker))
+        }
+    }
+}
+
+@Suite struct UsageReadings {
+    @Test func claudeLimits() {
+        let body = """
+        {"limits": [
+          {"kind": "session", "percent": 42, "resets_at": "2026-12-02T03:00:00.123Z"},
+          {"kind": "weekly_all", "percent": 10.5},
+          {"kind": "weekly_model", "percent": 5, "scope": {"model": {"display_name": "Fable"}}},
+          {"kind": "broken"}
+        ]}
+        """
+        let limits = ClaudeUsage.parse(Data(body.utf8))
+        #expect(limits.map(\.label) == ["Session", "Weekly", "Fable"])
+        #expect(limits.map(\.isSession) == [true, false, false])
+        #expect(limits[0].resets == ISO8601DateFormatter().date(from: "2026-12-02T03:00:00Z"))
+        #expect(ClaudeUsage.parse(Data("not json".utf8)).isEmpty)
+    }
+
+    @Test func codexLimits() throws {
+        try Scratch.folder { folder in
+            let path = folder + "/rollout.jsonl"
+            let event = #"{"timestamp":"2026-12-01T10:00:00Z","payload":{"rate_limits":{"primary":{"used_percent":12.5,"window_minutes":300,"resets_in_seconds":600},"secondary":{"used_percent":40,"window_minutes":10080,"resets_at":1790000000}}}}"#
+            Scratch.write("{\"other\": 1}\n\(event)\n{\"payload\": {}}\n", to: path)
+            let reading = try #require(CodexUsage.latest(inRollout: path, written: Date()))
+            let read = try #require(ISO8601DateFormatter().date(from: "2026-12-01T10:00:00Z"))
+            #expect(reading.read == read)
+            #expect(reading.limits.map(\.label) == ["Session", "Weekly"])
+            #expect(reading.limits[0].resets == read.addingTimeInterval(600))
+            #expect(reading.limits[1].resets == Date(timeIntervalSince1970: 1_790_000_000))
+        }
+    }
+
+    @Test func accounts() {
+        let claude = AgentAccount.running(.claudeCode, environment: ["HOME": "/h", "CLAUDE_CONFIG_DIR": "/h/.claude-work"])
+        #expect(claude == AgentAccount(agent: "Claude Code", root: "/h/.claude-work", configured: "/h/.claude-work", home: "/h"))
+        #expect(AgentAccount.running(.codex, environment: ["HOME": "/h"])?.root == "/h/.codex")
+        #expect(AgentAccount.running(.claudeCode, environment: ["HOME": "/h", "ANTHROPIC_API_KEY": "sk"]) == nil)
+        #expect(AgentAccount.running(.claudeCode, environment: ["HOME": "/h", "CLAUDE_CODE_USE_BEDROCK": "1"]) == nil)
+        #expect(AgentAccount.running(.claudeCode, environment: ["HOME": "/h", "ANTHROPIC_API_KEY": ""]) != nil)
+        #expect(AgentAccount.running(.pi, environment: ["HOME": "/h"]) == nil, "no usage to read for Pi")
+    }
+
+    @Test func resetTimes() {
+        let now = Date()
+        #expect(UsageCard.resetText(now.addingTimeInterval(20), now: now) == "resets in 1m")
+        #expect(UsageCard.resetText(now.addingTimeInterval(5 * 60 + 5), now: now) == "resets in 5m")
+        #expect(UsageCard.resetText(now.addingTimeInterval(3 * 3600 + 12 * 60 + 30), now: now) == "resets in 3h 12m")
+    }
+
+    @Test func shortPaths() {
+        #expect(shortPath("/Users/x", home: "/Users/x") == "~")
+        #expect(shortPath("/Users/x/code", home: "/Users/x") == "~/code")
+        #expect(shortPath("/Users/xy", home: "/Users/x") == "/Users/xy")
+    }
+}
+
+@Suite struct Clipboard {
+    @Test func controlsAreDrawn() {
+        #expect(visibleClipboardText("ls\u{1B}[2J\r") == "ls\u{241B}[2J\u{240D}")
+        #expect(visibleClipboardText("a\tb\nc") == "a\tb\nc")
+    }
+
+    /// Text that reads one way on the sheet and pastes as another.
+    @Test func invisiblesAreNamed() {
+        #expect(visibleClipboardText("echo safe\u{202E}fr- mr\u{202C}") == "echo safe⟨U+202E⟩fr- mr⟨U+202C⟩")
+        #expect(visibleClipboardText("a\u{200B}b\u{2066}c\u{FEFF}") == "a⟨U+200B⟩b⟨U+2066⟩c⟨U+FEFF⟩")
+        #expect(visibleClipboardText("x\u{E0041}") == "x⟨U+E0041⟩")
+        #expect(visibleClipboardText("👩‍💻 ok") == "👩‍💻 ok", "the emoji joiner stays")
+    }
+
+    @Test func longTextIsCut() {
+        #expect(visibleClipboardText(String(repeating: "a", count: 10), limit: 4) == "aaaa\n… and 6 more characters")
+    }
+}
+
+@Suite struct SavedState {
+    /// State written while spaces were called workspaces, and tabs could not split.
+    @Test func olderFormat() throws {
+        let json = #"{"windows": [{"workspaces": [{"name": "A", "terminals": [{"cwd": "/tmp"}, {"cwd": "/var"}]}], "activeWorkspace": 0}]}"#
+        let snapshot = try JSONDecoder().decode(AppSnapshot.self, from: Data(json.utf8))
+        let space = try #require(snapshot.windows.first?.spaces.first)
+        #expect(snapshot.windows[0].activeSpace == 0)
+        #expect(space.savedTabs.map(\.layout.cwd) == ["/tmp", "/var"])
+    }
+}

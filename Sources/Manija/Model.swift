@@ -45,7 +45,14 @@ final class TerminalSession: Identifiable {
     private(set) var process: RunningProcess?
     /// The helpers its agent has at work, read every other look.
     private(set) var subAgents: [SubAgent] = []
+    /// The folder its agent says it works in, read with the sub-agents.
+    private(set) var agentFolder: String?
     @ObservationIgnored private var looks = 0
+    /// The process in its foreground, as last read.
+    @ObservationIgnored private var foreground: Foreground?
+    /// Reading its agent's files off the main thread, and for which process.
+    @ObservationIgnored private var reading: Task<Void, Never>?
+    @ObservationIgnored private var readPID: pid_t?
     /// What the screen said last time, kept until it says it twice.
     @ObservationIgnored private var pendingStatus: AgentStatus?
     /// The mode the agent's command line started it in, read once per process.
@@ -121,21 +128,50 @@ final class TerminalSession: Identifiable {
         return String(decoding: UnsafeRawBufferPointer(start: bytes, count: Int(text.text_len)), as: UTF8.self)
     }
 
+    /// What was read of the process in its foreground. It is read again only
+    /// when another process is there, or the same one has become another
+    /// program: its name is cheap to check, its arguments are not.
+    private struct Foreground {
+        let pid: pid_t
+        let name: String
+        let agent: Agent?
+        var details: ProcessDetails?
+    }
+
+    /// The agent `pid` is, if any.
+    private func identify(_ pid: pid_t) -> Agent? {
+        let name = Agent.processName(pid)
+        if let foreground, foreground.pid == pid, foreground.name == name { return foreground.agent }
+        var details: ProcessDetails?
+        let agent = Agent.identify(name: name) {
+            let read = Agent.processDetails(pid)
+            details = read
+            return read
+        }
+        // One just started may not be readable yet: it is looked at again.
+        foreground = name.isEmpty || details?.isEmpty == true ? nil : Foreground(pid: pid, name: name, agent: agent, details: details)
+        return agent
+    }
+
+    /// How `pid` was started, read once per process.
+    private func details(of pid: pid_t) -> ProcessDetails {
+        if let foreground, foreground.pid == pid, let details = foreground.details { return details }
+        let details = Agent.processDetails(pid)
+        if foreground?.pid == pid, !details.isEmpty { foreground?.details = details }
+        return details
+    }
+
     /// Looks at which program has the terminal and, if it is an agent, at
     /// its screen. Called on a timer. `seen`: the person has it in front of them.
     func refreshAgent(seen: Bool) {
         guard let raw = rawSurface else { return }
         typeResume(raw)
         let pid = pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid(raw))
-        let agent = pid > 0 ? Agent.identify(pid: pid) : nil
+        let agent = pid > 0 ? identify(pid) : nil
         if agent != self.agent { self.agent = agent }
         let running = agent == nil && pid > 0 ? foregroundProcess(pid, raw) : nil
         if running != process { process = running }
         looks += 1
-        if agent == nil || looks % 2 == 0 {
-            let helpers = agent.map { SubAgents.running(under: $0, pid: pid) } ?? []
-            if helpers != subAgents { subAgents = helpers }
-        }
         guard let agent else {
             pendingStatus = nil
             launchedMode = nil
@@ -143,19 +179,24 @@ final class TerminalSession: Identifiable {
             if agentMode != nil { agentMode = nil }
             accountPID = nil
             if agentAccount != nil { agentAccount = nil }
+            readPID = nil
+            if !subAgents.isEmpty { subAgents = [] }
+            if agentFolder != nil { agentFolder = nil }
             return
         }
+        let details = details(of: pid)
         if !Settings.showUsage {
             accountPID = nil
             if agentAccount != nil { agentAccount = nil }
         } else if accountPID != pid {
             accountPID = pid
-            let account = AgentResume.account(agent: agent, pid: pid)
+            let account = AgentAccount.running(agent, environment: details.environment)
             if account != agentAccount { agentAccount = account }
         }
+        if looks % 2 == 0 || readPID != pid { readFiles(of: agent, pid: pid, environment: details.environment) }
 
         let screen = screenText(raw)
-        refreshMode(of: agent, pid: pid, screen: screen)
+        refreshMode(of: agent, pid: pid, screen: screen, arguments: details.arguments)
         var next = AgentScreen.status(title: state.title, screen: screen)
         // A redraw can blank the busy line for a frame: calming down has to
         // show twice in a row, while starting work or asking shows at once.
@@ -170,6 +211,28 @@ final class TerminalSession: Identifiable {
             if agentStatus == .done, !seen { next = .done }
         }
         if next != agentStatus { agentStatus = next }
+    }
+
+    /// Reads what its agent keeps on disk about itself, its sub-agents and
+    /// the folder it works in, off the main thread: listing and parsing
+    /// files every second for every agent would hold up drawing. One read
+    /// at a time; what comes back is kept only if the same agent is there.
+    private func readFiles(of agent: Agent, pid: pid_t, environment: [String: String]) {
+        guard reading == nil else { return }
+        readPID = pid
+        // Held for the few milliseconds the reading takes, no longer.
+        reading = Task.detached(priority: .utility) { [self] in
+            let helpers = SubAgents.running(under: agent, pid: pid, environment: environment)
+            let folder = AgentResume.workingFolder(agent: agent, pid: pid, environment: environment)
+            await took(helpers, folder, for: agent, pid: pid)
+        }
+    }
+
+    private func took(_ helpers: [SubAgent], _ folder: String?, for agent: Agent, pid: pid_t) {
+        reading = nil
+        guard readPID == pid, foreground?.pid == pid, self.agent == agent else { return }
+        if helpers != subAgents { subAgents = helpers }
+        if folder != agentFolder { agentFolder = folder }
     }
 
     // MARK: Its agent's sub-agents
@@ -207,12 +270,12 @@ final class TerminalSession: Identifiable {
     }
 
     /// Reads the agent's mode off its screen, or failing that off how it was started.
-    private func refreshMode(of agent: Agent, pid: pid_t, screen: String) {
-        let spec = ModeSpec.all[agent.name]
+    private func refreshMode(of agent: Agent, pid: pid_t, screen: String, arguments: [String]) {
+        let spec = ModeSpec.all[agent]
         var held = agentMode
         if launchedMode?.pid != pid {
             // Another process: what the last one showed says nothing of it.
-            launchedMode = (pid, spec?.launched(Agent.processDetails(pid).arguments))
+            launchedMode = (pid, spec?.launched(arguments))
             held = nil
         }
         let next = spec?.read(AgentScreen.recent(screen)) ?? (spec?.alwaysShown == true ? held : nil) ?? launchedMode?.mode
@@ -233,12 +296,12 @@ final class TerminalSession: Identifiable {
         if parentPID == getpid() || (proc_name(parentPID, &parent, UInt32(parent.count)) > 0 && String(cString: parent) == "login") {
             return nil
         }
-        var name = [CChar](repeating: 0, count: 256)
-        let details = Agent.processDetails(pid)
+        let details = details(of: pid)
         let fallback = (details.arguments.first.map { ($0 as NSString).lastPathComponent }) ?? "process"
+        let name = Agent.processName(pid)
         return RunningProcess(
             pid: pid,
-            name: proc_name(pid, &name, UInt32(name.count)) > 0 ? String(cString: name) : fallback,
+            name: name.isEmpty ? fallback : name,
             command: ([fallback] + details.arguments.dropFirst()).joined(separator: " "),
             fullCommand: details.arguments.joined(separator: " "),
             started: ProcessFiles.started(pid)
@@ -269,17 +332,14 @@ final class TerminalSession: Identifiable {
     }
 
     /// Where the work in it is happening: its agent's folder when it has
-    /// one, else the shell's.
-    var workingFolder: String {
-        guard let running = agentProcess else { return cwd }
-        return AgentResume.workingFolder(agent: running.agent, pid: running.pid) ?? cwd
-    }
+    /// one, else the shell's. Read on the timer, not when it is drawn.
+    var workingFolder: String { agentFolder ?? cwd }
 
     /// The agent in the foreground, and its process.
     var agentProcess: (agent: Agent, pid: pid_t)? {
         guard let raw = rawSurface else { return nil }
         let pid = pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid(raw))
-        guard pid > 0, let agent = Agent.identify(pid: pid) else { return nil }
+        guard pid > 0, let agent = identify(pid) else { return nil }
         return (agent, pid)
     }
 
@@ -809,11 +869,5 @@ final class AppStore {
     func closeWindow(_ id: WindowState.ID) {
         windows.removeAll { $0.id == id }
         if activeWindowID == id { activeWindowID = windows.last?.id }
-    }
-}
-
-extension Array {
-    subscript(safe index: Int) -> Element? {
-        indices.contains(index) ? self[index] : nil
     }
 }
