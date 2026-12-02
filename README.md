@@ -5,8 +5,7 @@
 <h1 align="center">Manija</h1>
 
 <p align="center">
-  <b>A terminal and agent manager for the software gunslinger.</b><br>
-  Herdr-inspired, <a href="https://github.com/ghostty-org/ghostty">libghostty</a>-powered.
+  <b>A terminal and agent manager for the software gunslinger.</b>
 </p>
 
 <p align="center">
@@ -154,6 +153,15 @@ The build is reproducible, so a download can be checked against the source.
 - [Agent support](docs/agent-support.md): what each agent gets, and where it is read from.
 - [Agent resume](docs/agent-resume.md): how conversations come back after a restart.
 - [Gaps and decisions](docs/gaps.md): what is missing or unverified, and why things are the way they are.
+
+## Acknowledgements
+
+- [Herdr](https://github.com/herdrdev/herdr) is the inspiration: the idea of
+  one place to run and watch many coding agents is theirs. Manija shares none
+  of its code.
+- [Ghostty](https://github.com/ghostty-org/ghostty) is the terminal: every
+  pane is a libghostty surface, through
+  [libghostty-spm](https://github.com/Lakr233/libghostty-spm).
 
 ## License
 
