@@ -143,6 +143,9 @@ do
     # would be too.
     cat "${license#*:}" >"$LICENSES/${license%%:*}/LICENSE"
 done
+# Apache 2.0 has the notice file go wherever the license goes.
+[ -s NOTICE ] || { echo "error: NOTICE is missing or empty" >&2; exit 1; }
+cat NOTICE >"$LICENSES/Manija/NOTICE"
 
 # Same permissions, dates and (no) extended attributes whoever builds it.
 find "$APP" -name .DS_Store -delete

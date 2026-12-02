@@ -626,14 +626,18 @@ The README, the website in `site/` and the workflow that publishes it.
   clicks meant for the tabs.
 - **The logo is drawn, not photographed.** `Resources/logo.svg` replaced a
   shop's product photo, which is still in the first commit's history.
-- **The license is MIT.** Anyone may do anything with the code, but every copy
-  and fork has to keep the copyright notice, so the author stays credited; it
-  promises nothing. 0BSD was dropped for asking for no credit at all. Keeping
-  companies from using it without a paid license was wanted but left out: no
-  open source license can exclude a kind of user, so it would have meant a
-  source-available one (PolyForm Small Business or Noncommercial). It was
-  looked at again before the first release and MIT stayed: GPL-3.0 would have
-  kept forks open, but was turned down, as were AGPL-3.0 and FSL.
+- **The license is Apache 2.0.** Anyone may do anything with the code, but
+  every copy and fork has to keep the license and the `NOTICE` file, which
+  holds the credit, and a fork has to say which files it changed. It also
+  keeps the name and logo out of the grant and gives a patent license. It
+  replaced the license the project started with, before the first release,
+  because that one asked only for a copyright line to be kept. 0BSD was
+  dropped earlier for asking for no credit at all. GPL-3.0 would have kept
+  forks open but was turned down, as were AGPL-3.0 and FSL: keeping companies
+  from selling it was wanted, but no open source license can exclude a kind of
+  user. Source files carry no license header. The upkeep is in
+  [licensing.md](licensing.md).
 - **The name and the logo are not licensed with the code.** The README says a
-  fork needs its own name and logo and may say it is based on Manija. It is an
-  unregistered claim: no trademark has been filed.
+  fork needs its own name and logo and may say it is based on Manija, and
+  section 6 of the license grants no right to either. It is an unregistered
+  claim: no trademark has been filed.

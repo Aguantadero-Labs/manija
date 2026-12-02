@@ -8,6 +8,7 @@ These say how it works.
 - [building.md](building.md): the development app, the production app and how a release is made.
 - [agent-support.md](agent-support.md): what Manija can do with each agent, and where each thing is read from.
 - [agent-resume.md](agent-resume.md): how an agent's conversation comes back after a restart.
+- [licensing.md](licensing.md): the license, the notice file and what to do when a dependency or a contribution comes in.
 - [gaps.md](gaps.md): what is known to be missing, wrong or unverified, and the decisions behind how things work.
 
 The website is in [`site/`](../site), plain HTML that

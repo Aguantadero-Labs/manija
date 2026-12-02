@@ -152,6 +152,7 @@ The build is reproducible, so a download can be checked against the source.
 - [Building](docs/building.md): the development app, the production app and releases.
 - [Agent support](docs/agent-support.md): what each agent gets, and where it is read from.
 - [Agent resume](docs/agent-resume.md): how conversations come back after a restart.
+- [Licensing](docs/licensing.md): what the license asks of the repository, and its upkeep.
 - [Gaps and decisions](docs/gaps.md): what is missing or unverified, and why things are the way they are.
 
 ## Acknowledgements
@@ -165,9 +166,10 @@ The build is reproducible, so a download can be checked against the source.
 
 ## License
 
-[MIT](LICENSE): do anything you like with it, as long as the copyright notice
-and the license stay with every copy and fork. No warranty of any kind. The
-libraries it is built on keep their own licenses.
+[Apache License 2.0](LICENSE): do anything you like with it, as long as the
+license and the [NOTICE](NOTICE) stay with every copy and fork, and a fork
+says which files it changed. No warranty of any kind. The libraries it is
+built on keep their own licenses.
 
 The license covers the code, not the name. "Manija" and the door knob logo are
 not licensed with it: a fork or a product built on Manija needs its own name

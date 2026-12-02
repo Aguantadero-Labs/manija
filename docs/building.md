@@ -73,8 +73,9 @@ With changes not yet committed, the build is of the working tree and the
 commit is recorded as `<commit>+changes`.
 
 The bundle carries the licenses of what is compiled into it, in
-`Contents/Resources/Licenses`: Manija's own and those of Ghostty,
-libghostty-spm and DisplayLink, copied from the pinned dependencies.
+`Contents/Resources/Licenses`: Manija's own with its `NOTICE`, and those of
+Ghostty, libghostty-spm and DisplayLink, copied from the pinned dependencies.
+[licensing.md](licensing.md) says when that list has to grow.
 
 ### Releases
 
