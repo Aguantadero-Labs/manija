@@ -344,15 +344,30 @@ final class TerminalSession: Identifiable {
         try? await Task.sleep(for: .milliseconds(wait))
     }
 
-    /// Claude Code: the list it draws under its prompt, walked with the arrows.
+    /// Claude Code: the list it draws under its prompt, walked with the
+    /// arrows. A sub-agent's row is known for sure only once it is open, by
+    /// the description over the prompt: a row that turns out to be another's
+    /// is left for the next likeliest. Where the border says nothing, the row
+    /// opened is taken as the one.
     private func walkPanel(to subAgent: SubAgent?) {
         walk = Task { [weak self] in
             var outside = 0
-            for _ in 0 ..< 24 {
+            var others: Set<Int> = []
+            for _ in 0 ..< 64 {
                 guard let self, !Task.isCancelled, let raw = self.rawSurface,
-                      let panel = SubAgentPanel(screen: self.screenText(raw)),
-                      let target = panel.index(of: subAgent, among: self.subAgents)
+                      let panel = SubAgentPanel(screen: self.screenText(raw))
                 else { return }
+                var target = 0
+                if let subAgent {
+                    if let viewed = panel.viewed, viewed > 0, let label = panel.label,
+                       let named = SubAgentPanel.label(label, names: subAgent.title) {
+                        if named { return }
+                        others.insert(viewed)
+                    }
+                    guard let next = panel.candidates(for: subAgent, among: self.subAgents)
+                        .first(where: { !others.contains($0) }) else { return }
+                    target = next
+                }
                 var key = TerminalKey.arrowDown
                 switch panel.step(to: target) {
                 case .arrived: return
