@@ -246,32 +246,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
-    private func save() {
+    /// Where saves run, one at a time. Saving reads every agent's process
+    /// and files (a database among them, which can make it wait) and writes
+    /// the state file; switching to another app must not wait for that.
+    private let saving = DispatchQueue(label: "dev.manija.save", qos: .utility)
+
+    /// Saves what is open. `waiting`: the app is about to end, so this
+    /// returns only once the file is written; otherwise it returns at once
+    /// and the agents are read, and the file written, off the main thread.
+    private func save(waiting: Bool) {
         guard !app.windows.isEmpty else { return }
-        let terminals = app.windows.flatMap { $0.spaces.flatMap(\.terminals) }
-        let records = AgentResume.captureAll(terminals.compactMap { terminal in
+        let processes = app.windows.flatMap { $0.spaces.flatMap(\.terminals) }.compactMap { terminal in
             terminal.agentProcess.map { (key: terminal.id, agent: $0.agent, pid: $0.pid) }
-        })
-        for terminal in terminals { terminal.captured = records[terminal.id] }
-        AppSnapshot(
+        }
+        guard !waiting else {
+            // One under way finishes first, so it cannot land on top of this.
+            saving.sync {}
+            snapshot(with: AgentResume.captureAll(processes)).save()
+            return
+        }
+        saving.async {
+            let records = AgentResume.captureAll(processes)
+            Task { @MainActor in
+                // Quitting saved meanwhile, and that save is the last word.
+                guard !self.terminating, !self.app.windows.isEmpty else { return }
+                let snapshot = self.snapshot(with: records)
+                self.saving.async { snapshot.save() }
+            }
+        }
+    }
+
+    /// Every window as it is now, with the agents' records as they were read.
+    private func snapshot(with records: [TerminalSession.ID: AgentResume]) -> AppSnapshot {
+        for terminal in app.windows.flatMap({ $0.spaces.flatMap(\.terminals) }) { terminal.captured = records[terminal.id] }
+        return AppSnapshot(
             windows: app.windows.map { state in
                 let window = windows[state.id]
                 return state.snapshot(frame: window?.frame, desktop: window.flatMap(Desktops.name(of:)))
             },
             activeWindow: app.windows.firstIndex { $0.id == app.activeWindowID }
-        ).save()
+        )
     }
 
     /// Quitting closes every window after this; those closes must not save over it.
     private var terminating = false
 
     func applicationWillTerminate(_: Notification) {
-        save()
+        save(waiting: true)
         terminating = true
         ConfigFiles.removeOwn()
     }
     /// Also when the app goes to the background, so a crash loses little.
-    func applicationDidResignActive(_: Notification) { save() }
+    func applicationDidResignActive(_: Notification) { save(waiting: false) }
 
     func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool { true }
 
@@ -307,7 +333,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let window = note.object as? MainWindow else { return }
         // The last window closing quits the app: it is what comes back. A
         // window closed while others stay open is closed for good.
-        if windows.count == 1, !terminating { save() }
+        if windows.count == 1, !terminating { save(waiting: true) }
         windows[window.state.id] = nil
         app.closeWindow(window.state.id)
     }
@@ -460,9 +486,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         menu("Edit") { m in
             // Sent down the responder chain; the terminal view answers them.
-            add(m, "Copy", Selector(("copy:")), "c")
-            add(m, "Paste", Selector(("paste:")), "v")
-            add(m, "Select All", Selector(("selectAll:")), "a")
+            add(m, "Copy", #selector(NSText.copy(_:)), "c")
+            add(m, "Paste", #selector(NSText.paste(_:)), "v")
+            add(m, "Select All", #selector(NSText.selectAll(_:)), "a")
         }
         menu("View") { m in
             let themes = NSMenu(title: "Theme")
