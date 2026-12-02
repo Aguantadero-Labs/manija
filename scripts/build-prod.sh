@@ -205,7 +205,7 @@ case "$FEED" in https://*) ;; *) fail "SUFeedURL is not an https address: $FEED"
 # A public EdDSA key is 32 bytes.
 EDKEY="$(plutil -extract SUPublicEDKey raw "$PLIST" 2>/dev/null)" || fail "Info.plist has no SUPublicEDKey"
 [ "$(printf %s "$EDKEY" | base64 -D 2>/dev/null | wc -c | tr -d ' ')" = 32 ] ||
-    fail "SUPublicEDKey in Info.plist is not a public key; docs/building.md says where it comes from"
+    fail "SUPublicEDKey in Info.plist is not a public key; docs/releasing.md says where it comes from"
 # Sparkle orders releases by this number alone.
 case "$MANIJA_BUILD" in ''|*[!0-9]*) fail "the build number, $MANIJA_BUILD, is not a number" ;; esac
 

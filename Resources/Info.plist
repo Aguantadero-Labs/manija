@@ -27,8 +27,9 @@
     <!-- Updates, which Sparkle does. The feed is a file of the latest release
          on GitHub. The app is signed ad hoc, so the key below is the only
          thing that says an update is ours: its private half is in the
-         maintainer's keychain (docs/building.md). An update is checked
-         against it before it is unpacked, and so is the feed.
+         maintainer's keychain and the repository's secrets
+         (docs/releasing.md). An update is checked against it before it is
+         unpacked, and so is the feed.
          scripts/build-app.sh takes these out of the development app. -->
     <key>SUFeedURL</key>
     <string>https://github.com/Aguantadero-Labs/manija/releases/latest/download/appcast.xml</string>
