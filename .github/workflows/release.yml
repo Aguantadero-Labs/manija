@@ -1,13 +1,15 @@
 # Builds and publishes a release when a v* tag is pushed: the app, zipped, and
 # the signed feed the app's updater reads. docs/releasing.md has the steps
-# around it. Run by hand (Actions > Release > Run workflow) it builds and
-# signs the same files and publishes nothing; they are kept with the run.
-# On a fork it does the same without signing, since a fork has no key: that
-# is how anyone can check a release, by running it from the release's tag.
+# around it.
 #
-# It needs one secret, SPARKLE_PRIVATE_KEY (Settings > Secrets and variables >
-# Actions): the EdDSA key that signs updates, as Sparkle's generate_keys -x
-# writes it.
+# Run by hand (Actions > Release > Run workflow), here or on a fork, it builds
+# and packs the same app without signing it and publishes nothing; the files
+# are kept with the run. That is how a release is tried before its tag, and
+# how anyone can check one, by running it from the release's tag.
+#
+# The key that signs updates, SPARKLE_PRIVATE_KEY, is a secret of the
+# environment "release" (Settings > Environments), which only v* tags can use.
+# So only a tag's run can sign, and no workflow on a branch can read the key.
 name: Release
 
 on:
@@ -15,16 +17,18 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
-permissions:
-  contents: write
-
-# One release at a time; one that has started is left to finish.
+# One run at a time; one that has started is left to finish.
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
   release:
+    # A tag here publishes; a tag on a fork does nothing.
+    if: github.ref_type == 'tag' && github.repository == 'Aguantadero-Labs/manija'
+    environment: release
+    permissions:
+      contents: write
     # The image that has the Xcode named below. A release is the same bytes
     # whoever builds it only with the same Xcode, so it is named, not "latest";
     # when the image drops it the build stops, and both lines change together
@@ -34,12 +38,10 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
-      # Here, where the key is, only the maintainer runs it. On a fork anyone
-      # may build, and a tag publishes nothing.
       - name: Only the maintainer releases
-        if: (github.repository == 'Aguantadero-Labs/manija' && github.actor != 'sergiokas') || (github.repository != 'Aguantadero-Labs/manija' && github.ref_type == 'tag')
+        if: github.actor != 'sergiokas'
         run: |
-          echo "::error::Releases are made from Aguantadero-Labs/manija by sergiokas; this is $GITHUB_REPOSITORY, run by $GITHUB_ACTOR. On a fork, run the workflow by hand to build without publishing."
+          echo "::error::Releases are made by sergiokas; this run was started by $GITHUB_ACTOR."
           exit 1
       # All of the history and every tag: the build number is the count of
       # commits, and the script checks each earlier release is behind this one.
@@ -50,7 +52,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: The tag is the version in Info.plist
-        if: github.ref_type == 'tag'
         run: |
           version="$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)"
           if [ "$GITHUB_REF_NAME" != "v$version" ]; then
@@ -58,24 +59,32 @@ jobs:
               exit 1
           fi
       - name: Build, sign and publish
-        if: github.ref_type == 'tag'
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
           GH_TOKEN: ${{ github.token }}
         run: scripts/release.sh --publish
-      - name: Build, publishing nothing
-        if: github.ref_type != 'tag'
-        env:
-          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
-        # Signed here, where the key is; unsigned on a fork, which has none.
-        # Going by the repository and not by whether the secret is set, so a
-        # lost secret here fails instead of quietly building unsigned.
-        run: |
-          if [ "$GITHUB_REPOSITORY" = Aguantadero-Labs/manija ]; then
-              scripts/release.sh
-          else
-              scripts/release.sh --unsigned
-          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: build/release
+          if-no-files-found: error
+
+  build:
+    # Run by hand: build and pack, sign nothing, publish nothing.
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build, signing and publishing nothing
+        run: scripts/release.sh --unsigned
       - uses: actions/upload-artifact@v7
         with:
           name: release

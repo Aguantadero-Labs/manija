@@ -24,8 +24,10 @@ app, sign it and publish it; nothing is uploaded by hand.
 5. **Commit and push** to `main`. The commit holds the version and the
    changelog and nothing else: `Version 0.1.1-alpha`.
 6. **Try it**: `scripts/release.sh` builds the release into `build/release`
-   and uploads nothing. Read `notes.md` there. Optional, and worth it after a
-   change to the build or to the scripts.
+   and uploads nothing. Read `notes.md` there. Or run the workflow by hand
+   (Actions > Release > Run workflow), which builds the same app on GitHub
+   without signing it. Optional, and worth it after a change to the build or
+   to the scripts.
 7. **Tag**: `scripts/release.sh --tag`. It checks everything below, makes the
    tag `v<version>` on the commit and pushes it.
 8. **Watch the run**: `gh run watch` or Actions > Release on GitHub. It takes
@@ -190,9 +192,11 @@ then the appcast with Sparkle's `sign_update`; the app refuses an update, and
 a feed, that the key did not sign. The public key is `SUPublicEDKey` in
 `Resources/Info.plist`. The private key is in three places:
 
-- **The repository's secret `SPARKLE_PRIVATE_KEY`** on GitHub (Settings >
-  Secrets and variables > Actions), which the workflow gives the script. It
-  can be written and replaced there, never read back.
+- **The secret `SPARKLE_PRIVATE_KEY` of the environment `release`** on
+  GitHub (Settings > Environments > release). Only a run for a `v*` tag can
+  use that environment, so only a release's run gets the key; a run by hand,
+  or any workflow on a branch, does not. It can be written and replaced
+  there, never read back.
 - **The maintainer's login keychain**, as an item named "Private key for
   signing Sparkle updates" under the account `ed25519`, where Sparkle's
   `generate_keys` put it. The script uses it when `SPARKLE_PRIVATE_KEY` is
@@ -210,7 +214,7 @@ To set the secret, to back the key up, or to release from another Mac:
 
 ```sh
 .build/artifacts/sparkle/Sparkle/bin/generate_keys -x manija-key   # writes the private key to a file
-gh secret set SPARKLE_PRIVATE_KEY --repo Aguantadero-Labs/manija < manija-key
+gh secret set SPARKLE_PRIVATE_KEY --env release --repo Aguantadero-Labs/manija < manija-key
 .build/artifacts/sparkle/Sparkle/bin/generate_keys -f manija-key   # on the other Mac: reads it into the keychain
 .build/artifacts/sparkle/Sparkle/bin/generate_keys -p              # prints the public key; compare with Info.plist
 ```
@@ -241,18 +245,19 @@ with the same Xcode on the maintainer's Mac differs from the runner's in the
 binary, because paths that differ between computers shape it
 ([gaps.md](gaps.md)).
 
-Run by hand (Actions > Release > Run workflow), the workflow builds and signs
-the same files, publishes nothing and keeps them with the run. Every run
-keeps them, so what a release was made of can be downloaded from its run.
+Run by hand (Actions > Release > Run workflow), here or on a fork, the
+workflow builds and packs without signing (`scripts/release.sh --unsigned`),
+publishes nothing and keeps the files with the run. There is no
+`appcast.xml`, and the zip is not one an installed copy would take as an
+update. The app inside, and so the `sha256`, is the same as a signed
+build's: the signature is of the zip, not inside the app. Every run, a
+release's too, keeps its files, so what a release was made of can be
+downloaded from its run.
 
-On a fork the same run builds and packs without signing, since a fork has no
-key (`scripts/release.sh --unsigned`): no `appcast.xml`, and the zip is not
-one an installed copy would take as an update. The app inside, and so the
-`sha256`, is the same as a signed build's. To check a release from a fork:
-enable Actions on the fork (its Actions tab), fetch the release's tag into
-it if it is not there, run Release with "Use workflow from" set to that
-tag, and compare the `sha256` in the run's log with the one in the release
-notes. A tag pushed to a fork publishes nothing; the run stops at once.
+To check a release from a fork: enable Actions on the fork (its Actions
+tab), fetch the release's tag into it if it is not there, run Release with
+"Use workflow from" set to that tag, and compare the `sha256` in the run's
+log with the one in the release notes. A tag pushed to a fork does nothing.
 
 Only `sergiokas` releases. A tag ruleset on GitHub, "Release tags" (Settings
 > Rules > Rulesets), lets only the repository's admins create, move or delete

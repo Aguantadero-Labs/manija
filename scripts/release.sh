@@ -35,8 +35,9 @@
 # (see docs/gaps.md). The release notes say how to open it. What tells an
 # installed copy that an update is ours is an EdDSA signature; the zip and the
 # appcast are both signed. The private key comes from SPARKLE_PRIVATE_KEY when
-# that is set, as it is in the workflow from the repository's secret of that
-# name, and from this Mac's login keychain otherwise (see docs/releasing.md).
+# that is set, as it is in a tag's run of the workflow, from the secret of
+# that name in the environment "release", and from this Mac's login keychain
+# otherwise (see docs/releasing.md).
 #
 # The updater takes the release with the highest build number, which is the
 # count of commits, so the order of releases is the order of their commits

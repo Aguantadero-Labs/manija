@@ -535,13 +535,13 @@ screens. What follows from this:
   `SHA256SUMS` comes from the same release as the zip, so whoever could
   replace one could replace the other. Building the tag and comparing the
   `sha256` line is the check that says something about the source.
-- **The release workflow has never run.** `.github/workflows/release.yml`
-  was written from GitHub's description of its `xcode-27` image and has not
-  been started: that the image answers to that name, that its Xcode 27.2
-  gives the bytes the maintainer's does, that the secret reaches the script
-  and that the last check finds the release are all expected and not seen.
-  What ran is `scripts/release.sh` on the maintainer's Mac, with the key in
-  the keychain and with a key in `SPARKLE_PRIVATE_KEY`, publishing nothing.
+- **A release's run has never happened.** The workflow ran by hand once,
+  signing with the key that was then a repository secret: the `xcode-27`
+  image and its Xcode 27.2 built the app twice alike in six minutes, and the
+  signatures were valid. Since then the key is a secret of the environment
+  `release`, which only a tag's run gets, and a run by hand signs nothing.
+  So that a tag's run gets the key, publishes, and finds its release served
+  as the latest is expected and not seen; the first release is that test.
 - **Taking a release back has never been tried.** `scripts/yank.sh` turns a
   published release into a draft and makes the one before it the latest;
   there has been no release to try it on. That GitHub then serves the older
@@ -613,8 +613,8 @@ Sparkle, set up in `Sources/Manija/Updates.swift`, `Resources/Info.plist` and
   after any new copy of an app signed ad hoc (see Production build). With
   updates a click away, that is now each time.
 - **Losing the signing key cannot be undone.** It is in the maintainer's
-  keychain, in one backup, exported on 2026-12-02, and in the repository's
-  secrets, which cannot be read back. If both go, so do every
+  keychain, in one backup, exported on 2026-12-02, and in the secrets of the
+  GitHub environment `release`, which cannot be read back. If both go, so do every
   installed copy's updates: [releasing.md](releasing.md#the-feed-and-the-signing-key)
   says what follows. There is no way to change keys without a Developer ID.
 - **Every release goes to everyone.** There are no channels: a copy of
@@ -841,10 +841,10 @@ The README, the website in `site/` and the workflow that publishes it.
   (`SURequireSignedFeed`): GitHub, or whoever got into the account, can
   withhold an update but cannot give installed copies another one, nor point
   them elsewhere. That held while the private key was only in the maintainer's
-  keychain. It is now also a secret of the repository, for the workflow to
-  sign with, so whoever can change a workflow there can sign: the signature
-  still guards against a changed download and a changed feed, and no longer
-  against the GitHub account itself. `scripts/release.sh` stops before
+  keychain. It is now also a secret on GitHub, for a release's run to sign
+  with, so whoever controls the account and pushes a `v*` tag can sign: the
+  signature still guards against a changed download and a changed feed, and
+  no longer against the GitHub account itself. `scripts/release.sh` stops before
   building when the key it was given is not the one in `Info.plist`.
 - **The signing key is kept away from the build.** The package manager and
   the build run the dependencies' manifests and code, which can read the
@@ -886,9 +886,11 @@ The README, the website in `site/` and the workflow that publishes it.
   depends on one Mac being at hand. The workflow runs the same
   `scripts/release.sh` a Mac would, names its Xcode, and at the end compares
   what GitHub serves as the latest release with what it made. The price is
-  the signing key in the repository's secrets, plain, with no approval
-  between the tag and the release; an environment that asks for one can be
-  added in the workflow if more people get to write.
+  the signing key on GitHub. It is a secret of the environment `release`,
+  which only `v*` tags can use (Settings > Environments), so no run by hand
+  and no workflow on a branch can read it, and the tag ruleset keeps those
+  tags to the maintainer. Nothing asks for an approval between the tag and
+  the release; the environment can be made to, if more people get to write.
 - **The build GitHub makes is the reference.** A release is what the
   workflow built from the tag, and checking one means running the workflow
   again, on a fork if need be, and comparing digests. A build on another Mac
@@ -901,13 +903,11 @@ The README, the website in `site/` and the workflow that publishes it.
   run gives the release's digest has not been tried: the image and the
   Xcode are the same, and the folder the checkout lands in depends on the
   fork's name, which the staging folder is there to take out of the build.
-- **Any workflow of the repository can read the signing key.** It is a
-  repository secret, not one tied to a GitHub environment, so a workflow
-  added on any branch could use it; only the maintainer can push one. And a
-  run by hand leaves a signed zip and feed of a commit that was not released
-  in a public artifact for 90 days. That is not enough to update anyone: the
-  feed installed copies read is the latest release's. An environment that
-  gives the key only to `v*` tags, with unsigned runs by hand, closes both.
+- **A run by hand signs nothing**, here as on a fork. It used to, which
+  left signed builds of commits that were not released in public artifacts
+  for 90 days, and gave the key to any workflow on any branch. The price is
+  that signing is tried only by a release's run, and by
+  `scripts/release.sh` on the maintainer's Mac.
 - **Only the maintainer releases**, for now. A tag ruleset on GitHub,
   "Release tags", lets only the repository's admins create, move or delete a
   `v*` tag, and `sergiokas` is the only admin; the workflow also stops a run
