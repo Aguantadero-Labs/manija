@@ -3,21 +3,71 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Manija: a terminal and agent manager for macOS</title>
-<meta name="description" content="Manija is a native macOS terminal for running lots of coding agents at once. See which one needs you, get them all back after a restart, and keep an eye on each account's plan usage.">
+<title>Manija: a terminal and coding agent manager for macOS</title>
+<meta name="description" content="A native macOS terminal for running many coding agents at once, like Claude Code and Codex. See which one needs you and get them all back after a restart.">
+<!-- The canonical URL, link previews and the structured data want absolute
+     URLs; everything else on the page is relative. -->
+<link rel="canonical" href="https://manija.sh/">
+<meta name="robots" content="max-image-preview:large">
 <meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#0E1013" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#F6F5F2" media="(prefers-color-scheme: light)">
+<!-- Link previews. X falls back to the Open Graph tags where it has no
+     twitter: tag of its own. img/social.png is made from
+     scripts/social-card.html. -->
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="Manija">
+<meta property="og:locale" content="en_US">
+<meta property="og:url" content="https://manija.sh/">
 <meta property="og:title" content="Manija: a terminal and agent manager for the software gunslinger">
 <meta property="og:description" content="A native macOS terminal for people who run many coding agents at once.">
-<!-- Open Graph wants absolute URLs; everything else on the page is relative. -->
-<meta property="og:url" content="https://manija.sh/">
-<meta property="og:image" content="https://manija.sh/img/hero-dark.png">
-<meta property="og:image:alt" content="A Manija window with split terminals and the Agents panel">
+<meta property="og:image" content="https://manija.sh/img/social.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Manija's logo and name over a Manija window with split terminals and the Agents panel">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image:alt" content="Manija's logo and name over a Manija window with split terminals and the Agents panel">
+<link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" type="image/svg+xml" href="img/logo.svg">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
+<!-- What search engines are told about the app. It names no version or
+     ratings: the page doesn't know the first and there are none of the second. -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://manija.sh/#website",
+      "url": "https://manija.sh/",
+      "name": "Manija",
+      "inLanguage": "en"
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://manija.sh/#app",
+      "name": "Manija",
+      "url": "https://manija.sh/",
+      "description": "Manija is a native macOS terminal for running lots of coding agents at once. See which one needs you, get them all back after a restart, and keep an eye on each account's plan usage.",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "macOS 14 or later",
+      "isAccessibleForFree": true,
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "license": "https://www.apache.org/licenses/LICENSE-2.0",
+      "downloadUrl": "https://github.com/Aguantadero-Labs/manija/releases/latest",
+      "image": "https://manija.sh/img/social.png",
+      "screenshot": [
+        "https://manija.sh/img/hero-dark.png",
+        "https://manija.sh/img/agents.png",
+        "https://manija.sh/img/windows.png"
+      ],
+      "sameAs": ["https://github.com/Aguantadero-Labs/manija"]
+    }
+  ]
+}
+</script>
 <script src="script.js" defer></script>
 <!-- Google Tag Manager: counts visits to this website with Google Analytics.
      The page works without it, and the app has nothing of the kind. -->
@@ -28,7 +78,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 })(window,document,'script','dataLayer','GTM-WB4VZ547');</script>
 </head>
 <body>
-<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-WB4VZ547" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-WB4VZ547" title="Google Tag Manager" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <a class="skip" href="#main">Skip to content</a>
 
 <header class="top">
@@ -61,7 +111,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     <p class="note"><span data-release-status>First release coming soon.</span> macOS 14 or later, Apple silicon or Intel. Free and open source.</p>
     <picture>
       <source media="(prefers-color-scheme: light)" srcset="img/hero-light.png">
-      <img class="shot full" src="img/hero-dark.png" width="1552" height="1012" alt="A Manija window: three spaces in the sidebar, split terminals in the middle, and the Agents panel on the right listing Claude Code agents that are working, waiting and done, with their sub-agents and a usage card at the bottom">
+      <img class="shot full" src="img/hero-dark.png" width="1552" height="1012" fetchpriority="high" alt="A Manija window: three spaces in the sidebar, split terminals in the middle, and the Agents panel on the right listing Claude Code agents that are working, waiting and done, with their sub-agents and a usage card at the bottom">
     </picture>
   </div>
 </section>
@@ -69,7 +119,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <section class="name" aria-labelledby="name-title">
   <div class="wrap narrow">
     <h2 id="name-title" class="eyebrow">The name</h2>
-    <p><em>Manija</em> is Spanish for "handle". In Argentinian slang it means two more things:</p>
+    <p><em lang="es">Manija</em> is Spanish for "handle". In Argentinian slang it means two more things:</p>
     <div class="quotes">
       <blockquote>
         <p><strong lang="es-AR">Tener la manija</strong></p>
@@ -224,18 +274,19 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     <ul class="chips" aria-label="Recognized agents">
       <li>Claude Code</li><li>Codex</li><li>Gemini CLI</li><li>OpenCode</li><li>Amp</li><li>Cursor Agent</li><li>Copilot CLI</li><li>Aider</li><li>Droid</li><li>Qwen Code</li><li>Goose</li><li>Crush</li><li>Pi</li>
     </ul>
-    <div class="table-scroll" role="region" aria-label="What each agent gets" tabindex="0">
+    <div class="table-scroll" role="region" aria-labelledby="agents-table-caption" tabindex="0">
       <table>
+        <caption id="agents-table-caption" class="visually-hidden">What each agent gets</caption>
         <thead>
           <tr><th scope="col">Agent</th><th scope="col">Status</th><th scope="col">Mode</th><th scope="col">Sub-agents</th><th scope="col">Resume</th><th scope="col">Usage</th></tr>
         </thead>
         <tbody>
           <tr><th scope="row">Claude Code</th><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
           <tr><th scope="row">Codex</th><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
-          <tr><th scope="row">Pi</th><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>–</td></tr>
-          <tr><th scope="row">OpenCode</th><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td>–</td></tr>
-          <tr><th scope="row">Cursor Agent</th><td>yes</td><td>–</td><td>–</td><td>yes</td><td>–</td></tr>
-          <tr><th scope="row">The other eight</th><td>yes</td><td>–</td><td>–</td><td>–</td><td>–</td></tr>
+          <tr><th scope="row">Pi</th><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td><span aria-hidden="true">–</span><span class="visually-hidden">no</span></td></tr>
+          <tr><th scope="row">OpenCode</th><td>yes</td><td>yes</td><td>yes</td><td>yes</td><td><span aria-hidden="true">–</span><span class="visually-hidden">no</span></td></tr>
+          <tr><th scope="row">Cursor Agent</th><td>yes</td><td><span aria-hidden="true">–</span><span class="visually-hidden">no</span></td><td><span aria-hidden="true">–</span><span class="visually-hidden">no</span></td><td>yes</td><td><span aria-hidden="true">–</span><span class="visually-hidden">no</span></td></tr>
+          <tr><th scope="row">The other eight</th><td>yes</td><td><span aria-hidden="true">–</span><span class="visually-hidden">no</span></td><td><span aria-hidden="true">–</span><span class="visually-hidden">no</span></td><td><span aria-hidden="true">–</span><span class="visually-hidden">no</span></td><td><span aria-hidden="true">–</span><span class="visually-hidden">no</span></td></tr>
         </tbody>
       </table>
     </div>
