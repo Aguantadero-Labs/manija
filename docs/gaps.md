@@ -116,6 +116,22 @@ Known limits:
 - A terminal dragged out of a split leaves the split; its neighbors take the
   room.
 
+#### Nothing can be dragged from one window to another
+
+A terminal, a tab or a space dragged out of its window lands nowhere: a
+terminal moves only between the spaces of its own window, a tab only along its
+own bar, a space only within its own sidebar. This affects anyone who keeps
+several windows and wants to regroup work across them; today the terminal has
+to be closed and started again in the other window. Where a fix would start:
+each window has its own libghostty app (`WindowState.controller` in
+`Sources/Manija/Model.swift`), which is what its terminals take their colors
+from, and a terminal is made for one of them, so moving one across windows
+means either re-homing its surface or sharing one controller between windows.
+After that, the drop side is `SpaceDrop` in `Sources/Manija/Views.swift`,
+which looks the dragged terminal up in its own window's state only, and
+`WindowState.moveTerminal`, which would have to take a terminal from another
+window's space.
+
 #### A window's desktop is remembered through calls macOS does not document
 
 AppKit cannot say which desktop a window is on or put it on one, so
