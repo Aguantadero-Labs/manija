@@ -17,6 +17,7 @@
   --shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --gutter: 24px;
 }
 
 @media (prefers-color-scheme: light) {
@@ -123,9 +124,26 @@ code, pre { font-family: var(--mono); font-size: 0.86em; }
 /* The screenshots carry their own transparent margin; the shadow follows the
    window in them, not the image's box. */
 .shot { display: block; margin: 0 auto; filter: drop-shadow(var(--shadow)); }
-/* The film is the window alone, without the margin the pictures carry. */
+/* A whole window breaks out of the text column, up to the screenshots' own
+   width (1552px, taken at 1x), so its text stays readable. The gutter leaves
+   room for a scrollbar that 100vw counts in. */
+.shot.full {
+  --bleed: min(100vw - 2 * var(--gutter), 1552px);
+  width: var(--bleed);
+  max-width: none;
+  margin-inline: calc((100% - var(--bleed)) / 2);
+}
+/* The film is the window alone, without the margin the pictures carry: at
+   1440 of 1552 it lines up with the window in them. */
 video { max-width: 100%; height: auto; }
-.film { border-radius: 12px; margin-bottom: 56px; }
+.film {
+  --bleed: min((100vw - 2 * var(--gutter)) * 1440 / 1552, 1440px);
+  width: var(--bleed);
+  max-width: none;
+  margin-inline: calc((100% - var(--bleed)) / 2);
+  border-radius: 12px;
+  margin-bottom: 56px;
+}
 
 /* The name */
 
@@ -159,7 +177,9 @@ section { padding: 72px 0; }
   padding: 40px 0;
 }
 .feature + .feature { border-top: 1px solid var(--border); }
-.feature.flip > .text { order: 2; }
+/* A feature shown with a whole window: the text above it, the window below. */
+.feature.stack { display: block; text-align: center; }
+.feature.stack > .text { max-width: 44em; margin: 0 auto 32px; }
 .feature:has(> .text + .text) { grid-template-columns: 1fr 1fr; align-items: start; }
 .feature h3 { font-size: 1.5rem; margin-bottom: 12px; }
 .feature .text p { color: var(--muted); }
@@ -191,6 +211,28 @@ pre.aside { margin-bottom: 8px; }
 .cards h3, .ways h3 { font-size: 1.08rem; margin-bottom: 8px; }
 .cards p { color: var(--muted); margin: 0; font-size: 0.95rem; }
 .more .section-title { margin-bottom: 36px; }
+.cards.pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* The icons are drawn for this page: line art in the brass, on a tile of it. */
+.cards .icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  color: var(--brass-text);
+  background: color-mix(in srgb, var(--brass-deep) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--brass-deep) 32%, transparent);
+}
+.cards .icon svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 
 /* Agents */
 
@@ -243,15 +285,15 @@ footer .small { margin-top: 10px; }
 @media (max-width: 860px) {
   section { padding: 52px 0; }
   .hero { padding-top: 48px; }
-  .feature, .feature:has(> .text + .text) { grid-template-columns: 1fr; gap: 24px; padding: 32px 0; }
-  .feature.flip > .text { order: 0; }
-  .ways { grid-template-columns: 1fr; }
+  .feature, .feature:has(> .text + .text) { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 32px 0; }
+  .ways, .cards.pairs { grid-template-columns: minmax(0, 1fr); }
   .foot { grid-template-columns: 1fr 1fr; }
   .foot > :first-child { grid-column: 1 / -1; }
 }
 
 @media (max-width: 560px) {
   body { font-size: 16px; }
+  :root { --gutter: 12px; }
   .wrap { padding: 0 16px; }
   .quotes { grid-template-columns: 1fr; }
   .top nav { gap: 14px; }

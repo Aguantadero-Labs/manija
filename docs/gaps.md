@@ -507,9 +507,11 @@ The README, the website in `site/` and the workflow that publishes it.
 - **The usage card in the pictures has real numbers under a placeholder
   name.** The percentages and reset times are those of the account that was
   logged in when they were taken; the label is `you@example.com`.
-- **The website was not looked at in a browser when it was written.** Its
-  HTML parses and its local links resolve; how it looks at phone width, in
-  the light scheme and with the real screenshots is unchecked.
+- **The website was looked at in Chrome only.** From 320 to 1920 pixels
+  wide, in both schemes, with the real screenshots: nothing scrolls sideways,
+  and a picture of a whole window grows past the text up to its own width,
+  1552 pixels, so its text can be read. Safari, Firefox and a real phone are
+  unchecked.
 - **The website says some things a second time.** The list of agents, what
   each gets, the install steps and the requirements are written out in
   `site/index.html` and in the README as well as in the docs, and nothing

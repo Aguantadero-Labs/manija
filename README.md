@@ -23,97 +23,102 @@
 
 <p align="center"><a href="site/img/demo.mp4">Watch four agents at work in one window</a> (half a minute, at twice the speed)</p>
 
-*Manija* is Spanish for "handle". In Argentinian slang it is two more things:
+*Manija* is Spanish for "handle". In Argentinian slang it means two more things:
 
 > ***Tener la manija***: to have the handle. To be the one in control.
 
-> ***Estar manija***: to be "manija". To not be able to get enough of something.
+> ***Estar manija***: to be "manija". To not get enough of something.
 
-A native macOS terminal for people who run many coding agents at once and
-want to see, in one glance, which of them needs them.
+A native macOS terminal for people who run lots of coding agents at once and
+want to know at a glance which one needs them.
 
-## Why
+## What sets it apart
 
-- **Many projects at once.** A window per project, each with its own title
-  and theme, or a space per project in one window, each with its own tabs
-  and splits. Switch between them without losing where any of them was.
-- **Several accounts of the same agent, side by side.** Run Claude Code
-  under your work login in one terminal and your personal one in the next.
-  Each keeps its own account through restarts, and the usage card shows
-  every account's limits.
-- **Many windows, one saved state.** Every window keeps its own spaces, tabs,
-  splits, theme and panels. All of them come back as they were at the next
-  launch.
-- **Agents at a glance.** Every agent in the window with its status, its mode
-  and its sub-agents, the ones that need you on top.
-- **Agents come back too.** After a restart a conversation resumes in its
-  terminal, under the account it was using.
-- **Plan usage per account.** How much of the session and weekly limits is
-  used, and when each resets.
-- **Processes and Git beside the terminal.** What is running in the window,
-  and the state of the repository in front.
-- **Themes switch on the fly.** Per window, terminals included, with nothing
-  to restart.
-- **Nothing pasted behind your back.** A confirmation before a paste that
-  could run commands. Programs cannot read the clipboard.
+- **Many projects at once.** Give each project its own window, with its own
+  title and theme, or its own space in one window, with its own tabs and
+  splits. Jump between them and each one stays where you left it.
+- **Several accounts of the same agent.** Claude Code on your
+  work login in one terminal, your personal one in the next. Each stays on
+  its own account across restarts, and the usage card shows the limits of
+  all of them.
+- **Gunslinger friendly.** Built for juggling many projects, accounts, agent
+  subscriptions and API keys at once, without mixing them up.
+- **Just a terminal.** Your shell runs as it is: no wrapper, nothing in
+  between, nothing rewritten. Agents get no hooks or shims either; Manija
+  reads their state from the outside. The only addition is Ghostty's standard
+  shell integration for zsh and bash, so it knows when the prompt is back.
+- **Terminals you can tell apart.** Give each window its own theme and title,
+  and group terminals into spaces with an emoji each. Swap themes on the fly,
+  terminals included.
+- **Nothing phones home.** No account, no sign-in, no telemetry. The only
+  thing the app asks the internet is your Claude plan's usage, for the usage
+  card. Switch that off in Settings and it asks nothing at all.
 
 ## Agents
 
 <img src="site/img/agents.png" width="478" alt="The Agents tab: four Claude Code agents, one waiting for you, two done and one working, each row led by what the agent is doing, with its folder and badges for its space, the agent and its mode (manual, plan, auto), and two running sub-agents listed under the one that is working">
 
 The Agents tab lists every coding agent in the window, sorted by who needs
-you: failed, asking, done, working, idle. Each row leads with what the agent
-is doing, the title it gives its terminal, and its status; under that its
-folder, and badges for its space, which agent it is and its mode, in its own
-words: plan, manual, auto. Under a
-Claude Code agent are the sub-agents it has running; click one and Claude Code
-shows it in its terminal.
+you most: failed, asking, done, working, idle. Each row shows what the agent
+is up to, its status and its folder, with badges for its space, the agent and
+its mode (plan, manual, auto). Claude Code's sub-agents show up under their
+parent; click one and Claude Code opens it in its terminal.
 
-Close the app with agents running and open it again: each one gets its
-conversation back, under the account it was using, however it was started.
+Quit with agents running and open the app again: each one picks up its
+conversation, on the same account, however you started it.
 [How resume works](docs/agent-resume.md).
 
 ## Usage
 
 <img src="site/img/usage.png" width="476" alt="The usage card: for each account, bars for the Session and Weekly limits with the percent used and the time each resets">
 
-A card at the bottom of the Agents tab shows, for each account the window's
-agents run under, how much of the plan's session and weekly limits is used and
-when each resets. Ten agents on two logins are two accounts. Claude Code and
-Codex for now; a switch in Settings turns it off.
-
-## Processes and Git
-
-![A Manija window with the Processes tab open in the right panel, listing the programs running in the window's terminals with their command lines and how long each has run](site/img/processes.png)
-
-The Processes tab lists every other program running in one of the window's
-terminals, with its command line and how long it has run. A click goes to the
-terminal.
-
-![A Manija window with the Git tab open in the right panel: the branch, and the staged and changed files with the lines added and removed in each](site/img/git.png)
-
-The Git tab shows the repository of the terminal in front: branch, ahead and
-behind, staged and changed files with their line counts. A file opens to its
-diff in place. It only reads.
+A card at the bottom of the Agents tab shows how much of each account's
+session and weekly limits you've used, and when they reset. Ten agents on two
+logins count as two accounts. Claude Code and Codex for now; you can turn it
+off in Settings.
 
 ## Windows and themes
 
 ![Several Manija windows overlapping, each one in a different theme](site/img/windows.png)
 
-Open as many windows as you like. A window holds spaces, a space holds tabs,
-and a tab holds one terminal or up to four. Each window has its own title and
-its own theme, so two projects look different side by side.
+Open as many windows as you like. Windows hold spaces, spaces hold tabs, and
+a tab splits into up to four terminals. Every window keeps its own layout,
+title, theme and panels, and comes back as you left it.
 
 ![A grid of Manija's themes: dark, light, and a dark and a light variant of Blue, Purple, Orange, Red, Green, Brown and Yellow](site/img/themes.png)
 
-Dark, light, and a dark and a light variant of seven colors. Pick another from
-the View menu and the window changes at once.
+Dark, light, and a dark and light version of seven colors. Pick one from the
+View menu and the window switches instantly.
+
+## Processes and Git
+
+![A Manija window with the Processes tab open in the right panel, listing the programs running in the window's terminals with their command lines and how long each has run](site/img/processes.png)
+
+The Processes tab lists everything else running in the window's terminals,
+with its command line and how long it's been going. Click one to jump to its
+terminal.
+
+![A Manija window with the Git tab open in the right panel: the branch, and the staged and changed files with the lines added and removed in each](site/img/git.png)
+
+The Git tab shows the repo of the terminal you're in: branch, ahead and
+behind, staged and changed files with line counts. Click a file to see its
+diff. It's read-only.
+
+## And the terminal itself
+
+- **libghostty inside.** Every terminal runs on libghostty, inside a native
+  macOS app.
+- **Nothing pasted behind your back.** Manija asks before a paste that could
+  run commands. Programs can't read your clipboard, and a setting makes them
+  ask before changing it.
+- **No lost work by accident.** Manija warns you before closing a window, and
+  before closing a terminal, tab or space with something still running.
 
 ## Supported agents
 
-Thirteen agents are recognized, each with a status icon on its terminal:
-Claude Code, Codex, Gemini CLI, OpenCode, Amp, Cursor Agent, Copilot CLI,
-Aider, Droid, Qwen Code, Goose, Crush and Pi.
+Manija recognizes thirteen agents and shows each one's status on its
+terminal: Claude Code, Codex, Gemini CLI, OpenCode, Amp, Cursor Agent,
+Copilot CLI, Aider, Droid, Qwen Code, Goose, Crush and Pi.
 
 | | |
 | --- | --- |
@@ -122,17 +127,17 @@ Aider, Droid, Qwen Code, Goose, Crush and Pi.
 | Resume | Claude Code, Codex, Pi, OpenCode, Cursor Agent |
 | Usage | Claude Code, Codex |
 
-The table agent by agent, and what has not been verified, is in
-[docs/agent-support.md](docs/agent-support.md).
+[docs/agent-support.md](docs/agent-support.md) has the full table, agent by
+agent, and what hasn't been tried yet.
 
 ## Install
 
-Manija needs macOS 14 or later, on Apple silicon or Intel.
+Manija runs on macOS 14 or later, on Apple silicon or Intel.
 
 **Download it** from the
 [latest release](https://github.com/Aguantadero-Labs/manija/releases/latest),
-unzip it and move Manija to Applications. The app is not notarized by Apple,
-so macOS will not open a downloaded copy until you allow it:
+unzip it and drag Manija to Applications. It isn't notarized by Apple, so
+macOS blocks it the first time until you allow it:
 [the first-open steps](docs/installing.md).
 
 **Or install it from a terminal**, which skips those steps:
@@ -141,27 +146,26 @@ so macOS will not open a downloaded copy until you allow it:
 curl -fsSL https://raw.githubusercontent.com/Aguantadero-Labs/manija/main/scripts/install.sh | sh
 ```
 
-**Or build it yourself**, which needs Xcode: `scripts/build-prod.sh --install`.
-The build is reproducible, so a download can be checked against the source.
+**Or build it yourself** with Xcode: `scripts/build-prod.sh --install`.
+Builds are reproducible, so you can check any download against the source.
 [Building](docs/building.md).
 
 ## Documentation
 
-- [What Manija does](docs/features.md): everything that is in the code today.
+- [What Manija does](docs/features.md): everything it does today.
 - [Installing](docs/installing.md): the three ways, and opening it the first time.
 - [Building](docs/building.md): the development app, the production app and releases.
 - [Agent support](docs/agent-support.md): what each agent gets, and where it is read from.
 - [Agent resume](docs/agent-resume.md): how conversations come back after a restart.
-- [Licensing](docs/licensing.md): what the license asks of the repository, and its upkeep.
-- [Gaps and decisions](docs/gaps.md): what is missing or unverified, and why things are the way they are.
+- [Licensing](docs/licensing.md): what the license asks of this repo, and keeping it that way.
+- [Gaps and decisions](docs/gaps.md): what's missing or unverified, and why things are how they are.
 
 ## Acknowledgements
 
-- [Herdr](https://github.com/herdrdev/herdr) is the inspiration: the idea of
-  one place to run and watch many coding agents is theirs. Manija shares none
-  of its code.
-- [Ghostty](https://github.com/ghostty-org/ghostty) is the terminal: every
-  pane is a libghostty surface, through
+- [Herdr](https://github.com/herdrdev/herdr) inspired it: one place to run
+  and watch many coding agents was their idea. Manija shares none of its code.
+- [Ghostty](https://github.com/ghostty-org/ghostty) is the terminal
+  underneath: every pane is a libghostty surface, via
   [libghostty-spm](https://github.com/Lakr233/libghostty-spm).
 
 ## License

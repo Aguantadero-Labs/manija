@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Manija: a terminal and agent manager for macOS</title>
-<meta name="description" content="Manija is a native macOS terminal and agent manager. Many projects at once, several accounts of the same agent side by side, many windows with one saved state, coding agents at a glance with status, mode and sub-agents, agent resume across restarts, plan usage per account, processes and Git beside the terminal.">
+<meta name="description" content="Manija is a native macOS terminal for running lots of coding agents at once. See which one needs you, get them all back after a restart, and keep an eye on each account's plan usage.">
 <meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#0E1013" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#F6F5F2" media="(prefers-color-scheme: light)">
@@ -50,10 +50,10 @@
       <a class="button primary" data-download href="https://github.com/Aguantadero-Labs/manija/releases/latest">Download for macOS</a>
       <a class="button" href="https://github.com/Aguantadero-Labs/manija">View on GitHub</a>
     </p>
-    <p class="note"><span data-release-status>First release coming soon.</span> macOS 14 or later, Apple silicon or Intel. Free, Apache 2.0 licensed.</p>
+    <p class="note"><span data-release-status>First release coming soon.</span> macOS 14 or later, Apple silicon or Intel. Free and open source.</p>
     <picture>
       <source media="(prefers-color-scheme: light)" srcset="img/hero-light.png">
-      <img class="shot" src="img/hero-dark.png" width="1552" height="1012" alt="A Manija window: three spaces in the sidebar, split terminals in the middle, and the Agents panel on the right listing Claude Code agents that are working, waiting and done, with their sub-agents and a usage card at the bottom">
+      <img class="shot full" src="img/hero-dark.png" width="1552" height="1012" alt="A Manija window: three spaces in the sidebar, split terminals in the middle, and the Agents panel on the right listing Claude Code agents that are working, waiting and done, with their sub-agents and a usage card at the bottom">
     </picture>
   </div>
 </section>
@@ -61,7 +61,7 @@
 <section class="name" aria-labelledby="name-title">
   <div class="wrap narrow">
     <h2 id="name-title" class="eyebrow">The name</h2>
-    <p><em>Manija</em> is Spanish for "handle". In Argentinian slang it is two more things:</p>
+    <p><em>Manija</em> is Spanish for "handle". In Argentinian slang it means two more things:</p>
     <div class="quotes">
       <blockquote>
         <p><strong lang="es-AR">Tener la manija</strong></p>
@@ -69,7 +69,7 @@
       </blockquote>
       <blockquote>
         <p><strong lang="es-AR">Estar manija</strong></p>
-        <p>To be "manija". To not be able to get enough of something.</p>
+        <p>To be "manija". To not get enough of something.</p>
       </blockquote>
     </div>
   </div>
@@ -78,14 +78,36 @@
 <section class="more" aria-labelledby="standout-title">
   <div class="wrap">
     <h2 id="standout-title" class="section-title">What sets it apart</h2>
-    <ul class="cards">
+    <ul class="cards pairs">
       <li>
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="8" width="14" height="12" rx="2"/><path d="M3 12h14"/><path d="M7 8V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2"/></svg></span>
         <h3>Many projects at once</h3>
-        <p>A window per project, each with its own title and theme, or a space per project in one window, each with its own tabs and splits. Switch between them without losing where any of them was.</p>
+        <p>Give each project its own window, with its own title and theme, or its own space in one window, with its own tabs and splits. Jump between them and each one stays where you left it.</p>
       </li>
       <li>
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M15.5 4.6a3.5 3.5 0 0 1 0 6.8"/><path d="M18 13.6a6.5 6.5 0 0 1 3.5 6.4"/></svg></span>
         <h3>Several accounts of the same agent</h3>
-        <p>Run Claude Code under your work login in one terminal and your personal one in the next. Each keeps its own account through restarts, and the usage card shows every account's limits.</p>
+        <p>Claude Code on your work login in one terminal, your personal one in the next. Each stays on its own account across restarts, and the usage card shows the limits of all of them.</p>
+      </li>
+      <li>
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5 14.45 7.75h4.91L16.91 12l2.45 4.25h-4.91L12 20.5l-2.45-4.25H4.64L7.09 12 4.64 7.75h4.91z"/><circle cx="12" cy="12" r="1.6"/></svg></span>
+        <h3>Gunslinger friendly</h3>
+        <p>Built for juggling many projects, accounts, agent subscriptions and API keys at once, without mixing them up.</p>
+      </li>
+      <li>
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7 9.5 3 2.5-3 2.5"/><path d="M12.5 15H17"/></svg></span>
+        <h3>Just a terminal</h3>
+        <p>Your shell runs as it is: no wrapper, nothing in between, nothing rewritten. Agents get no hooks or shims either; Manija reads their state from the outside. The only addition is Ghostty's standard shell integration for zsh and bash, so it knows when the prompt is back.</p>
+      </li>
+      <li>
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="5"/><circle cx="8.5" cy="14.5" r="5"/><circle cx="15.5" cy="14.5" r="5"/></svg></span>
+        <h3>Terminals you can tell apart</h3>
+        <p>Give each window its own theme and title, and group terminals into spaces with an emoji each. Swap themes on the fly, terminals included.</p>
+      </li>
+      <li>
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8.46 14.46a5 5 0 0 1 7.08 0"/><path d="M5.64 11.64a9 9 0 0 1 12.72 0"/><path d="M2.81 8.81a13 13 0 0 1 18.38 0"/><path d="M12 18h.01"/><path d="m4 4 16 16"/></svg></span>
+        <h3>Nothing phones home</h3>
+        <p>No account, no sign-in, no telemetry. The only thing the app asks the internet is your Claude plan's usage, for the usage card. Switch that off in Settings and it asks nothing at all.</p>
       </li>
     </ul>
   </div>
@@ -94,7 +116,7 @@
 <section id="features" class="features" aria-labelledby="features-title">
   <div class="wrap">
     <h2 id="features-title" class="section-title">For people who run many agents at once</h2>
-    <p class="section-lead">And want to see, in one glance, which of them needs them.</p>
+    <p class="section-lead">And want to know at a glance which one needs them.</p>
 
     <video class="shot film" controls muted loop playsinline preload="metadata" width="1440" height="900" aria-label="A Manija window over half a minute, at twice the speed: four Claude Code agents start in their terminals, one launches two sub-agents, and the Agents tab follows each one as it works, waits for an answer or finishes">
       <source src="img/demo.mp4" type="video/mp4">
@@ -104,8 +126,8 @@
     <article class="feature">
       <div class="text">
         <h3>Agents at a glance</h3>
-        <p>The Agents tab lists every coding agent in the window sorted by who needs you: failed, asking, done, working, idle. Each row leads with what the agent is doing, the title it gives its terminal, and its status; under that its folder.</p>
-        <p>Badges name its space, which agent it is and its mode, in its own words: plan, manual, auto. Under a Claude Code agent are the sub-agents it has running; click one and Claude Code shows it in its terminal.</p>
+        <p>Every coding agent in the window, in one list, sorted by who needs you most: failed, asking, done, working, idle. Each row shows what the agent is up to, its status and its folder, with badges for its space, the agent and its mode (plan, manual, auto).</p>
+        <p>Claude Code's sub-agents show up under their parent. Click one and Claude Code opens it in its terminal.</p>
       </div>
       <img class="shot" src="img/agents.png" width="478" height="460" loading="lazy" alt="The Agents tab: four Claude Code agents, one waiting for you, two done and one working, each row led by what the agent is doing, with its folder and badges for its space, the agent and its mode (manual, plan, auto), and two running sub-agents listed under the one that is working">
     </article>
@@ -113,51 +135,57 @@
     <article class="feature">
       <div class="text">
         <h3>Agents come back after a restart</h3>
-        <p>Close the app with agents running and open it again. Each one gets its conversation back in its terminal, under the account it was using, however it was started: an alias, a wrapper script, an exported variable.</p>
-        <p>Nothing is installed into the agent: no hooks, no shims. For Claude Code, Codex, Pi, OpenCode and Cursor Agent.</p>
+        <p>Quit with agents running and open the app again: each one picks up its conversation in its terminal, on the same account. However you started it works, whether an alias, a wrapper script or an exported variable.</p>
+        <p>No hooks, no shims, nothing installed into the agent. Works with Claude Code, Codex, Pi, OpenCode and Cursor Agent.</p>
         <pre class="aside"><code>env CLAUDE_CONFIG_DIR=/Users/me/.claude-work claude --model opus --resume &lt;id&gt;</code></pre>
-        <p class="small">What Manija types into the restored terminal, for example.</p>
+        <p class="small">What Manija types to bring one back, for example.</p>
       </div>
       <div class="text">
         <h3>Plan usage per account</h3>
-        <p>A card at the bottom of the Agents tab shows, for each account the window's agents run under, how much of the plan's session and weekly limits is used and when each resets. Ten agents on two logins are two accounts.</p>
-        <p>Claude Code and Codex for now. A switch in Settings turns it off, and then nothing is read.</p>
+        <p>A card at the bottom of the Agents tab shows how much of each account's session and weekly limits you've used, and when they reset. Ten agents on two logins count as two accounts.</p>
+        <p>Claude Code and Codex for now. Turn it off in Settings and nothing gets read.</p>
         <img class="shot" src="img/usage.png" width="476" height="157" loading="lazy" alt="The usage card: for each account, bars for the Session and Weekly limits with the percent used and the time each resets">
       </div>
     </article>
 
-    <article class="feature flip">
-      <div class="text">
-        <h3>Processes</h3>
-        <p>Every other program running in one of the window's terminals, with its command line and how long it has run. A click goes to the terminal.</p>
-      </div>
-      <img class="shot" src="img/processes.png" width="1552" height="1012" loading="lazy" alt="A Manija window with the Processes tab open in the right panel, listing the programs running in the window's terminals with their command lines and how long each has run">
-    </article>
-
-    <article class="feature">
-      <div class="text">
-        <h3>Git</h3>
-        <p>The repository of the terminal in front: branch, ahead and behind, staged and changed files with their line counts. A file opens to its diff in place.</p>
-        <p>It reads through the <code>git</code> command and changes nothing.</p>
-      </div>
-      <img class="shot" src="img/git.png" width="1552" height="1012" loading="lazy" alt="A Manija window with the Git tab open in the right panel: the branch, and the staged and changed files with the lines added and removed in each">
-    </article>
   </div>
 </section>
 
 <section class="wide" aria-labelledby="windows-title">
   <div class="wrap">
     <h2 id="windows-title" class="section-title">Many windows, one saved state</h2>
-    <p class="section-lead">Open as many windows as you like. A window holds spaces, a space holds tabs, and a tab holds one terminal or up to four. Each window keeps its own spaces, splits, title, theme and panels, and all of them come back as they were at the next launch.</p>
-    <img class="shot" src="img/windows.png" width="1857" height="1028" loading="lazy" alt="Several Manija windows overlapping, each one in a different theme">
+    <p class="section-lead">Open as many windows as you like. Windows hold spaces, spaces hold tabs, and a tab splits into up to four terminals. Every window keeps its own layout, title, theme and panels, and comes back as you left it.</p>
+    <img class="shot full" src="img/windows.png" width="1857" height="1028" loading="lazy" alt="Several Manija windows overlapping, each one in a different theme">
   </div>
 </section>
 
 <section class="wide" aria-labelledby="themes-title">
   <div class="wrap">
     <h2 id="themes-title" class="section-title">Themes switch on the fly</h2>
-    <p class="section-lead">Dark, light, and a dark and a light variant of seven colors. Pick another from the View menu and the window changes at once, terminals included, with nothing to restart. Each window has its own, so two projects look different side by side.</p>
-    <img class="shot" src="img/themes.png" width="2400" height="1588" loading="lazy" alt="A grid of Manija's themes: dark, light, and a dark and a light variant of Blue, Purple, Orange, Red, Green, Brown and Yellow">
+    <p class="section-lead">Dark, light, and a dark and light version of seven colors. Pick one from the View menu and the window switches instantly, terminals included. Each window has its own theme, so you can tell projects apart at a glance.</p>
+    <img class="shot full" src="img/themes.png" width="2400" height="1588" loading="lazy" alt="A grid of Manija's themes: dark, light, and a dark and a light variant of Blue, Purple, Orange, Red, Green, Brown and Yellow">
+  </div>
+</section>
+
+<section class="wide" aria-labelledby="beside-title">
+  <div class="wrap">
+    <h2 id="beside-title" class="section-title">Processes and Git beside the terminal</h2>
+    <article class="feature stack">
+      <div class="text">
+        <h3>Processes</h3>
+        <p>Everything else running in the window's terminals, with its command line and how long it's been going. Click one to jump to its terminal.</p>
+      </div>
+      <img class="shot full" src="img/processes.png" width="1552" height="1012" loading="lazy" alt="A Manija window with the Processes tab open in the right panel, listing the programs running in the window's terminals with their command lines and how long each has run">
+    </article>
+
+    <article class="feature stack">
+      <div class="text">
+        <h3>Git</h3>
+        <p>The repo of the terminal you're in: branch, ahead and behind, staged and changed files with line counts. Click a file to see its diff.</p>
+        <p>It's read-only: it asks <code>git</code> and never changes a thing.</p>
+      </div>
+      <img class="shot full" src="img/git.png" width="1552" height="1012" loading="lazy" alt="A Manija window with the Git tab open in the right panel: the branch, and the staged and changed files with the lines added and removed in each">
+    </article>
   </div>
 </section>
 
@@ -167,19 +195,15 @@
     <ul class="cards">
       <li>
         <h3>libghostty inside</h3>
-        <p>The terminals are libghostty surfaces, in a native macOS app.</p>
+        <p>Every terminal runs on libghostty, inside a native macOS app.</p>
       </li>
       <li>
         <h3>Nothing pasted behind your back</h3>
-        <p>A confirmation before a paste that could run commands. Programs cannot read the clipboard, and a switch in Settings asks before one replaces it.</p>
+        <p>Manija asks before a paste that could run commands. Programs can't read your clipboard, and a setting makes them ask before changing it.</p>
       </li>
       <li>
         <h3>No lost work by accident</h3>
-        <p>A warning before closing a window, and before closing a terminal, tab or space that has a program running.</p>
-      </li>
-      <li>
-        <h3>Spaces you can tell apart</h3>
-        <p>Reorder them by dragging, rename them, give each an emoji. Give each window a title of its own.</p>
+        <p>Manija warns you before closing a window, and before closing a terminal, tab or space with something still running.</p>
       </li>
     </ul>
   </div>
@@ -188,7 +212,7 @@
 <section id="agents" class="agents" aria-labelledby="agents-title">
   <div class="wrap">
     <h2 id="agents-title" class="section-title">Supported agents</h2>
-    <p class="section-lead">Thirteen agents are recognized, each with a status icon on its terminal. Some get more.</p>
+    <p class="section-lead">Manija recognizes thirteen agents and shows each one's status on its terminal. Some get more.</p>
     <ul class="chips" aria-label="Recognized agents">
       <li>Claude Code</li><li>Codex</li><li>Gemini CLI</li><li>OpenCode</li><li>Amp</li><li>Cursor Agent</li><li>Copilot CLI</li><li>Aider</li><li>Droid</li><li>Qwen Code</li><li>Goose</li><li>Crush</li><li>Pi</li>
     </ul>
@@ -207,31 +231,31 @@
         </tbody>
       </table>
     </div>
-    <p class="small">Some of this was written from an agent's documentation and not yet run against the real thing. The <a href="https://github.com/Aguantadero-Labs/manija/blob/main/docs/agent-support.md">full table</a> says which, and where each thing is read from.</p>
+    <p class="small">Some of this was built from an agent's docs and hasn't been tried against the real thing yet. The <a href="https://github.com/Aguantadero-Labs/manija/blob/main/docs/agent-support.md">full table</a> says which.</p>
   </div>
 </section>
 
 <section id="install" class="install" aria-labelledby="install-title">
   <div class="wrap">
     <h2 id="install-title" class="section-title">Install</h2>
-    <p class="section-lead">Manija needs macOS 14 or later, on Apple silicon or Intel. There are three ways to get it.</p>
+    <p class="section-lead">Manija runs on macOS 14 or later, on Apple silicon or Intel. Three ways to get it:</p>
     <ol class="ways">
       <li>
         <h3>Download it</h3>
-        <p>Get the zip from the latest release, unzip it and move Manija to Applications.</p>
+        <p>Grab the zip from the latest release, unzip it and drag Manija to Applications.</p>
         <p>
           <!-- TBD: download link -->
           <a class="button primary" data-download href="https://github.com/Aguantadero-Labs/manija/releases/latest">Download for macOS</a>
         </p>
         <p class="small"><span data-release-status>First release coming soon.</span></p>
-        <p class="small">Manija is not notarized by Apple: there is no paid developer account behind it. macOS will not open a downloaded copy until you allow it in System Settings &gt; Privacy &amp; Security &gt; Open Anyway. <a href="https://github.com/Aguantadero-Labs/manija/blob/main/docs/installing.md">The steps</a>.</p>
+        <p class="small">Manija isn't notarized (there's no paid Apple developer account behind it), so macOS blocks it the first time. Allow it in System Settings &gt; Privacy &amp; Security &gt; Open Anyway. <a href="https://github.com/Aguantadero-Labs/manija/blob/main/docs/installing.md">The steps</a>.</p>
       </li>
       <li>
         <h3>Or install it from a terminal</h3>
         <div class="code">
           <pre id="install-command" tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/Aguantadero-Labs/manija/main/scripts/install.sh | sh</code></pre>
         </div>
-        <p class="small">It downloads the same zip, checks it and puts the app in /Applications. What <code>curl</code> downloads is not held back by macOS; that also means macOS checks nothing, and you are trusting the repository. The <a href="https://github.com/Aguantadero-Labs/manija/blob/main/scripts/install.sh">script</a> is short. Run it again to update.</p>
+        <p class="small">It downloads the same zip, checks it and puts the app in /Applications. macOS doesn't hold back what <code>curl</code> downloads, which also means it checks nothing: you're trusting this repository. The <a href="https://github.com/Aguantadero-Labs/manija/blob/main/scripts/install.sh">script</a> is short. Run it again to update.</p>
       </li>
       <li>
         <h3>Or build it yourself</h3>
@@ -240,7 +264,7 @@
 cd manija
 scripts/build-prod.sh --install</code></pre>
         </div>
-        <p class="small">It needs Xcode 26 or later. The build is reproducible: the same sources and the same Xcode give the same app, byte for byte, so a download can be checked against the source. <a href="https://github.com/Aguantadero-Labs/manija/blob/main/docs/building.md">Building</a>.</p>
+        <p class="small">You'll need Xcode 26 or later. Builds are reproducible: the same source and the same Xcode give the same app, byte for byte, so you can check any download against the source. <a href="https://github.com/Aguantadero-Labs/manija/blob/main/docs/building.md">Building</a>.</p>
       </li>
     </ol>
   </div>
@@ -249,7 +273,7 @@ scripts/build-prod.sh --install</code></pre>
 <section id="releases" class="releases" aria-labelledby="releases-title">
   <div class="wrap narrow">
     <h2 id="releases-title" class="section-title">Releases</h2>
-    <p><span data-release-status>First release coming soon.</span> Each release is the production app of one commit, zipped, with its digest and the list of every file in it, so anyone can build the tag and compare.</p>
+    <p><span data-release-status>First release coming soon.</span> Each release is one commit's production build, zipped, with its digest and a list of every file in it, so anyone can build the tag and compare.</p>
     <p><a class="button" href="https://github.com/Aguantadero-Labs/manija/releases">All releases on GitHub</a></p>
   </div>
 </section>
@@ -263,7 +287,7 @@ scripts/build-prod.sh --install</code></pre>
         <img src="img/logo.svg" width="24" height="24" alt="">
         <span>Manija</span>
       </a>
-      <p class="small"><a href="https://github.com/Aguantadero-Labs/manija/blob/main/LICENSE">Apache 2.0 licensed</a>. No warranty of any kind. The name and the logo are not part of the license.</p>
+      <p class="small"><a href="https://github.com/Aguantadero-Labs/manija/blob/main/LICENSE">Apache 2.0 licensed</a>. No warranty of any kind. The name and logo aren't covered by the license.</p>
     </div>
     <nav aria-label="Documentation">
       <h2>Documentation</h2>
