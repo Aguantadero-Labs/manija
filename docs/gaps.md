@@ -689,6 +689,18 @@ The README, the website in `site/` and the workflow that publishes it.
   the same change in the README and the site.
 - **The README's pictures are the website's**, at `site/img/`. Moving or
   renaming one breaks both.
+- **The link preview's picture goes stale with the hero.**
+  `site/img/social.png` is `site/img/hero-dark.png` under the logo and the
+  tagline. `scripts/social-card.html` makes it again in headless Chrome, with
+  the command in its first lines, but nothing runs it when the hero changes.
+- **The 404 page has not been seen where it matters.** GitHub Pages shows
+  `site/404.html` at any address it doesn't have, however deep, which is why
+  its links all start at the root. It was looked at only at its own address,
+  on a local server that doesn't do that.
+- **Whether search engines have been told about the site isn't recorded
+  here.** It has a sitemap and `robots.txt`, but Google Search Console and
+  Bing Webmaster Tools, which say how the site is indexed and what goes
+  wrong, are set up on their side, with a DNS record that proves the domain.
 
 ## Decisions
 
@@ -757,6 +769,18 @@ The README, the website in `site/` and the workflow that publishes it.
   CDN. Its other request outside the page is the release lookup to GitHub's
   API, and the page is whole without either. The footer says so. The app
   itself has no analytics.
+- **The website tells search engines and link previews what it is**: a
+  canonical address, `robots.txt` and a sitemap of its one page, Open Graph
+  and X tags, and schema.org data that calls the app free macOS software.
+  The data names no version, since the page learns it from GitHub's API only
+  after it loads, and no ratings, since there are none. Google shows software
+  as a rich result only with ratings, so Search Console will say the markup
+  is missing `aggregateRating`; that is expected, and making ratings up is
+  against Google's rules.
+- **Link previews get a picture of their own**, `site/img/social.png` at
+  1200 by 630, rather than the hero screenshot. Previews are cut to about 1.9
+  to 1, which took the hero's title bar off, and its transparent margin was
+  filled with whatever colour each site picks.
 - **The website asks no consent for its cookies.** Google Analytics sets
   them, and visitors from the European Union and the United Kingdom are
   owed a choice before it loads. There is no banner yet; adding one, or

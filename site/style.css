@@ -36,7 +36,9 @@
 
 * { box-sizing: border-box; }
 
-html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+/* The padding keeps whatever the page scrolls to, a link reached with Tab
+   included, out from under the sticky top bar. */
+html { scroll-behavior: smooth; scroll-padding-top: 64px; -webkit-text-size-adjust: 100%; }
 
 body {
   margin: 0;
@@ -65,6 +67,16 @@ code, pre { font-family: var(--mono); font-size: 0.86em; }
 .wrap.narrow { max-width: 760px; }
 
 .small { font-size: 0.87rem; color: var(--muted); }
+
+/* Read by screen readers, not shown. */
+.visually-hidden {
+  position: absolute;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0; border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
 .skip {
   position: absolute; left: 12px; top: -60px;
@@ -270,6 +282,11 @@ td { color: var(--muted); }
 
 .releases { text-align: center; }
 .releases .section-title { margin-bottom: 18px; }
+
+/* The page GitHub Pages shows for an address it doesn't have */
+
+.missing { padding-bottom: 120px; }
+.missing h1 { font-size: clamp(2.2rem, 7vw, 3.5rem); }
 
 /* Footer */
 
