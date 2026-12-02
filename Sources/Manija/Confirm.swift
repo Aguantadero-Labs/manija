@@ -37,7 +37,8 @@ func confirmClipboard(_ request: TerminalClipboardConfirmationRequest, on window
 }
 
 /// `text` as it is shown before it is pasted or copied: control characters
-/// drawn as their pictures (␛, ␍) so none hides, and a long text cut short.
+/// drawn as their pictures (␛, ␍) and invisible ones by their code (⟨U+202E⟩)
+/// so none hides, and a long text cut short.
 func visibleClipboardText(_ text: String, limit: Int = 4000) -> String {
     var shown = String.UnicodeScalarView()
     for scalar in text.unicodeScalars.prefix(limit) {
@@ -46,11 +47,28 @@ func visibleClipboardText(_ text: String, limit: Int = 4000) -> String {
         case 0x00 ... 0x1F: shown.append(Unicode.Scalar(0x2400 + scalar.value) ?? "\u{FFFD}")
         case 0x7F: shown.append("\u{2421}")
         case 0x80 ... 0x9F: shown.append("\u{FFFD}")
-        default: shown.append(scalar)
+        default:
+            if hides(scalar) {
+                shown.append(contentsOf: "⟨U+\(String(format: "%04X", scalar.value))⟩".unicodeScalars)
+            } else {
+                shown.append(scalar)
+            }
         }
     }
     let rest = text.unicodeScalars.count - limit
     return String(shown) + (rest > 0 ? "\n… and \(rest) more characters" : "")
+}
+
+/// Characters that draw as nothing, or reorder what is around them, so the
+/// text on the sheet would not read as the text pasted: right-to-left
+/// overrides, zero-width spaces, invisible tags, line and paragraph
+/// separators. The joiner that holds an emoji together is left as it is.
+private func hides(_ scalar: Unicode.Scalar) -> Bool {
+    guard scalar.value != 0x200D else { return false }
+    switch scalar.properties.generalCategory {
+    case .format, .lineSeparator, .paragraphSeparator: return true
+    default: return false
+    }
 }
 
 @MainActor
