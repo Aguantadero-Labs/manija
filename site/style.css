@@ -123,6 +123,9 @@ code, pre { font-family: var(--mono); font-size: 0.86em; }
 /* The screenshots carry their own transparent margin; the shadow follows the
    window in them, not the image's box. */
 .shot { display: block; margin: 0 auto; filter: drop-shadow(var(--shadow)); }
+/* The film is the window alone, without the margin the pictures carry. */
+video { max-width: 100%; height: auto; }
+.film { border-radius: 12px; margin-bottom: 56px; }
 
 /* The name */
 

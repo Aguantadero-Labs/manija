@@ -240,16 +240,14 @@ never run. What follows from this:
 - **Git is read-only.** No staging, committing or discarding. A diff is plain
   unified text, cut off after 400 lines.
 - **Agents and Processes cover the window only**, not the other windows.
-- **The agent row's three lines were not seen in a running app.** The row
+- **The agent row was seen in two themes and two widths only.** The row
   (`AgentRow` in `Sources/Manija/Views.swift`) is the terminal's title and
   the status, the folder, and badges for space, agent and mode
-  (`AgentBadge` in `Sources/Manija/Agents.swift`). It compiles; its spacing,
-  the badges' look in each theme and on the selected row, and how the badges
-  give way in a narrow panel (the space's name cut first, then the agent's,
-  the mode never) were not looked at.
-- **The screenshot of the Agents tab is of the old row** (`site/img/agents.png`,
-  in the README and on the site): the agent's name first with the mode beside
-  it, and the space as plain text. Its alt text says so. It needs retaking.
+  (`AgentBadge` in `Sources/Manija/Agents.swift`). The screenshots show it in
+  Dark and Light, in a panel 330 and 480 points wide. The other fourteen
+  themes, and how the badges give way in a panel narrower than that (the
+  space's name cut first, then the agent's, the mode never), were not
+  looked at.
 - **An agent that does not title its terminal has a row led by whatever the
   title is**: the shell's title (often the folder or the command), or
   "Terminal" when nothing set one. Which agent it is is still in its badge.
@@ -397,12 +395,24 @@ The README, the website in `site/` and the workflow that publishes it.
   JavaScript, or past the API's limit of 60 requests an hour per address, the
   buttons stay on the release page, which still works. The places to change by
   hand are marked `<!-- TBD: download link -->` in `site/index.html`.
-- **The screenshots are staged by hand** and nothing in the repository makes
-  them again, so they go stale as the interface changes. They are
-  `site/img/*.png`, used by both the README and the website. The sizes
-  written in `site/index.html` (`width` and `height` on each image) were
-  assumed before the images existed; a wrong one only makes the page shift
-  as that image loads.
+- **Nothing in this repository makes the screenshots again.** They are
+  `site/img/*.png` and `site/img/demo.mp4`, used by both the README and the
+  website, and they go stale as the interface changes. The scripts that
+  staged and took them are in a folder beside this one, `../manija-vm`,
+  which is not published: they drive a macOS virtual machine, and its first
+  setup and Claude Code's login there need a person.
+- **The screenshots are at one pixel per point**, so they are soft on a
+  Retina display. The virtual machine's display is 1920 by 1200 with no
+  HiDPI mode, and a 1440 by 900 window at two pixels per point does not fit
+  in it. The grid of themes is the exception: sixteen windows scaled down.
+- **The film is captures put together, not a recording.** Nothing could
+  record the virtual machine's screen, so `site/img/demo.mp4` is about 3.5
+  captures a second played at twice the speed: 7 frames a second, with no
+  pointer and nothing smooth in it. GitHub does not play a video from a
+  path in a README, so the README links to the file.
+- **The usage card in the pictures has real numbers under a placeholder
+  name.** The percentages and reset times are those of the account that was
+  logged in when they were taken; the label is `you@example.com`.
 - **The website was not looked at in a browser when it was written.** Its
   HTML parses and its local links resolve; how it looks at phone width, in
   the light scheme and with the real screenshots is unchecked.
@@ -416,6 +426,15 @@ The README, the website in `site/` and the workflow that publishes it.
   renaming one breaks both.
 
 ## Decisions
+
+- **Screenshots are taken in a virtual machine, never on the desktop the app
+  is developed on.** Staging windows there got in the way of the work going
+  on, and a real desktop has real paths and account names in it. The guest
+  has an account called `user`, demo projects in `~/code`, and Claude Code's
+  profile is given a placeholder email before each shot. An agent that
+  starts puts the real email back, so every picture with the usage card in
+  it is looked at before it is kept, and the film has the label painted
+  over in each frame.
 
 - **An agent's row leads with its terminal's title, not the agent's name.**
   Ten Claude Code agents all said "Claude Code" first, and what tells them

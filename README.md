@@ -22,6 +22,8 @@
   <img src="site/img/hero-dark.png" alt="A Manija window: three spaces in the sidebar, split terminals in the middle, and the Agents panel on the right listing Claude Code agents that are working, waiting and done, with their sub-agents and a usage card at the bottom">
 </picture>
 
+<p align="center"><a href="site/img/demo.mp4">Watch four agents at work in one window</a> (half a minute, at twice the speed)</p>
+
 *Manija* is Spanish for "handle". In Argentinian slang it is two more things:
 
 > ***Tener la manija***: to have the handle. To be the one in control.
@@ -58,7 +60,7 @@ want to see, in one glance, which of them needs them.
 
 ## Agents
 
-<img src="site/img/agents.png" width="520" alt="The Agents tab as it was before rows led with the terminal's title: Claude Code agents with a status icon each, their mode (plan, manual, auto), and running sub-agents listed under one of them">
+<img src="site/img/agents.png" width="478" alt="The Agents tab: four Claude Code agents, one waiting for you, two done and one working, each row led by what the agent is doing, with its folder and badges for its space, the agent and its mode (manual, plan, auto), and two running sub-agents listed under the one that is working">
 
 The Agents tab lists every coding agent in the window, sorted by who needs
 you: failed, asking, done, working, idle. Each row leads with what the agent
@@ -74,7 +76,7 @@ conversation back, under the account it was using, however it was started.
 
 ## Usage
 
-<img src="site/img/usage.png" width="520" alt="The usage card: for each account, bars for the Session and Weekly limits with the percent used and the time each resets">
+<img src="site/img/usage.png" width="476" alt="The usage card: for each account, bars for the Session and Weekly limits with the percent used and the time each resets">
 
 A card at the bottom of the Agents tab shows, for each account the window's
 agents run under, how much of the plan's session and weekly limits is used and
