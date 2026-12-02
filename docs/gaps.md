@@ -693,10 +693,6 @@ The README, the website in `site/` and the workflow that publishes it.
   `site/img/social.png` is `site/img/hero-dark.png` under the logo and the
   tagline. `scripts/social-card.html` makes it again in headless Chrome, with
   the command in its first lines, but nothing runs it when the hero changes.
-- **The 404 page has not been seen where it matters.** GitHub Pages shows
-  `site/404.html` at any address it doesn't have, however deep, which is why
-  its links all start at the root. It was looked at only at its own address,
-  on a local server that doesn't do that.
 - **Whether search engines have been told about the site isn't recorded
   here.** It has a sitemap and `robots.txt`, but Google Search Console and
   Bing Webmaster Tools, which say how the site is indexed and what goes
