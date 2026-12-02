@@ -38,4 +38,6 @@ like any other.
 To check a download against the source, build its tag with the Xcode the
 release notes name: `scripts/build-prod.sh` ends with a `sha256` line, and the
 release notes carry the same one when the two apps are the same, byte for
-byte.
+byte. That is the aim and not yet so: a build on another Mac has differed
+from the released one in the binary, and in nothing else
+([gaps.md](gaps.md)).

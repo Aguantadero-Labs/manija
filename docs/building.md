@@ -57,8 +57,11 @@ that built it. It is built from scratch each time, with the dependencies
 exactly as `Package.resolved` pins them, from the files git tracks plus new
 ones that are not ignored.
 
-It is reproducible: the same sources built with the same Xcode give the same
-bundle, byte for byte, wherever the checkout is. The script ends by printing a
+It is reproducible on one machine: the same sources built with the same Xcode
+give the same bundle, byte for byte, wherever the checkout is. Between two
+machines it is not yet: GitHub's runner and the maintainer's Mac, with the
+same Xcode, give binaries that differ ([gaps.md](gaps.md)). The script ends
+by printing a
 SHA-256 for the bundle (the digest of `build/prod/manifest.txt`, which lists
 every file with its own digest and permissions); two builds are the same when
 that line is the same. To get there the script copies the sources to

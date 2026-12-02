@@ -21,7 +21,8 @@
 # What goes up:
 #   Manija-<version>.zip   the production app, as scripts/build-prod.sh makes it
 #   appcast.xml            what the app's updater reads: this version, its
-#                          build number, and the zip's address and signature
+#                          build number, what is new in it, and the zip's
+#                          address and signature
 #   SHA256SUMS             the digest of the zip, which scripts/install.sh checks
 #   manifest.txt           every file of the app with its digest; its own
 #                          digest is the sha256 line build-prod.sh prints, so
@@ -66,6 +67,15 @@ NUM='(0|[1-9][0-9]*)'
 PRE='(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
 printf '%s\n' "$VERSION" | grep -Eqx "$NUM\.$NUM\.$NUM(-$PRE(\.$PRE)*)?" ||
     fail "CFBundleShortVersionString in Resources/Info.plist is $VERSION, which is not a semantic version such as 0.1.0 or 0.1.0-alpha"
+
+# What is new in this version: the list under its heading in CHANGELOG.md,
+# one line an item. It opens the release notes and is what the update window
+# shows.
+CHANGES="$(awk -v heading="## $VERSION" '$0 == heading { on = 1; next } /^## / { on = 0 } on && /^- /' CHANGELOG.md)"
+[ -n "$CHANGES" ] ||
+    fail "CHANGELOG.md says nothing about $VERSION; add \"## $VERSION\" and under it a line starting with \"- \" for each change"
+CHANGES_HTML="$(printf '%s\n' "$CHANGES" |
+    sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's|^- \(.*\)$|<li>\1</li>|' | tr -d '\n')"
 
 [ -z "$(git status --porcelain)" ] ||
     fail "there are uncommitted changes; a release is of a commit"
@@ -200,6 +210,7 @@ cat >"$REL/appcast.xml" <<EOF
         <item>
             <title>$VERSION</title>
             <link>$REPO_URL/releases/tag/$TAG</link>
+            <description><![CDATA[<ul>$CHANGES_HTML</ul>]]></description>
             <pubDate>$(LC_ALL=C date -u -r "$(git log -1 --format=%ct)" '+%a, %d %b %Y %H:%M:%S +0000')</pubDate>
             <sparkle:version>$BUILD</sparkle:version>
             <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>
@@ -221,6 +232,12 @@ xmllint --noout "$REL/appcast.xml" || fail "appcast.xml is not well formed"
 SUMMARY="$(sed -n '/^Manija /,/^  sha256 /p' "$REL/build.log")"
 rm "$REL/build.log"
 cat >"$REL/notes.md" <<EOF
+### What is new
+
+$CHANGES
+
+### Installing
+
 Download **$ZIP**, unzip it and move Manija to Applications. A copy of
 Manija that is already installed offers this update by itself, or from
 **Manija > Check for Updates…**.
@@ -248,8 +265,10 @@ $SUMMARY
 \`\`\`
 
 The \`sha256\` above is the digest of \`manifest.txt\`, which lists every file
-of the app. \`scripts/build-prod.sh\` at this tag, with the same Xcode, prints
-the same one.
+of the app. \`scripts/build-prod.sh\` at this tag, with the same Xcode, is
+meant to print the same one. On the machine that built this it does; on
+another Mac the binary has so far come out different, and docs/gaps.md in
+the repository says what is known.
 EOF
 
 echo "The release is in $REL:" >&2

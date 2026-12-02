@@ -1,0 +1,78 @@
+name: Report a problem
+description: Something in Manija does not work, or not as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Manija is in alpha. Thank you for taking the time.
+        Leave out anything private: paths, account emails and what is in your terminals show up in screenshots and logs.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: And what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      description: The steps, from opening Manija. Say so if it happened once and you cannot repeat it.
+      placeholder: |
+        1. Open a window with two terminals
+        2. Start an agent in one
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Manija version
+      description: "Manija > About Manija shows it: the version and the number in parentheses."
+      placeholder: 0.1.0-alpha (47)
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: Apple menu > About This Mac.
+      placeholder: "27.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: chip
+    attributes:
+      label: Mac
+      options:
+        - Apple silicon
+        - Intel
+    validations:
+      required: true
+  - type: dropdown
+    id: installed
+    attributes:
+      label: How Manija was installed
+      options:
+        - Downloaded from the releases page or the website
+        - The install command (curl)
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Agent, if one is involved
+      description: Which coding agent and its version, such as Claude Code 2.1.0.
+  - type: textarea
+    id: crash
+    attributes:
+      label: Crash report, if it crashed
+      description: |
+        macOS keeps one. In Finder choose Go > Go to Folder and enter `~/Library/Logs/DiagnosticReports`; the file starts with `Manija` and ends in `.ips`. Drag it here.
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Screenshots, what you had changed just before, whether it worked in an earlier version.

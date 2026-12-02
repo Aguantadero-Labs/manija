@@ -432,10 +432,24 @@ screens. What follows from this:
   slice was launched, stayed up and saved its state on quitting; nothing in it
   was clicked through. It is optimized and stripped, which the development
   build that gets used every day is not.
-- **Reproducibility across machines.** Two builds on this Mac are identical,
-  from the checkout and from a copy in another folder. It has not been tried
-  on a second Mac or under another user. It holds only for the same Xcode:
-  the compiler and the SDK are not pinned, only printed.
+- **The build is not the same on two machines.** Two builds on one machine
+  are identical, on the maintainer's Mac and on GitHub's runner alike. But
+  the same commit (2b195d5) built on both, each with Xcode 27.2 (27B52) on
+  macOS 27.0.1, gave two digests: of the 133 files only the binary,
+  `Contents/MacOS/Manija`, differs. Its code starts 128 bytes later in the
+  Apple silicon half and 192 in the Intel half on the runner, and its UUID
+  differs. Part of the cause is known: the link records a search path inside
+  Xcode's own folder, which is `/Applications/Xcode_27.2.app` on the runner
+  and `/Applications/Xcode.app` here; the script deletes that path
+  afterwards, but the layout the linker made for it stays. A local build
+  through a link of the runner's length moved the code and still did not
+  give the runner's binary, so there is more. Until this is found, a release
+  cannot be checked by building its tag at home, which is what the digest in
+  the release notes is for; it can be checked against another run of the
+  workflow. To go on: keep the link command and `otool -l` of the binary
+  before the paths are deleted, from a run and from a local build, and
+  compare; then build with Xcode reached through one fixed path, as the
+  sources already are.
 - **Changes made without running the app.** The following compile but were not
   exercised in a running app: the paste and clipboard confirmation sheet;
   hiding the terminals of tabs that are not showing (so they take no drops or
@@ -593,9 +607,11 @@ Sparkle, set up in `Sources/Manija/Updates.swift`, `Resources/Info.plist` and
   later commit is offered as an update. A release from a branch that does not
   contain the earlier tags is refused by the script, so there is no way to
   patch an old version on the side.
-- **The update window shows no release notes.** The appcast has a link to
-  the release's page and no notes of its own; with a signed feed, notes
-  would have to be signed too.
+- **The update window's notes have not been seen.** The appcast carries
+  what is new as a list inside the signed feed itself, taken from
+  `CHANGELOG.md`, so nothing else needs signing. The test update in the
+  virtual machine had none, so how Sparkle shows them is not known. An item
+  is one line of plain text: Markdown in it would show as typed.
 - **The whole zip is downloaded each time**, about 11 MB. Sparkle can make
   delta updates; nothing here does.
 - **The appcast names the latest release only.** A copy on a macOS too old
@@ -713,9 +729,32 @@ The README, the website in `site/` and the workflow that publishes it.
   one of those files a page of the site. One HTML file, one stylesheet and a
   small script need no build step, no theme and no dependency to keep up.
   The site links to the docs on GitHub rather than rendering them.
-- **The website loads nothing from anywhere else**: system fonts, no
-  analytics, no CDN. Its one request outside the page is the release lookup
-  to GitHub's API, and the page is whole without it.
+- **The website counts its visits with Google Analytics**, through a Google
+  Tag Manager container (`GTM-WB4VZ547`, in the head of `site/index.html`),
+  so there is some measure of who comes once the app is public. What the
+  container does is set in Tag Manager, not here. It is the one thing the
+  page loads from anywhere else: the fonts are the system's and there is no
+  CDN. Its other request outside the page is the release lookup to GitHub's
+  API, and the page is whole without either. The footer says so. The app
+  itself has no analytics.
+- **The website asks no consent for its cookies.** Google Analytics sets
+  them, and visitors from the European Union and the United Kingdom are
+  owed a choice before it loads. There is no banner yet; adding one, or
+  moving to a counter that sets no cookies, closes this.
+- **What is new in a version is written in `CHANGELOG.md`**, by hand, in the
+  commit that sets the version, and `scripts/release.sh` stops without it.
+  The same lines open the release notes on GitHub and go into the appcast
+  for the update window, so they are written once.
+- **Problems come in as GitHub issues, through a form**
+  (`.github/ISSUE_TEMPLATE/bug.yml`) that asks for the versions, the steps
+  and macOS's own crash report. The app reports no crashes itself: that
+  would be telemetry. Discussions stay off, so questions and ideas are plain
+  issues. There is no `SECURITY.md` and no `CONTRIBUTING.md` yet, and
+  GitHub's private vulnerability reporting is off: someone who finds a hole
+  has only a public issue to say so.
+- **The repository's description, homepage and topics are settings on
+  GitHub**, not files here. They were set for the first release to the
+  README's line, https://manija.sh, and seven topics.
 
 - **A program may replace the clipboard without asking, unless Settings says
   to ask.** Agents copy through the terminal all the time and the sheet on each
@@ -907,8 +946,8 @@ The README, the website in `site/` and the workflow that publishes it.
   whichever provider they are given, most of which have no plan to be a share
   of. Logged in to one that has (ChatGPT, Copilot), neither writes its limits
   anywhere; reading them would mean asking that service with the login the
-  agent keeps, and the only thing Manija asks the internet is Claude's
-  usage.
+  agent keeps, and the only things Manija asks the internet are Claude's
+  usage and whether there is a new version.
 - **Agent resume reads the live process; it installs nothing.** Herdr learns
   sessions from hooks it installs into each agent and cmux from shims on the
   PATH; neither records the environment, which is what tells one account from

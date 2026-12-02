@@ -16,19 +16,24 @@ app, sign it and publish it; nothing is uploaded by hand.
    `0.1.0-alpha` is followed by `0.1.1-alpha`.
 3. **Write it** in `Resources/Info.plist`, as `CFBundleShortVersionString`.
    Leave `CFBundleVersion` alone; the build sets it.
-4. **Commit and push** to `main`. The commit holds the version change and
-   nothing else: `Version 0.1.1-alpha`.
-5. **Try it**: `scripts/release.sh` builds the release into `build/release`
+4. **Say what is new** in `CHANGELOG.md`: a heading `## <version>` at the
+   top, and under it one line starting with `- ` for each change a person
+   using the app would notice, in plain words with no Markdown. Go by
+   `git log v<last version>..HEAD`. These lines open the release notes on
+   GitHub and are what the update window shows.
+5. **Commit and push** to `main`. The commit holds the version and the
+   changelog and nothing else: `Version 0.1.1-alpha`.
+6. **Try it**: `scripts/release.sh` builds the release into `build/release`
    and uploads nothing. Read `notes.md` there. Optional, and worth it after a
    change to the build or to the scripts.
-6. **Tag**: `scripts/release.sh --tag`. It checks everything below, makes the
+7. **Tag**: `scripts/release.sh --tag`. It checks everything below, makes the
    tag `v<version>` on the commit and pushes it.
-7. **Watch the run**: `gh run watch` or Actions > Release on GitHub. It takes
+8. **Watch the run**: `gh run watch` or Actions > Release on GitHub. It takes
    two builds, since it checks that the build is reproducible. The last step
    downloads `appcast.xml` and the zip from the latest release and compares
    them with what it made, so a run that ends well has been checked from the
    outside.
-8. **Look once**: the [release](https://github.com/Aguantadero-Labs/manija/releases/latest)
+9. **Look once**: the [release](https://github.com/Aguantadero-Labs/manija/releases/latest)
    has four files, and an installed copy is offered the version by **Manija >
    Check for Updates…**.
 
@@ -48,6 +53,7 @@ key in the keychain, the Xcode the workflow names, and `gh` logged in.
 `scripts/release.sh` stops, in any mode, when:
 
 - the version is not a semantic version, or has build metadata (`+...`);
+- `CHANGELOG.md` has no list under `## <version>`;
 - there are uncommitted changes;
 - the clone is shallow, where the count of commits is not the build number;
 - an earlier `v*` tag is not behind this commit;
@@ -78,7 +84,7 @@ A number is used once. A version that was taken back is not released again
 under the same number.
 
 The version changes in one place only: the commit that starts a release,
-made by the maintainer in step 4 above. A pull request does not change
+made by the maintainer in step 5 above. A pull request does not change
 `CFBundleShortVersionString`, and one that does has that part left out when
 it is merged (see [Reviewing pull requests](#reviewing-pull-requests)).
 Merging never releases anything; only a `v*` tag does.
@@ -226,7 +232,11 @@ the release's files on GitHub can make installed copies take their app.
 Xcode 27.2, named in the workflow. The build is reproducible only with the
 same Xcode, so the workflow names one and stops if the image no longer has
 it. When the Xcode changes, change it in the workflow and on the maintainer's
-Mac together, and say so in the release.
+Mac together, and say so in the release. The same Xcode is not yet enough:
+a build of the same commit on the maintainer's Mac differs from the
+runner's in the binary ([gaps.md](gaps.md)), so for now a release can be
+checked against another run of the workflow, not against a build at home.
+A run takes about six minutes.
 
 Run by hand (Actions > Release > Run workflow), the workflow builds and signs
 the same files, publishes nothing and keeps them with the run. Every run

@@ -12,7 +12,8 @@
 #   - built from scratch every time, with the dependencies exactly as
 #     Package.resolved pins them;
 #   - the same sources and the same Xcode give the same bundle, byte for byte,
-#     wherever the checkout is. The digest printed at the end names it.
+#     wherever the checkout is. The digest printed at the end names it. That
+#     holds on one machine; between two it does not yet (docs/gaps.md).
 #
 # The sources are copied to one fixed folder and compiled there. The compiler
 # leaves traces of where the sources were that no option removes (the length
@@ -199,7 +200,7 @@ do
     codesign -dv "$code" 2>&1 | grep -q '^Signature=adhoc$' ||
         fail "${code#"$APP"/} is not signed ad hoc; see docs/gaps.md before signing it here"
 done
-diff -r "$SPARKLE_IN" "$SPARKLE_OUT" >/dev/null || fail "Sparkle.framework in the bundle differs from the pinned one"
+/usr/bin/diff -r "$SPARKLE_IN" "$SPARKLE_OUT" >/dev/null || fail "Sparkle.framework in the bundle differs from the pinned one"
 FEED="$(plutil -extract SUFeedURL raw "$PLIST" 2>/dev/null)" || fail "Info.plist has no SUFeedURL"
 case "$FEED" in https://*) ;; *) fail "SUFeedURL is not an https address: $FEED" ;; esac
 # A public EdDSA key is 32 bytes.

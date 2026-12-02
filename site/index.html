@@ -19,8 +19,16 @@
 <link rel="icon" type="image/svg+xml" href="img/logo.svg">
 <link rel="stylesheet" href="style.css">
 <script src="script.js" defer></script>
+<!-- Google Tag Manager: counts visits to this website with Google Analytics.
+     The page works without it, and the app has nothing of the kind. -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-WB4VZ547');</script>
 </head>
 <body>
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-WB4VZ547" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <a class="skip" href="#main">Skip to content</a>
 
 <header class="top">
@@ -107,7 +115,7 @@
       <li>
         <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8.46 14.46a5 5 0 0 1 7.08 0"/><path d="M5.64 11.64a9 9 0 0 1 12.72 0"/><path d="M2.81 8.81a13 13 0 0 1 18.38 0"/><path d="M12 18h.01"/><path d="m4 4 16 16"/></svg></span>
         <h3>Nothing phones home</h3>
-        <p>No account, no sign-in, no telemetry. The only thing the app asks the internet is your Claude plan's usage, for the usage card. Switch that off in Settings and it asks nothing at all.</p>
+        <p>No account, no sign-in, no telemetry. The app asks the internet two things: your Claude plan's usage, for the usage card, and whether there is a new version. Each has a switch in Settings, and with both off it asks nothing at all.</p>
       </li>
     </ul>
   </div>
@@ -264,7 +272,7 @@
 cd manija
 scripts/build-prod.sh --install</code></pre>
         </div>
-        <p class="small">You'll need Xcode 26 or later. Builds are reproducible: the same source and the same Xcode give the same app, byte for byte, so you can check any download against the source. <a href="https://github.com/Aguantadero-Labs/manija/blob/main/docs/building.md">Building</a>.</p>
+        <p class="small">You'll need Xcode 26 or later. Every release is built in the open by GitHub Actions from its tag, and lists every file of the app with its digest. <a href="https://github.com/Aguantadero-Labs/manija/blob/main/docs/building.md">Building</a>.</p>
       </li>
     </ol>
   </div>
@@ -287,7 +295,7 @@ scripts/build-prod.sh --install</code></pre>
         <img src="img/logo.svg" width="24" height="24" alt="">
         <span>Manija</span>
       </a>
-      <p class="small"><a href="https://github.com/Aguantadero-Labs/manija/blob/main/LICENSE">Apache 2.0 licensed</a>. No warranty of any kind. The name and logo aren't covered by the license.</p>
+      <p class="small"><a href="https://github.com/Aguantadero-Labs/manija/blob/main/LICENSE">Apache 2.0 licensed</a>. No warranty of any kind. The name and logo aren't covered by the license. This website counts its visits with Google Analytics; the app sends nothing of the kind.</p>
     </div>
     <nav aria-label="Documentation">
       <h2>Documentation</h2>

@@ -50,9 +50,10 @@ want to know at a glance which one needs them.
 - **Terminals you can tell apart.** Give each window its own theme and title,
   and group terminals into spaces with an emoji each. Swap themes on the fly,
   terminals included.
-- **Nothing phones home.** No account, no sign-in, no telemetry. The only
-  thing the app asks the internet is your Claude plan's usage, for the usage
-  card. Switch that off in Settings and it asks nothing at all.
+- **Nothing phones home.** No account, no sign-in, no telemetry. The app
+  asks the internet two things: your Claude plan's usage, for the usage
+  card, and whether there is a new version. Each has a switch in Settings,
+  and with both off it asks nothing at all.
 
 ## Agents
 
@@ -148,7 +149,8 @@ curl -fsSL https://raw.githubusercontent.com/Aguantadero-Labs/manija/main/script
 ```
 
 **Or build it yourself** with Xcode: `scripts/build-prod.sh --install`.
-Builds are reproducible, so you can check any download against the source.
+Every release is built by GitHub Actions from its tag and lists every file of
+the app with its digest.
 [Building](docs/building.md).
 
 ## Documentation
