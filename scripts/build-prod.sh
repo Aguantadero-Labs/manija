@@ -13,7 +13,8 @@
 #     Package.resolved pins them;
 #   - the same sources and the same Xcode give the same bundle, byte for byte,
 #     wherever the checkout is. The digest printed at the end names it. That
-#     holds on one machine; between two it does not yet (docs/gaps.md).
+#     holds on one machine. Between two it does not, since their paths
+#     differ; the build GitHub makes is the reference (docs/releasing.md).
 #
 # The sources are copied to one fixed folder and compiled there. The compiler
 # leaves traces of where the sources were that no option removes (the length
@@ -140,6 +141,14 @@ cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 for bundle in "$BIN"/*.bundle; do
     [ -e "$bundle" ] && cp -R "$bundle" "$APP/Contents/Resources/"
 done
+# The build tools write the macOS build of the machine that made them into
+# their Info.plist. It is the one thing of the build machine they carry, and
+# it would change the bundle whenever that machine's macOS changes.
+for plist in "$APP"/Contents/Resources/*.bundle/Contents/Info.plist; do
+    if [ -e "$plist" ] && plutil -extract BuildMachineOSBuild raw "$plist" >/dev/null 2>&1; then
+        plutil -remove BuildMachineOSBuild "$plist"
+    fi
+done
 
 # The licenses of what is compiled into the binary travel with it: this
 # app's, and those of Ghostty, the package that wraps it, DisplayLink and
@@ -200,7 +209,11 @@ do
     codesign -dv "$code" 2>&1 | grep -q '^Signature=adhoc$' ||
         fail "${code#"$APP"/} is not signed ad hoc; see docs/gaps.md before signing it here"
 done
-/usr/bin/diff -r "$SPARKLE_IN" "$SPARKLE_OUT" >/dev/null || fail "Sparkle.framework in the bundle differs from the pinned one"
+# By the same list a build is named by, which compares the framework's
+# symbolic links too, instead of following them.
+. scripts/manifest.sh
+[ "$(manifest "$SPARKLE_IN")" = "$(manifest "$SPARKLE_OUT")" ] ||
+    fail "Sparkle.framework in the bundle differs from the pinned one"
 FEED="$(plutil -extract SUFeedURL raw "$PLIST" 2>/dev/null)" || fail "Info.plist has no SUFeedURL"
 case "$FEED" in https://*) ;; *) fail "SUFeedURL is not an https address: $FEED" ;; esac
 # A public EdDSA key is 32 bytes.
@@ -244,16 +257,22 @@ for arch in $ARCHS; do
     rm -f "$OUT/foreign-libs"
 done
 
-# No path of this machine anywhere in the bundle.
-for needle in "$ROOT" "$STAGE" "$HOME" "$DEVELOPER_DIR"; do
+# Nothing of this machine anywhere in the bundle: none of its paths, in any
+# spelling, nor its macOS build. The user and host names alone are not looked
+# for: on GitHub's machines the user is "runner", an ordinary word, and a
+# host can be called "localhost". Text
+# kept as UTF-16 or compressed (in .car, .nib, .icns files) is not seen.
+for needle in "$ROOT" "$STAGE" "${STAGE#/private}" "$HOME" "$DEVELOPER_DIR" \
+    /Users/ /Volumes/ /var/folders/ /Applications/Xcode /Library/Developer/ \
+    "$(sw_vers -buildVersion)"
+do
     if grep -r -l -a -F -e "$needle" "$APP" >/dev/null 2>&1; then
-        fail "the bundle contains the path $needle: $(grep -r -l -a -F -e "$needle" "$APP" | head -3 | tr '\n' ' ')"
+        fail "the bundle contains $needle, which is of the machine that built it: $(grep -r -l -a -F -e "$needle" "$APP" | head -3 | tr '\n' ' ')"
     fi
 done
 
 # One line per file: digest, permissions, path. The digest of that list names
 # the build.
-. scripts/manifest.sh
 manifest "$APP" >"$OUT/manifest.txt"
 DIGEST="$(shasum -a 256 "$OUT/manifest.txt" | cut -d' ' -f1)"
 

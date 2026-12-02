@@ -59,9 +59,11 @@ ones that are not ignored.
 
 It is reproducible on one machine: the same sources built with the same Xcode
 give the same bundle, byte for byte, wherever the checkout is. Between two
-machines it is not yet: GitHub's runner and the maintainer's Mac, with the
-same Xcode, give binaries that differ ([gaps.md](gaps.md)). The script ends
-by printing a
+machines it is not: paths that differ from one computer to the next shape
+the binary, so GitHub's runner and the maintainer's Mac, with the same
+Xcode, give binaries that differ. The runner's is the reference
+([releasing.md](releasing.md#where-it-is-built)). The script ends by
+printing a
 SHA-256 for the bundle (the digest of `build/prod/manifest.txt`, which lists
 every file with its own digest and permissions); two builds are the same when
 that line is the same. To get there the script copies the sources to

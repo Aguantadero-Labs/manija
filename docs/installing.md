@@ -35,9 +35,10 @@ described in [Building](building.md#the-production-app). An app built on the Mac
 never held back. A copy built this way updates itself to the released app
 like any other.
 
-To check a download against the source, build its tag with the Xcode the
-release notes name: `scripts/build-prod.sh` ends with a `sha256` line, and the
-release notes carry the same one when the two apps are the same, byte for
-byte. That is the aim and not yet so: a build on another Mac has differed
-from the released one in the binary, and in nothing else
-([gaps.md](gaps.md)).
+To check a download against the source, run the Release workflow from its
+tag on a fork of the repository, as
+[releasing.md](releasing.md#where-it-is-built) describes: it builds without
+signing and ends with a `sha256` line, and the release notes carry the same
+one when the two apps are the same, byte for byte. A build on your own Mac differs from the released one in the binary,
+and in nothing else, because paths that differ between computers shape it
+([releasing.md](releasing.md#where-it-is-built)).

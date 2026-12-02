@@ -232,15 +232,27 @@ the release's files on GitHub can make installed copies take their app.
 Xcode 27.2, named in the workflow. The build is reproducible only with the
 same Xcode, so the workflow names one and stops if the image no longer has
 it. When the Xcode changes, change it in the workflow and on the maintainer's
-Mac together, and say so in the release. The same Xcode is not yet enough:
-a build of the same commit on the maintainer's Mac differs from the
-runner's in the binary ([gaps.md](gaps.md)), so for now a release can be
-checked against another run of the workflow, not against a build at home.
-A run takes about six minutes.
+Mac together, and say so in the release. A run takes about six minutes.
+
+The build the workflow makes is the reference. To check a release, run the
+workflow again from its tag, on a fork if need be, and compare the `sha256`
+of the two. A build on another Mac is not expected to match: the same commit
+with the same Xcode on the maintainer's Mac differs from the runner's in the
+binary, because paths that differ between computers shape it
+([gaps.md](gaps.md)).
 
 Run by hand (Actions > Release > Run workflow), the workflow builds and signs
 the same files, publishes nothing and keeps them with the run. Every run
 keeps them, so what a release was made of can be downloaded from its run.
+
+On a fork the same run builds and packs without signing, since a fork has no
+key (`scripts/release.sh --unsigned`): no `appcast.xml`, and the zip is not
+one an installed copy would take as an update. The app inside, and so the
+`sha256`, is the same as a signed build's. To check a release from a fork:
+enable Actions on the fork (its Actions tab), fetch the release's tag into
+it if it is not there, run Release with "Use workflow from" set to that
+tag, and compare the `sha256` in the run's log with the one in the release
+notes. A tag pushed to a fork publishes nothing; the run stops at once.
 
 Only `sergiokas` releases. A tag ruleset on GitHub, "Release tags" (Settings
 > Rules > Rulesets), lets only the repository's admins create, move or delete

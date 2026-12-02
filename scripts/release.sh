@@ -6,6 +6,9 @@
 #                                  which starts the release on GitHub
 #   scripts/release.sh --publish   build, then publish the release of the tag
 #                                  on this commit; what the workflow runs
+#   scripts/release.sh --unsigned  build and pack, signing nothing and making
+#                                  no appcast.xml: what a fork's run does, to
+#                                  check a release without the key
 #
 # A release starts with a tag. --tag makes it, and GitHub Actions
 # (.github/workflows/release.yml) answers the push of a v* tag by running
@@ -45,14 +48,25 @@ set -eu
 cd "$(dirname "$0")/.."
 
 MODE=build
+UNSIGNED=0
 case "$#:${1:-}" in
     0:) ;;
     1:--tag) MODE=tag ;;
     1:--publish) MODE=publish ;;
-    *) echo "usage: scripts/release.sh [--tag | --publish]" >&2; exit 2 ;;
+    1:--unsigned) UNSIGNED=1 ;;
+    *) echo "usage: scripts/release.sh [--tag | --publish | --unsigned]" >&2; exit 2 ;;
 esac
 
 fail() { echo "error: $*" >&2; exit 1; }
+
+# The signing key leaves the environment at once, so nothing this script
+# starts can read it: not the package manager, not the build, not the
+# dependencies' manifests and code, which run during both. It is kept in a
+# variable of this shell only, and written to a file only while Sparkle's
+# tool uses it. GitHub's token, which can publish, is kept from the build too.
+KEY_TEXT="${SPARKLE_PRIVATE_KEY:-}"
+unset SPARKLE_PRIVATE_KEY
+without_secrets() { env -u GH_TOKEN -u GITHUB_TOKEN "$@"; }
 
 REPO=Aguantadero-Labs/manija
 REPO_URL="https://github.com/$REPO"
@@ -124,7 +138,7 @@ fi
 
 # Sparkle's tools, as the release Package.resolved pins ships them.
 . scripts/xcode.sh
-swift package resolve --only-use-versions-from-resolved-file >/dev/null ||
+without_secrets swift package resolve --only-use-versions-from-resolved-file >/dev/null ||
     fail "cannot fetch the dependencies Package.resolved pins"
 SPARKLE_BIN="$(pwd -P)/.build/artifacts/sparkle/Sparkle/bin"
 [ -x "$SPARKLE_BIN/sign_update" ] && [ -x "$SPARKLE_BIN/generate_keys" ] ||
@@ -134,12 +148,19 @@ SPARKLE_BIN="$(pwd -P)/.build/artifacts/sparkle/Sparkle/bin"
 WANT_KEY="$(plutil -extract SUPublicEDKey raw Resources/Info.plist)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-if [ -n "${SPARKLE_PRIVATE_KEY:-}" ]; then
+if [ "$UNSIGNED" = 1 ]; then
+    # No key at all: the app and its digest are the same either way, since the
+    # EdDSA signature is of the zip and is not inside the app.
+    WHERE="nowhere" HAVE_KEY="$WANT_KEY"
+    sign() { fail "an unsigned build signs nothing"; }
+elif [ -n "$KEY_TEXT" ]; then
     # As generate_keys -x writes it: the key's 32 bytes in base64. It goes to
     # Sparkle's tool in a file only this script can read, never on a command
-    # line, and the public half is worked out from it to compare.
+    # line, and is deleted as soon as the tool is done; the public half is
+    # worked out from it to compare.
     WHERE="SPARKLE_PRIVATE_KEY"
-    (umask 077 && printf '%s' "$SPARKLE_PRIVATE_KEY" >"$TMP/key")
+    put_key() { (umask 077 && printf '%s' "$KEY_TEXT" >"$TMP/key"); }
+    put_key
     cat >"$TMP/public.swift" <<'SWIFT'
 import CryptoKit
 import Foundation
@@ -149,8 +170,14 @@ guard let seed = Data(base64Encoded: text.trimmingCharacters(in: .whitespacesAnd
 print(key.publicKey.rawRepresentation.base64EncodedString())
 SWIFT
     HAVE_KEY="$(xcrun swift "$TMP/public.swift" "$TMP/key" 2>/dev/null)" ||
-        fail "SPARKLE_PRIVATE_KEY is not a key as generate_keys -x writes one"
-    sign() { "$SPARKLE_BIN/sign_update" --ed-key-file "$TMP/key" "$@"; }
+        { rm -f "$TMP/key"; fail "SPARKLE_PRIVATE_KEY is not a key as generate_keys -x writes one"; }
+    rm -f "$TMP/key"
+    sign() {
+        put_key
+        "$SPARKLE_BIN/sign_update" --ed-key-file "$TMP/key" "$@" && signed=0 || signed=$?
+        rm -f "$TMP/key"
+        return "$signed"
+    }
 else
     WHERE="this Mac's keychain"
     HAVE_KEY="$("$SPARKLE_BIN/generate_keys" -p 2>/dev/null)" ||
@@ -165,7 +192,7 @@ ZIP="Manija-$VERSION.zip"
 rm -rf "$REL"
 mkdir -p "$REL"
 
-scripts/build-prod.sh --check-reproducible >/dev/null 2>"$REL/build.log" ||
+without_secrets scripts/build-prod.sh --check-reproducible >/dev/null 2>"$REL/build.log" ||
     { cat "$REL/build.log" >&2; fail "the production build failed"; }
 cat "$REL/build.log" >&2
 APP=build/prod/Manija.app
@@ -173,7 +200,10 @@ DIGEST="$(shasum -a 256 build/prod/manifest.txt | cut -d' ' -f1)"
 
 # Nothing of this Mac's Finder goes in: no resource forks, no extended
 # attributes. The signature is inside the bundle and needs neither.
-ditto -c -k --keepParent --norsrc --noextattr "$APP" "$REL/$ZIP"
+# A zip stores local time, so it is told the time is UTC: the files then
+# carry the commit's time wherever the release is made, and not the offset of
+# the machine that made it.
+TZ=UTC ditto -c -k --keepParent --norsrc --noextattr "$APP" "$REL/$ZIP"
 
 # What comes out of the zip must be what went in.
 . scripts/manifest.sh
@@ -198,6 +228,7 @@ BUILD="$(plutil -extract CFBundleVersion raw "$UNPACKED/Manija.app/Contents/Info
 FEED="$(plutil -extract SUFeedURL raw "$UNPACKED/Manija.app/Contents/Info.plist")"
 [ "$FEED" = "$REPO_URL/releases/latest/download/appcast.xml" ] ||
     fail "the app reads its updates from $FEED, and this release puts them at $REPO_URL/releases/latest/download/appcast.xml"
+if [ "$UNSIGNED" = 0 ]; then
 SIGNATURE="$(sign -p "$REL/$ZIP")" || fail "cannot sign $ZIP"
 sign --verify "$REL/$ZIP" "$SIGNATURE" >/dev/null ||
     fail "the signature of $ZIP does not verify"
@@ -226,6 +257,7 @@ sign "$REL/appcast.xml" >/dev/null || fail "cannot sign appcast.xml"
 sign --verify "$REL/appcast.xml" >/dev/null ||
     fail "the signature of appcast.xml does not verify"
 xmllint --noout "$REL/appcast.xml" || fail "appcast.xml is not well formed"
+fi
 
 # The lines build-prod.sh ends with: version, commit, what it runs on, what
 # built it, size and digest.
@@ -265,15 +297,20 @@ $SUMMARY
 \`\`\`
 
 The \`sha256\` above is the digest of \`manifest.txt\`, which lists every file
-of the app. \`scripts/build-prod.sh\` at this tag, with the same Xcode, is
-meant to print the same one. On the machine that built this it does; on
-another Mac the binary has so far come out different, and docs/gaps.md in
-the repository says what is known.
+of the app. To check this release, run the Release workflow again from this
+tag, on a fork if need be: it prints the same one. A build on another Mac
+differs in the binary, because paths that differ between computers shape
+it; docs/releasing.md says more.
 EOF
 
 echo "The release is in $REL:" >&2
-(cd "$REL" && ls -l "$ZIP" appcast.xml SHA256SUMS manifest.txt notes.md) >&2
+(cd "$REL" && ls -l) >&2
 
+if [ "$UNSIGNED" = 1 ]; then
+    echo "Nothing was signed or uploaded, and there is no appcast.xml. The sha256 above is" >&2
+    echo "what to compare with the release's notes." >&2
+    exit 0
+fi
 if [ "$MODE" = build ]; then
     echo "Nothing was uploaded. scripts/release.sh --tag tags $TAG and pushes it, which publishes it." >&2
     exit 0

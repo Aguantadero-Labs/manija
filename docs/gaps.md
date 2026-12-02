@@ -453,18 +453,23 @@ screens. What follows from this:
   macOS 27.0.1, gave two digests: of the 133 files only the binary,
   `Contents/MacOS/Manija`, differs. Its code starts 128 bytes later in the
   Apple silicon half and 192 in the Intel half on the runner, and its UUID
-  differs. Part of the cause is known: the link records a search path inside
-  Xcode's own folder, which is `/Applications/Xcode_27.2.app` on the runner
-  and `/Applications/Xcode.app` here; the script deletes that path
-  afterwards, but the layout the linker made for it stays. A local build
-  through a link of the runner's length moved the code and still did not
-  give the runner's binary, so there is more. Until this is found, a release
-  cannot be checked by building its tag at home, which is what the digest in
-  the release notes is for; it can be checked against another run of the
-  workflow. To go on: keep the link command and `otool -l` of the binary
-  before the paths are deleted, from a run and from a local build, and
-  compare; then build with Xcode reached through one fixed path, as the
-  sources already are.
+  differs. The cause is search paths: the link records paths inside Xcode's
+  own folder, which is `/Applications/Xcode_27.2.app` on the runner and
+  `/Applications/Xcode.app` here, and the runner's link has one more, of
+  108 to 155 characters. The script deletes them all before the app is
+  signed, but the room the linker made for them stays, and the UUID is a
+  hash of the whole output. Relinking a local build with one more path of
+  that length gave the runner's binary in every byte but the UUID and the
+  hash of the page that holds it; which path the runner adds is not known.
+  Nothing else of either machine is in it: no name, time or setting. A
+  release therefore cannot be checked by building its tag at home; it is
+  checked against another run of the workflow (see [Decisions](#decisions)).
+- **The check for the build machine in the bundle reads bytes.** It looks
+  for paths in any spelling and for the macOS build, as plain text. Text kept
+  as UTF-16 or compressed, in `.car`, `.nib` and `.icns` files, is not seen,
+  and neither are the user and host names alone, which can be ordinary words.
+  An audit of the 0.1.0-alpha build found nothing of either machine in the
+  app, the zip, the feed or the notes.
 - **Changes made without running the app.** The following compile but were not
   exercised in a running app: the paste and clipboard confirmation sheet;
   hiding the terminals of tabs that are not showing (so they take no drops or
@@ -841,6 +846,13 @@ The README, the website in `site/` and the workflow that publishes it.
   still guards against a changed download and a changed feed, and no longer
   against the GitHub account itself. `scripts/release.sh` stops before
   building when the key it was given is not the one in `Info.plist`.
+- **The signing key is kept away from the build.** The package manager and
+  the build run the dependencies' manifests and code, which can read the
+  environment and put what they find into the app; a key that leaked that
+  way could never be replaced. So `scripts/release.sh` takes the key out of
+  its environment before it starts anything, keeps GitHub's token from the
+  build as well, and writes the key to a file only while Sparkle's tool signs
+  with it. The checkout leaves no token in `.git/config`.
 - **The appcast is a file of each release**, read at
   `releases/latest/download/appcast.xml`. It needs no other place to publish
   to, no branch and no website deploy, and it goes up in the same step as the
@@ -877,6 +889,25 @@ The README, the website in `site/` and the workflow that publishes it.
   the signing key in the repository's secrets, plain, with no approval
   between the tag and the release; an environment that asks for one can be
   added in the workflow if more people get to write.
+- **The build GitHub makes is the reference.** A release is what the
+  workflow built from the tag, and checking one means running the workflow
+  again, on a fork if need be, and comparing digests. A build on another Mac
+  is not expected to match: paths differ on every computer and some of them
+  shape the binary, and chasing each one is not worth a release. What is
+  still asked of the build is that two runs in the same place match, which
+  the script checks every time, and that nothing of the machine that built
+  it ends up in the app other than through its layout. On a fork the
+  workflow builds without signing, so anyone can do the check. That a fork's
+  run gives the release's digest has not been tried: the image and the
+  Xcode are the same, and the folder the checkout lands in depends on the
+  fork's name, which the staging folder is there to take out of the build.
+- **Any workflow of the repository can read the signing key.** It is a
+  repository secret, not one tied to a GitHub environment, so a workflow
+  added on any branch could use it; only the maintainer can push one. And a
+  run by hand leaves a signed zip and feed of a commit that was not released
+  in a public artifact for 90 days. That is not enough to update anyone: the
+  feed installed copies read is the latest release's. An environment that
+  gives the key only to `v*` tags, with unsigned runs by hand, closes both.
 - **Only the maintainer releases**, for now. A tag ruleset on GitHub,
   "Release tags", lets only the repository's admins create, move or delete a
   `v*` tag, and `sergiokas` is the only admin; the workflow also stops a run
