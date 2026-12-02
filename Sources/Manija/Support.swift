@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 extension Array {
     subscript(safe index: Int) -> Element? {
@@ -20,6 +21,48 @@ func shortPath(_ path: String, home: String = NSHomeDirectory()) -> String {
 /// named by date, the newest first. None when it cannot be read.
 func folderEntries(_ path: String) -> [String] {
     ((try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []).sorted(by: >).map { "\(path)/\($0)" }
+}
+
+/// The last `bytes` of a file as JSON lines, the last line first, each one
+/// whole: a line cut by the start of the window is left out.
+func lastLines(of path: String, bytes: UInt64) -> [Substring] {
+    guard let handle = FileHandle(forReadingAtPath: path) else { return [] }
+    defer { try? handle.close() }
+    let size = (try? handle.seekToEnd()) ?? 0
+    let start = size > bytes ? size - bytes : 0
+    try? handle.seek(toOffset: start)
+    let text = String(decoding: (try? handle.readToEnd()) ?? Data(), as: UTF8.self)
+    var lines = text.split(separator: "\n")
+    if start > 0, !lines.isEmpty { lines.removeFirst() }
+    return lines.reversed()
+}
+
+/// Something worked out from a file, kept until the file changes. What an
+/// agent keeps on disk is looked at once a second, and is mostly the same as
+/// a second ago.
+final class FileMemo<Value> {
+    private struct Entry {
+        let size: UInt64
+        let modified: Date
+        let value: Value
+    }
+
+    private let entries = OSAllocatedUnfairLock(initialState: [String: Entry]())
+
+    /// The value for the file as it is now: the kept one if the file has not
+    /// changed, else `compute`'s. Nil when the file cannot be looked at.
+    func value(for path: String, compute: (String) -> Value) -> Value? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              let size = (attributes[.size] as? NSNumber)?.uint64Value,
+              let modified = attributes[.modificationDate] as? Date else { return nil }
+        if let kept = entries.withLockUnchecked({ $0[path] }), kept.size == size, kept.modified == modified { return kept.value }
+        let value = compute(path)
+        entries.withLockUnchecked { kept in
+            if kept.count > 512 { kept.removeAll() }
+            kept[path] = Entry(size: size, modified: modified, value: value)
+        }
+        return value
+    }
 }
 
 /// Runs another program and waits for it, with a limit.

@@ -61,6 +61,43 @@ import Testing
             #expect(FileManager.default.fileExists(atPath: marker))
         }
     }
+
+    /// A worktree made by git itself is told apart from its repository's
+    /// main folder, from any folder inside either, and from no repository.
+    @Test func worktrees() throws {
+        let git = try #require(Scratch.find("git"))
+        try Scratch.folder { folder in
+            let repo = folder + "/repo"
+            let tree = folder + "/trees/feature"
+            Scratch.write("one\n", to: repo + "/src/a.txt")
+            Scratch.write("none\n", to: folder + "/plain/b.txt")
+            func setUp(_ arguments: [String]) {
+                Scratch.run(git, ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"] + arguments, in: repo)
+            }
+            setUp(["init", "-q"])
+            setUp(["add", "."])
+            setUp(["commit", "-qm", "one"])
+            setUp(["worktree", "add", "-q", tree])
+            try #require(FileManager.default.fileExists(atPath: tree + "/src/a.txt"))
+
+            #expect(Worktree.mainFolder(of: tree) == repo)
+            #expect(Worktree.mainFolder(of: tree + "/src") == repo)
+            #expect(Worktree.mainFolder(of: repo) == nil)
+            #expect(Worktree.mainFolder(of: repo + "/src") == nil)
+            #expect(Worktree.mainFolder(of: folder + "/plain") == nil)
+        }
+    }
+
+    @Test func worktreeGitFiles() {
+        #expect(Worktree.mainFolder(gitFile: "gitdir: /r/main/.git/worktrees/x\n", in: "/t/x") == "/r/main")
+        // Made with worktree.useRelativePaths.
+        #expect(Worktree.mainFolder(gitFile: "gitdir: ../../main/.git/worktrees/x\n", in: "/r/trees/x") == "/r/main")
+        // Of a bare repository.
+        #expect(Worktree.mainFolder(gitFile: "gitdir: /r/main.git/worktrees/x", in: "/t/x") == "/r/main.git")
+        // A submodule's, which is no worktree.
+        #expect(Worktree.mainFolder(gitFile: "gitdir: ../.git/modules/lib\n", in: "/r/main/lib") == nil)
+        #expect(Worktree.mainFolder(gitFile: "not git\n", in: "/r") == nil)
+    }
 }
 
 @Suite struct UsageReadings {

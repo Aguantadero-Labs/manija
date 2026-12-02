@@ -47,6 +47,11 @@ final class TerminalSession: Identifiable {
     private(set) var subAgents: [SubAgent] = []
     /// The folder its agent says it works in, read with the sub-agents.
     private(set) var agentFolder: String?
+    /// When its agent works in a git worktree, the main folder of the
+    /// repository it belongs to. Looked up off the main thread each time
+    /// the folder changes.
+    private(set) var worktreeOf: String?
+    @ObservationIgnored private var checkedFolder: String?
     @ObservationIgnored private var looks = 0
     /// The process in its foreground, as last read.
     @ObservationIgnored private var foreground: Foreground?
@@ -57,6 +62,8 @@ final class TerminalSession: Identifiable {
     @ObservationIgnored private var pendingStatus: AgentStatus?
     /// The mode the agent's command line started it in, read once per process.
     @ObservationIgnored private var launchedMode: (pid: pid_t, mode: AgentMode?)?
+    /// The mode its session's file says it is in, read with the sub-agents.
+    @ObservationIgnored private var storedMode = ModeReading.unknown
     /// Keeps its tab's focus in step with the keyboard; set by the space.
     @ObservationIgnored var focusObserver: AnyCancellable?
 
@@ -180,6 +187,7 @@ final class TerminalSession: Identifiable {
             accountPID = nil
             if agentAccount != nil { agentAccount = nil }
             readPID = nil
+            storedMode = .unknown
             if !subAgents.isEmpty { subAgents = [] }
             if agentFolder != nil { agentFolder = nil }
             return
@@ -194,6 +202,7 @@ final class TerminalSession: Identifiable {
             if account != agentAccount { agentAccount = account }
         }
         if looks % 2 == 0 || readPID != pid { readFiles(of: agent, pid: pid, environment: details.environment) }
+        checkWorktree()
 
         let screen = screenText(raw)
         refreshMode(of: agent, pid: pid, screen: screen, arguments: details.arguments)
@@ -213,26 +222,45 @@ final class TerminalSession: Identifiable {
         if next != agentStatus { agentStatus = next }
     }
 
-    /// Reads what its agent keeps on disk about itself, its sub-agents and
-    /// the folder it works in, off the main thread: listing and parsing
-    /// files every second for every agent would hold up drawing. One read
-    /// at a time; what comes back is kept only if the same agent is there.
+    /// Reads what its agent keeps on disk about itself, its sub-agents, the
+    /// folder it works in and the mode it is in, off the main thread:
+    /// listing and parsing files every second for every agent would hold up
+    /// drawing. One read at a time; what comes back is kept only if the
+    /// same agent is there.
     private func readFiles(of agent: Agent, pid: pid_t, environment: [String: String]) {
         guard reading == nil else { return }
+        if readPID != pid { storedMode = .unknown }
         readPID = pid
         // Held for the few milliseconds the reading takes, no longer.
         reading = Task.detached(priority: .utility) { [self] in
-            let helpers = SubAgents.running(under: agent, pid: pid, environment: environment)
-            let folder = AgentResume.workingFolder(agent: agent, pid: pid, environment: environment)
-            await took(helpers, folder, for: agent, pid: pid)
+            let files = AgentFiles.read(agent: agent, pid: pid, environment: environment)
+            await took(files, for: agent, pid: pid)
         }
     }
 
-    private func took(_ helpers: [SubAgent], _ folder: String?, for agent: Agent, pid: pid_t) {
+    /// Looks up whether the folder it works in is a git worktree, once per
+    /// folder. What comes back is kept only if the folder is still the same.
+    private func checkWorktree() {
+        let folder = workingFolder
+        guard folder != checkedFolder else { return }
+        checkedFolder = folder
+        Task.detached(priority: .utility) { [self] in
+            let main = Worktree.mainFolder(of: folder)
+            await took(worktreeOf: main, for: folder)
+        }
+    }
+
+    private func took(worktreeOf main: String?, for folder: String) {
+        guard checkedFolder == folder, worktreeOf != main else { return }
+        worktreeOf = main
+    }
+
+    private func took(_ files: AgentFiles, for agent: Agent, pid: pid_t) {
         reading = nil
         guard readPID == pid, foreground?.pid == pid, self.agent == agent else { return }
-        if helpers != subAgents { subAgents = helpers }
-        if folder != agentFolder { agentFolder = folder }
+        if files.subAgents != subAgents { subAgents = files.subAgents }
+        if files.folder != agentFolder { agentFolder = files.folder }
+        storedMode = files.mode
     }
 
     // MARK: Its agent's sub-agents
@@ -240,13 +268,84 @@ final class TerminalSession: Identifiable {
     @ObservationIgnored private var walk: Task<Void, Never>?
 
     /// Has its agent put a sub-agent on screen, or its main conversation
-    /// again (nil), by pressing the keys a person would in the list the agent
-    /// draws under its prompt: each key is chosen from what the screen shows
-    /// then. Nothing is pressed while the agent has a question up, where the
-    /// same keys would answer it, or when there is no list.
+    /// again (nil), by pressing the keys a person would: each key is chosen
+    /// from what the screen shows then. Nothing is pressed while the agent
+    /// has a question up, where the same keys would answer it, or when the
+    /// screen is not what the keys are meant for.
     func show(_ subAgent: SubAgent?) {
         walk?.cancel()
-        guard agent != nil, agentStatus != .waiting else { return }
+        guard let agent, agentStatus != .waiting else { return }
+        switch SubAgentSpec.all[agent]?.showing {
+        case .panel: walkPanel(to: subAgent)
+        case .cycle: cycleCodex(to: subAgent)
+        case .picker: pickOpenCode(subAgent)
+        case .unavailable, nil: return
+        }
+    }
+
+    /// Codex: ⌥→ until its status line names the one wanted. A press that
+    /// changes nothing means the prompt has text, where ⌥→ moves the cursor.
+    private func cycleCodex(to subAgent: SubAgent?) {
+        let target = subAgent?.handle ?? (subAgent == nil ? "main" : nil)
+        guard let target else { return }
+        walk = Task { [weak self] in
+            var last: String?
+            for _ in 0 ..< ((self?.subAgents.count ?? 0) + 2) {
+                guard let self, !Task.isCancelled, let raw = self.rawSurface,
+                      let viewed = CodexThreads.viewed(screen: self.screenText(raw)),
+                      viewed != target, viewed != last else { return }
+                last = viewed
+                _ = self.state.sendKey(.arrowRight, modifiers: .alt)
+                try? await Task.sleep(for: .milliseconds(400))
+            }
+        }
+    }
+
+    /// OpenCode: from the main session, ctrl+x ↓ opens its picker; ← or →
+    /// to the Subagents tab, ctrl+a if it lists those done, ↓ to the row and
+    /// enter. Back to the main session, escape closes the picker, which a
+    /// sub-agent's session keeps open, as many times as it takes.
+    private func pickOpenCode(_ subAgent: SubAgent?) {
+        walk = Task { [weak self] in
+            // Out of whichever sub-agent is on screen, to the main session.
+            for _ in 0 ..< 4 {
+                guard let self, !Task.isCancelled, let text = self.screenNow() else { return }
+                guard OpenCodePicker(screen: text) != nil else { break }
+                await self.press(.escape, wait: 500)
+            }
+            guard let self, let subAgent, !Task.isCancelled, let text = self.screenNow(),
+                  OpenCodePicker(screen: text) == nil else { return }
+            await self.press(.x, .ctrl, wait: 150)
+            await self.press(.arrowDown, wait: 400)
+            for _ in 0 ..< 6 {
+                guard !Task.isCancelled, let text = self.screenNow(), let picker = OpenCodePicker(screen: text) else { return }
+                switch picker.tab {
+                case .other: await self.press(.arrowLeft)
+                case .subAgents(active: false): await self.press(.a, .ctrl)
+                case .subAgents(active: true):
+                    guard let row = picker.index(of: subAgent, among: self.subAgents) else {
+                        await self.press(.escape)
+                        return
+                    }
+                    for _ in 0 ..< row { await self.press(.arrowDown, wait: 120) }
+                    await self.press(.enter)
+                    return
+                }
+            }
+        }
+    }
+
+    private func screenNow() -> String? {
+        rawSurface.map(screenText)
+    }
+
+    private func press(_ key: TerminalKey, _ modifiers: TerminalInputModifiers = [], wait: Int = 300) async {
+        _ = state.sendKey(key, modifiers: modifiers)
+        try? await Task.sleep(for: .milliseconds(wait))
+    }
+
+    /// Claude Code: the list it draws under its prompt, walked with the arrows.
+    private func walkPanel(to subAgent: SubAgent?) {
         walk = Task { [weak self] in
             var outside = 0
             for _ in 0 ..< 24 {
@@ -269,7 +368,8 @@ final class TerminalSession: Identifiable {
         }
     }
 
-    /// Reads the agent's mode off its screen, or failing that off how it was started.
+    /// Reads the agent's mode off its screen, or failing that off its
+    /// session's file, or off how it was started.
     private func refreshMode(of agent: Agent, pid: pid_t, screen: String, arguments: [String]) {
         let spec = ModeSpec.all[agent]
         var held = agentMode
@@ -278,7 +378,14 @@ final class TerminalSession: Identifiable {
             launchedMode = (pid, spec?.launched(arguments))
             held = nil
         }
-        let next = spec?.read(AgentScreen.recent(screen)) ?? (spec?.alwaysShown == true ? held : nil) ?? launchedMode?.mode
+        let next: AgentMode?
+        switch (spec?.read(AgentScreen.recent(screen)) ?? .unknown, storedMode) {
+        case let (.mode(mode), _): next = mode
+        case (.none, _): next = nil
+        case let (.unknown, .mode(mode)): next = mode
+        case (.unknown, .none): next = nil
+        case (.unknown, .unknown): next = (spec?.alwaysShown == true ? held : nil) ?? launchedMode?.mode
+        }
         if next != agentMode { agentMode = next }
     }
 

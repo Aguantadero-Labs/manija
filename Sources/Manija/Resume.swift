@@ -31,6 +31,16 @@ struct AgentResume: Codable, Equatable {
 
 // MARK: - Agents that can be resumed
 
+/// The conversation a running agent is in.
+struct LiveSession: Equatable {
+    /// As its resume option takes it: an id, or for Pi a path.
+    let id: String
+    /// The agent's configuration folder, where the rest is kept.
+    let root: String
+    /// The file it is written to, for the agents that keep one per session.
+    let file: String?
+}
+
 /// A conversation an agent has on disk.
 struct StoredSession {
     /// What its resume option takes: an id, or for some agents a path.
@@ -68,6 +78,9 @@ struct ResumeSpec {
     /// Where a running process says it is working, when it says so: an agent
     /// that moves into a git worktree leaves its process's folder behind.
     var folder: (_ pid: pid_t, _ root: String) -> String? = { _, _ in nil }
+    /// The file a session is kept in, for the agents that keep one per
+    /// session: where its mode and its sub-agents are read.
+    var file: (_ root: String, _ session: String) -> String? = { _, _ in nil }
     /// The words that resume a session: some go before the kept options
     /// (`codex resume <id>`), some after (`claude --resume <id>`).
     var resume: (_ session: String) -> (lead: [String], trail: [String])
@@ -84,16 +97,21 @@ struct ResumeSpec {
         .codex: ResumeSpec(
             flags: Flags.codex,
             sessionFlags: [],
-            valued: ["--image", "-i"],
+            valued: ["--image", "-i", "--remote", "--remote-auth-token-env"],
             batchFlags: [],
             otherCommands: [
                 "exec", "e", "review", "login", "logout", "mcp", "mcp-server", "app-server", "app", "completion",
-                "sandbox", "debug", "apply", "a", "cloud", "features", "help", "update", "plugin",
+                "sandbox", "debug", "apply", "a", "cloud", "features", "help", "update", "plugin", "agents",
+                "remote-control", "doctor", "queue", "archive", "delete", "unarchive", "migrate-rollouts",
+                "migrate-nfs-db", "exec-server",
             ],
             sessionCommands: ["resume", "fork"],
-            // It writes to `sessions/…/rollout-<time>-<id>.jsonl` and holds it open.
+            // It writes to `sessions/…/rollout-<time>-<id>.jsonl`. Run with
+            // `--no-daemon` it holds that open itself; by default its
+            // background server does, and the session is matched instead.
             running: { _, _, open in open.lazy.compactMap(Stores.codexSession(inRollout:)).first },
             stored: { root, folder, since, _, _ in Stores.codex(root: root, folder: folder, since: since) },
+            file: Stores.codexRollout(root:id:),
             resume: { (["resume", $0], []) }
         ),
         .pi: ResumeSpec(
@@ -107,6 +125,7 @@ struct ResumeSpec {
                 let sessions = process.value("--session-dir") ?? environment["PI_CODING_AGENT_SESSION_DIR"] ?? root + "/sessions"
                 return Stores.pi(sessions: sessions, folder: folder, since: since)
             },
+            file: { _, session in session.hasPrefix("/") ? session : nil },
             // By path: an id is only looked up in the folder it is run from.
             resume: { ([], ["--session", $0]) }
         ),
@@ -153,7 +172,14 @@ extension AgentResume {
     ///
     /// It reads processes and files only, and can run off the main thread.
     static func captureAll<Key: Hashable>(_ processes: [(key: Key, agent: Agent, pid: pid_t)]) -> [Key: AgentResume] {
-        var records: [Key: AgentResume] = [:]
+        sessions(of: processes).mapValues { $0.reading.record($0.session) }
+    }
+
+    /// The session each of these processes is in, matched as `captureAll` says.
+    private static func sessions<Key: Hashable>(
+        of processes: [(key: Key, agent: Agent, pid: pid_t)]
+    ) -> [Key: (reading: Reading, session: String)] {
+        var found: [Key: (reading: Reading, session: String)] = [:]
         var claimed: Set<String> = []
         var guessing: [(key: Key, reading: Reading, started: Date)] = []
 
@@ -162,7 +188,7 @@ extension AgentResume {
             if let session = reading.known {
                 guard reading.spec.saved(reading.root, session, reading.folder) else { continue }
                 claimed.insert(reading.claim(session))
-                records[process.key] = reading.record(session)
+                found[process.key] = (reading, session)
             } else if let started = ProcessFiles.started(process.pid) {
                 guessing.append((process.key, reading, started))
             }
@@ -175,9 +201,17 @@ extension AgentResume {
             let touched = stored.filter { $0.touched >= since }.max { $0.touched < $1.touched }
             guard let session = (made ?? touched)?.name, sessionName(session) != nil else { continue }
             claimed.insert(reading.claim(session))
-            records[key] = reading.record(session)
+            found[key] = (reading, session)
         }
-        return records
+        return found
+    }
+
+    /// The session a running agent is in now, as far as can be told. Matched
+    /// on its own, so two of the same agent in one folder, started before
+    /// either wrote anything, can be given the same one.
+    static func current(agent: Agent, pid: pid_t) -> LiveSession? {
+        guard let (reading, session) = sessions(of: [(key: 0, agent: agent, pid: pid)])[0] else { return nil }
+        return LiveSession(id: session, root: reading.root, file: reading.spec.file(reading.root, session))
     }
 
     /// Where a running agent is working now, which is not always where its
@@ -486,12 +520,14 @@ struct Flags {
         "--allowedTools": .many, "--allowed-tools": .many, "--disallowedTools": .many, "--disallowed-tools": .many,
     ]
 
+    /// `--worktree` makes a new worktree each time, so it is not passed again.
     static let codex: [String: Takes] = [
         "--full-auto": .nothing, "--dangerously-bypass-approvals-and-sandbox": .nothing, "--yolo": .nothing,
-        "--search": .nothing, "--oss": .nothing, "--no-alt-screen": .nothing,
+        "--approve-for-me": .nothing, "--search": .nothing, "--oss": .nothing, "--no-alt-screen": .nothing,
+        "--no-daemon": .nothing, "--strict-config": .nothing,
         "--model": .one, "-m": .one, "--profile": .one, "-p": .one, "--sandbox": .one, "-s": .one,
         "--ask-for-approval": .one, "-a": .one, "--config": .one, "-c": .one, "--cd": .one, "-C": .one,
-        "--add-dir": .one, "--local-provider": .one,
+        "--add-dir": .one, "--local-provider": .one, "--enable": .one, "--disable": .one,
     ]
 
     static let pi: [String: Takes] = [
@@ -578,21 +614,93 @@ enum Stores {
         return found
     }
 
+    /// The id in a rollout's name, for a conversation of its own: a
+    /// sub-agent's rollout is open in the same process as its parent's.
     static func codexSession(inRollout path: String) -> String? {
+        // One just made may have no header yet: only a sub-agent's is left out.
+        guard let id = codexID(ofRollout: path), codexHeader(path)?.isSubAgent != true else { return nil }
+        return id
+    }
+
+    static func codexID(ofRollout path: String) -> String? {
         let name = (path as NSString).lastPathComponent
         guard path.contains("/sessions/"), name.hasPrefix("rollout-"), name.hasSuffix(".jsonl"), name.count > 50 else { return nil }
         return AgentResume.sessionID(String(name.dropLast(6).suffix(36)))
     }
 
-    /// Codex: `sessions/<year>/<month>/<day>/rollout-…-<id>.jsonl`, whose
-    /// header line names the folder. Only the last few days are looked at.
-    static func codex(root: String, folder: String, since: Date) -> [StoredSession] {
-        let days = folderEntries("\(root)/sessions").prefix(2).flatMap(folderEntries).prefix(3).flatMap(folderEntries).prefix(4)
-        return days.flatMap(folderEntries).compactMap { rollout in
-            guard let id = codexSession(inRollout: rollout), let dates = dates(rollout), dates.touched >= since,
-                  (header(of: rollout)?["payload"] as? [String: Any])?["cwd"] as? String == folder else { return nil }
-            return StoredSession(name: id, made: dates.made, touched: dates.touched)
+    /// What the first line of a Codex rollout says of it.
+    struct CodexHeader {
+        let id: String
+        /// The conversation it is part of: its own id, or for a sub-agent the
+        /// id of the conversation that started it.
+        let session: String
+        let folder: String?
+        let isSubAgent: Bool
+        /// A sub-agent's place in the team, as Codex shows it: "/root/count_lines".
+        let agentPath: String?
+        let role: String?
+    }
+
+    /// A header never changes once written, so each is read once.
+    private static let codexHeaders = OSAllocatedUnfairLock(initialState: [String: CodexHeader]())
+
+    static func codexHeader(_ rollout: String) -> CodexHeader? {
+        if let known = codexHeaders.withLock({ $0[rollout] }) { return known }
+        guard let payload = header(of: rollout)?["payload"] as? [String: Any], let id = payload["id"] as? String else { return nil }
+        let spawn = ((payload["source"] as? [String: Any])?["subagent"] as? [String: Any])?["thread_spawn"] as? [String: Any]
+        let session = payload["session_id"] as? String ?? id
+        let found = CodexHeader(
+            id: id, session: session, folder: payload["cwd"] as? String,
+            isSubAgent: spawn != nil || payload["thread_source"] as? String == "subagent" || session != id,
+            agentPath: payload["agent_path"] as? String ?? spawn?["agent_path"] as? String,
+            role: payload["agent_role"] as? String ?? spawn?["agent_role"] as? String
+        )
+        codexHeaders.withLock { cache in
+            if cache.count > 4096 { cache.removeAll() }
+            cache[rollout] = found
         }
+        return found
+    }
+
+    /// The rollouts of the last few days, the newest day first.
+    static func codexRollouts(root: String, days: Int = 4) -> [String] {
+        folderEntries("\(root)/sessions").prefix(2).flatMap(folderEntries).prefix(3).flatMap(folderEntries).prefix(days)
+            .flatMap(folderEntries).filter { codexID(ofRollout: $0) != nil }
+    }
+
+    /// Codex: `sessions/<year>/<month>/<day>/rollout-…-<id>.jsonl`, whose
+    /// header line names the folder. Only the last few days are looked at,
+    /// and only conversations of their own, not their sub-agents'.
+    static func codex(root: String, folder: String, since: Date) -> [StoredSession] {
+        codexRollouts(root: root).compactMap { rollout in
+            guard let dates = dates(rollout), dates.touched >= since, let header = codexHeader(rollout),
+                  !header.isSubAgent, header.folder == folder else { return nil }
+            return StoredSession(name: header.id, made: dates.made, touched: dates.touched)
+        }
+    }
+
+    /// Where each session's rollout was found, so an old one is looked for
+    /// once, and one not found is not looked for again for a while.
+    private static let codexFiles = OSAllocatedUnfairLock(initialState: [String: (path: String?, looked: Date)]())
+
+    /// The rollout a Codex session is written to: among the last few days,
+    /// else in any day there is, as a session resumed from long ago is. None
+    /// until its first turn.
+    static func codexRollout(root: String, id: String) -> String? {
+        let key = "\(root)\n\(id)"
+        let suffix = "-\(id).jsonl"
+        if let known = codexFiles.withLock({ $0[key] }) {
+            if let path = known.path, files.fileExists(atPath: path) { return path }
+            if known.path == nil, known.looked.timeIntervalSinceNow > -10 { return nil }
+        }
+        let found = codexRollouts(root: root).first { $0.hasSuffix(suffix) }
+            ?? folderEntries("\(root)/sessions").lazy.flatMap(folderEntries).flatMap(folderEntries).flatMap(folderEntries)
+            .first { $0.hasSuffix(suffix) }
+        codexFiles.withLock { cache in
+            if cache.count > 1024 { cache.removeAll() }
+            cache[key] = (found, Date())
+        }
+        return found
     }
 
     /// Pi: `sessions/<folder, dashed>/<time>_<id>.jsonl`, whose header line
@@ -609,29 +717,40 @@ enum Stores {
         }
     }
 
-    /// OpenCode: the `session` table of its database, times in milliseconds.
+    /// OpenCode: its database's sessions for a folder, times in milliseconds.
+    /// Version 2 keeps them in `session_v2`; before, in `session`.
     static func openCode(database: String, folder: String, since: Date) -> [StoredSession] {
-        var connection: OpaquePointer?
-        guard sqlite3_open_v2(database, &connection, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
-            sqlite3_close(connection)
-            return []
-        }
-        defer { sqlite3_close(connection) }
-        sqlite3_busy_timeout(connection, 200)
-        var query: OpaquePointer?
-        let text = "select id, time_created, time_updated from session where directory = ?1 and parent_id is null and time_archived is null and time_updated >= ?2"
-        guard sqlite3_prepare_v2(connection, text, -1, &query, nil) == SQLITE_OK else { return [] }
-        defer { sqlite3_finalize(query) }
-        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-        sqlite3_bind_text(query, 1, folder, -1, transient)
-        sqlite3_bind_int64(query, 2, Int64(since.timeIntervalSince1970 * 1000))
         var sessions: [StoredSession] = []
-        while sqlite3_step(query) == SQLITE_ROW {
-            guard let id = sqlite3_column_text(query, 0).map({ String(cString: $0) }) else { continue }
-            func time(_ column: Int32) -> Date { Date(timeIntervalSince1970: Double(sqlite3_column_int64(query, column)) / 1000) }
-            sessions.append(StoredSession(name: id, made: time(1), touched: time(2)))
+        SQLite.read(database) { connection in
+            let table = SQLite.has(connection, table: "session_v2") ? "session_v2" : "session"
+            let text = "select id, time_created, time_updated from \(table) where directory = ?1 and parent_id is null and time_archived is null and time_updated >= ?2"
+            SQLite.rows(connection, text, [.text(folder), .integer(Int64(since.timeIntervalSince1970 * 1000))]) { row in
+                guard let id = row.text(0) else { return }
+                sessions.append(StoredSession(name: id, made: row.date(1), touched: row.date(2)))
+            }
         }
         return sessions
+    }
+
+    /// OpenCode 2: the sessions a session has started as sub-agents that
+    /// are at work now: busy since they were last idle. Version 1 kept no
+    /// such times, and gives none.
+    static func openCodeChildren(database: String, of session: String) -> [SubAgent] {
+        var found: [SubAgent] = []
+        SQLite.read(database) { connection in
+            guard SQLite.has(connection, table: "session_v2") else { return }
+            let text = """
+            select id, agent, title, time_created from session_v2 where parent_id = ?1 and time_archived is null
+            and time_busy is not null and (time_idle is null or time_idle < time_busy)
+            """
+            SQLite.rows(connection, text, [.text(session)]) { row in
+                guard let id = row.text(0) else { return }
+                let kind = row.text(1) ?? "subagent"
+                let title = row.text(2)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                found.append(SubAgent(id: id, kind: kind, title: title.isEmpty ? kind : title, started: row.date(3)))
+            }
+        }
+        return found
     }
 
     static func cursorChat(inStore path: String) -> String? {
@@ -652,6 +771,62 @@ enum Stores {
     }
 }
 
+// MARK: - Databases
+
+/// Reading an agent's SQLite database, read-only and briefly: the agent is
+/// writing to it, and a lock it holds is waited on for a moment, no longer.
+enum SQLite {
+    enum Value {
+        case text(String)
+        case integer(Int64)
+    }
+
+    struct Row {
+        fileprivate let statement: OpaquePointer
+
+        func text(_ column: Int32) -> String? {
+            sqlite3_column_text(statement, column).map { String(cString: $0) }
+        }
+
+        /// A time kept in milliseconds.
+        func date(_ column: Int32) -> Date {
+            Date(timeIntervalSince1970: Double(sqlite3_column_int64(statement, column)) / 1000)
+        }
+    }
+
+    static func read(_ path: String, _ body: (OpaquePointer) -> Void) {
+        guard FileManager.default.fileExists(atPath: path) else { return }
+        var connection: OpaquePointer?
+        guard sqlite3_open_v2(path, &connection, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let connection else {
+            sqlite3_close(connection)
+            return
+        }
+        defer { sqlite3_close(connection) }
+        sqlite3_busy_timeout(connection, 200)
+        body(connection)
+    }
+
+    static func has(_ connection: OpaquePointer, table: String) -> Bool {
+        var found = false
+        rows(connection, "select 1 from sqlite_master where type = 'table' and name = ?1", [.text(table)]) { _ in found = true }
+        return found
+    }
+
+    static func rows(_ connection: OpaquePointer, _ text: String, _ values: [Value], _ each: (Row) -> Void) {
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(connection, text, -1, &statement, nil) == SQLITE_OK, let statement else { return }
+        defer { sqlite3_finalize(statement) }
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        for (index, value) in values.enumerated() {
+            switch value {
+            case let .text(text): sqlite3_bind_text(statement, Int32(index + 1), text, -1, transient)
+            case let .integer(number): sqlite3_bind_int64(statement, Int32(index + 1), number)
+            }
+        }
+        while sqlite3_step(statement) == SQLITE_ROW { each(Row(statement: statement)) }
+    }
+}
+
 // MARK: - Processes
 
 /// What the kernel says of a process beyond its arguments.
@@ -667,6 +842,15 @@ enum ProcessFiles {
         guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return nil }
         let folder = path(&info.pvi_cdir.vip_path)
         return folder.isEmpty ? nil : folder
+    }
+
+    /// The processes it started that are still running.
+    static func children(of pid: pid_t) -> [pid_t] {
+        var pids = [pid_t](repeating: 0, count: 256)
+        let filled = proc_listchildpids(pid, &pids, Int32(pids.count * MemoryLayout<pid_t>.stride))
+        guard filled > 0 else { return [] }
+        // The count of pids, though the size of the buffer is given in bytes.
+        return pids.prefix(Int(filled)).filter { $0 > 0 }
     }
 
     /// When it started.

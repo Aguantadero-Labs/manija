@@ -127,14 +127,18 @@ done
 
 # The licenses of what is compiled into the binary travel with it: this
 # app's, and those of Ghostty, the package that wraps it and DisplayLink, each
-# as the pinned dependency itself ships it, so an update brings its own.
+# as the pinned dependency itself ships it, so an update brings its own. The
+# agents' marks were copied in rather than depended on, so their sources'
+# licenses are kept in Resources/Licenses.
 LICENSES="$APP/Contents/Resources/Licenses"
 GHOSTTY_LICENSES="$STAGE/.build/artifacts/libghostty-spm/libghostty/GhosttyKit.xcframework/macos-arm64_x86_64/Headers/Licenses"
 for license in \
     "Manija:LICENSE" \
     "ghostty:$GHOSTTY_LICENSES/ghostty/LICENSE" \
     "libghostty-spm:$GHOSTTY_LICENSES/libghostty-spm/LICENSE" \
-    "DisplayLink:$STAGE/.build/checkouts/DisplayLink/LICENSE"
+    "DisplayLink:$STAGE/.build/checkouts/DisplayLink/LICENSE" \
+    "lobe-icons:Resources/Licenses/lobe-icons/LICENSE" \
+    "aider:Resources/Licenses/aider/LICENSE"
 do
     [ -s "${license#*:}" ] ||
         { echo "error: the license of ${license%%:*} is not at ${license#*:}" >&2; exit 1; }

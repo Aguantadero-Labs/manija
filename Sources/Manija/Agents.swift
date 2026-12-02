@@ -72,7 +72,7 @@ extension Agent {
     static let qwenCode = Agent(name: "Qwen Code", commands: ["qwen", "qwen-code"])
     static let goose = Agent(name: "Goose", commands: ["goose"])
     static let crush = Agent(name: "Crush", commands: ["crush"])
-    static let pi = Agent(name: "Pi", commands: ["pi"], passedDown: ["PI_VERSION", "PI_PACKAGE_DIR"])
+    static let pi = Agent(name: "Pi", commands: ["pi"], passedDown: ["PI_CODING_AGENT", "PI_VERSION", "PI_PACKAGE_DIR"])
 
     /// Every agent recognized, in the order the docs list them.
     static let known: [Agent] = [
@@ -177,6 +177,11 @@ extension ProcessDetails {
     /// Reads the kernel's `KERN_PROCARGS2` layout: the argument count, the
     /// executable's path, padding, the arguments, then the environment as
     /// NAME=value up to an empty string, each ending in a zero byte.
+    ///
+    /// A program that renames itself as node does (`process.title`, which Pi
+    /// sets to "pi") writes its new name over its arguments and fills the
+    /// rest of them with zero bytes. Its arguments are lost then, and only the
+    /// new name is kept; its environment is after the zeros, and is read.
     init(procArgs bytes: [UInt8]) {
         guard bytes.count > 4 else { return }
         let count = Int(bytes.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) })
@@ -190,6 +195,13 @@ extension ProcessDetails {
         executable = next()
         while index < bytes.count, bytes[index] == 0 { index += 1 }
         while arguments.count < count, index < bytes.count { arguments.append(next()) }
+        // Empty arguments and still zeros past them: they were written over.
+        // (One zero alone is an empty environment's end, and stops the
+        // reading below.)
+        if arguments.count > 1, arguments.last == "", index + 1 < bytes.count, bytes[index] == 0, bytes[index + 1] == 0 {
+            while index < bytes.count, bytes[index] == 0 { index += 1 }
+            while arguments.count > 1, arguments.last == "" { arguments.removeLast() }
+        }
         while index < bytes.count {
             let entry = next()
             guard let equals = entry.firstIndex(of: "=") else { break }
@@ -298,11 +310,13 @@ enum AgentScreen {
             || has("do you trust") || has("trust this folder")
             || has("do you want to", "❯") || has("would you like to", "❯")
             || has("allow command?") || has("apply this change?")
+            || has("permission required", "allow once")
             || recent.suffix(3).contains(where: { $0.contains("(y/n)") || $0.contains("[y/n]") })
         { return .waiting }
 
         if has("esc to interrupt") || has("esc interrupt") || has("ctrl+c to interrupt")
             || matches(cancelCount, text)
+            || recent.contains(where: { matches(spinnerLine, $0) })
         { return .working }
 
         // A failure is the last thing said, not something further up the transcript.
@@ -322,6 +336,9 @@ enum AgentScreen {
     // Compiled once: the status of every agent is read twice a second.
     private static let cancelCount = try! NSRegularExpression(pattern: #"esc to cancel, \d"#)
     private static let apiError = try! NSRegularExpression(pattern: #"^\W{0,4}api error\b"#)
+    /// A spinner frame leading a line, as in Pi's "── ⠹ Working ──": it
+    /// draws it on screen, not in the title.
+    private static let spinnerLine = try! NSRegularExpression(pattern: #"^[─━\s]*[\x{2801}-\x{28FF}] +\p{L}"#)
 
     private static func matches(_ pattern: NSRegularExpression, _ text: String) -> Bool {
         pattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
@@ -351,21 +368,26 @@ extension ThemeColors {
 
 /// One thing about an agent, as a small capsule in the theme's own muted
 /// tone: an icon and a word. The word says what it is, and colour is left to
-/// the status. The icon is the emoji when there is one, else the symbol.
+/// the status. The icon is the emoji when there is one, else the agent's
+/// mark when it has one (`AgentLogo`), else the symbol.
 struct AgentBadge: View {
     @Environment(\.theme) private var theme
     var emoji = ""
+    var agent: Agent?
     let symbol: String
     let text: String
 
     var body: some View {
         HStack(spacing: 3) {
-            if emoji.isEmpty {
+            if !emoji.isEmpty {
+                Text(emoji).font(.system(size: 10))
+            } else if let agent, AgentLogo.mark(for: agent) != nil {
+                AgentIcon(agent: agent, size: 10)
+                    .foregroundStyle(theme.muted)
+            } else {
                 Image(systemName: symbol)
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(theme.dim)
-            } else {
-                Text(emoji).font(.system(size: 10))
             }
             Text(text)
                 .font(.system(size: 10.5, weight: .medium))

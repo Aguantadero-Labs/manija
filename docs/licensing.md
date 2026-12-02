@@ -33,6 +33,14 @@ ask for it, and `LICENSE` at the root covers the whole repository.
   file that it was changed if it was, and add the project's `NOTICE` lines to
   ours under a heading naming it. Being inspired by a project asks for
   nothing; the README's acknowledgements are a courtesy.
+- **The agents' marks** (`Sources/Manija/AgentLogos.swift`) are path data
+  copied from lobe-icons (MIT) and from Aider's repository (Apache 2.0).
+  Neither ships a `NOTICE`; their licenses are kept in `Resources/Licenses`
+  and copied into the bundle by `scripts/build-prod.sh`. Another mark from
+  either source needs nothing more; one from a new source needs its license
+  added the same way, and a source with no license (Factory's, for Droid) is
+  noted in the file. The marks are their owners' trademarks, used only to
+  name each agent.
 - **Keep `NOTICE` short.** Whatever is in it, every fork and redistributor has
   to carry forever. Thanks and acknowledgements go in the README.
 - **Contributions**: a pull request comes in under Apache 2.0 by section 5 of

@@ -61,8 +61,8 @@ want to know at a glance which one needs them.
 The Agents tab lists every coding agent in the window, sorted by who needs
 you most: failed, asking, done, working, idle. Each row shows what the agent
 is up to, its status and its folder, with badges for its space, the agent and
-its mode (plan, manual, auto). Claude Code's sub-agents show up under their
-parent; click one and Claude Code opens it in its terminal.
+its mode (plan, manual, auto). Sub-agents show up under their parent; click
+one and Claude Code, Codex or OpenCode opens it in its terminal.
 
 Quit with agents running and open the app again: each one picks up its
 conversation, on the same account, however you started it.
@@ -123,12 +123,12 @@ Copilot CLI, Aider, Droid, Qwen Code, Goose, Crush and Pi.
 | | |
 | --- | --- |
 | Mode | Claude Code, Codex, OpenCode, Pi |
-| Sub-agents | Claude Code |
+| Sub-agents | Claude Code, Codex, OpenCode, Pi |
 | Resume | Claude Code, Codex, Pi, OpenCode, Cursor Agent |
 | Usage | Claude Code, Codex |
 
 [docs/agent-support.md](docs/agent-support.md) has the full table, agent by
-agent, and what hasn't been tried yet.
+agent, and what hasn't been seen in the app yet.
 
 ## Install
 
