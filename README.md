@@ -5,8 +5,7 @@
 <h1 align="center">Manija</h1>
 
 <p align="center">
-  <b>A terminal and agent manager for the software gunslinger.</b><br>
-  Herdr-inspired, <a href="https://github.com/ghostty-org/ghostty">libghostty</a>-powered.
+  <b>A terminal and agent manager for the software gunslinger.</b>
 </p>
 
 <p align="center">
@@ -153,13 +152,24 @@ The build is reproducible, so a download can be checked against the source.
 - [Building](docs/building.md): the development app, the production app and releases.
 - [Agent support](docs/agent-support.md): what each agent gets, and where it is read from.
 - [Agent resume](docs/agent-resume.md): how conversations come back after a restart.
+- [Licensing](docs/licensing.md): what the license asks of the repository, and its upkeep.
 - [Gaps and decisions](docs/gaps.md): what is missing or unverified, and why things are the way they are.
+
+## Acknowledgements
+
+- [Herdr](https://github.com/herdrdev/herdr) is the inspiration: the idea of
+  one place to run and watch many coding agents is theirs. Manija shares none
+  of its code.
+- [Ghostty](https://github.com/ghostty-org/ghostty) is the terminal: every
+  pane is a libghostty surface, through
+  [libghostty-spm](https://github.com/Lakr233/libghostty-spm).
 
 ## License
 
-[MIT](LICENSE): do anything you like with it, as long as the copyright notice
-and the license stay with every copy and fork. No warranty of any kind. The
-libraries it is built on keep their own licenses.
+[Apache License 2.0](LICENSE): do anything you like with it, as long as the
+license and the [NOTICE](NOTICE) stay with every copy and fork, and a fork
+says which files it changed. No warranty of any kind. The libraries it is
+built on keep their own licenses.
 
 The license covers the code, not the name. "Manija" and the door knob logo are
 not licensed with it: a fork or a product built on Manija needs its own name
