@@ -53,9 +53,10 @@ What is in the code today:
   choose Window > Rename Window, to call a window something other than the
   app's name. It is saved with the window; emptying it brings the app's name
   back.
-- A theme per window: dark, light, and a dark and a light variant of seven
-  colors. Picking another from the View menu changes the window at once,
-  terminals included, with nothing to restart.
+- A theme per window: dark, light, and a dark and a light variant of nine
+  colors. Picking another, from the palette at the top of the sidebar or from
+  View > Theme, where each one shows a swatch of its colors, changes the window
+  at once, terminals included, with nothing to restart.
 - Windows, spaces, tab layouts, themes and each terminal's folder are saved
   to `~/Library/Application Support/Manija/state.json` when the app goes to the
   background and when it quits, and reopened at launch. A restored terminal is

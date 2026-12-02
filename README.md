@@ -87,8 +87,9 @@ title, theme and panels, and comes back as you left it.
 
 ![A grid of Manija's themes: dark, light, and a dark and a light variant of Blue, Purple, Orange, Red, Green, Brown and Yellow](site/img/themes.png)
 
-Dark, light, and a dark and light version of seven colors. Pick one from the
-View menu and the window switches instantly.
+Dark, light, and a dark and light version of nine colors. Pick one from the
+palette at the top of the sidebar, or the View menu, and the window switches
+instantly.
 
 ## Processes and Git
 

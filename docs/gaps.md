@@ -628,6 +628,10 @@ The README, the website in `site/` and the workflow that publishes it.
   Retina display. The virtual machine's display is 1920 by 1200 with no
   HiDPI mode, and a 1440 by 900 window at two pixels per point does not fit
   in it. The grid of themes is the exception: sixteen windows scaled down.
+- **The grid of themes is missing Pink and Cyan.** `site/img/themes.png`, in
+  the README and on the website, was taken before those two colors were
+  added; its sixteen windows are the other seven colors and the plain pair.
+  Its alt text names the colors it shows, so it was left as it is.
 - **The film is captures put together, not a recording.** Nothing could
   record the virtual machine's screen, so `site/img/demo.mp4` is about 3.5
   captures a second played at twice the speed: 7 frames a second, with no
@@ -926,6 +930,9 @@ The README, the website in `site/` and the workflow that publishes it.
   all of them.
 - **Themes, the sidebar width and the right panel belong to the window**, not
   to the app or the space, and are saved with it.
+- **The Theme menu shows each theme as a swatch, not one color.** The square
+  is the theme's sidebar and bars with a dot of its accent: the accent alone
+  would make Dark and Light, and each color's pair, look the same.
 - **A window's title belongs to the window** and is saved with it, like its
   theme. It replaces the app's name in the brand row and, in the Window menu
   and Mission Control, the "space — app" name as a whole. Emptying it gives

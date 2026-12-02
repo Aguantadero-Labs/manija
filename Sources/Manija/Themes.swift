@@ -70,7 +70,8 @@ extension Palette {
     /// `tint`: how much of the hue the surfaces take; brown is orange, muted.
     private static let colors: [(name: String, hue: Double, tint: Double)] = [
         ("Blue", 215, 1), ("Purple", 268, 1), ("Orange", 24, 1), ("Red", 356, 1),
-        ("Green", 140, 1), ("Brown", 30, 0.55), ("Yellow", 48, 1),
+        ("Green", 140, 1), ("Brown", 30, 0.55), ("Yellow", 48, 1), ("Pink", 330, 1),
+        ("Cyan", 188, 1),
     ]
 
     /// Every surface is the one hue at a fixed lightness, so the themes
@@ -138,6 +139,40 @@ extension EnvironmentValues {
 }
 
 extension Palette {
+    /// The theme in small, for its entry in the Theme menu: a square of its
+    /// sidebar and bars with a dot of its accent, so a pair that shares a color
+    /// still tells dark from light.
+    var swatch: NSImage {
+        let fill = NSColor(Color(hex: chrome)), dot = NSColor(Color(hex: accent))
+        return NSImage(size: NSSize(width: 14, height: 14), flipped: false) { rect in
+            let square = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 3.5, yRadius: 3.5)
+            fill.setFill()
+            square.fill()
+            // Half-strength grey edges the square on a light menu and a dark
+            // one alike, whatever the theme's own lightness.
+            NSColor(white: 0.5, alpha: 0.5).setStroke()
+            square.stroke()
+            dot.setFill()
+            NSBezierPath(ovalIn: rect.insetBy(dx: 4, dy: 4)).fill()
+            return true
+        }
+    }
+
+    /// The Theme menu, in the View menu and under the palette button at the
+    /// end of the window's title row. Its items go up the responder chain to the app
+    /// delegate, which themes the key window and ticks its theme.
+    @MainActor static func menu() -> NSMenu {
+        let menu = NSMenu(title: "Theme")
+        for (index, palette) in all.enumerated() {
+            // The plain pair, then each color's pair, set apart.
+            if index >= 2, index % 2 == 0 { menu.addItem(.separator()) }
+            let item = menu.addItem(withTitle: palette.name, action: #selector(AppDelegate.selectTheme(_:)), keyEquivalent: "")
+            item.representedObject = palette.id
+            item.image = palette.swatch
+        }
+        return menu
+    }
+
     static func named(_ id: String?) -> Palette? { all.first { $0.id == id } }
 
     /// A libghostty app in this theme. Each window has its own, since a

@@ -160,7 +160,8 @@ struct BrandRow: View {
         .help("Double-click to rename the window")
         .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
         .padding(.leading, Self.side - 8)
-        .padding(.trailing, centered ? Self.side - 8 : 10)
+        // A title too long to centre stops short of the palette.
+        .padding(.trailing, centered ? Self.side - 8 : 10 + ThemeButton.width + 4)
         .frame(height: Theme.brandHeight)
         .contentShape(Rectangle())
         .contextMenu {
@@ -169,6 +170,36 @@ struct BrandRow: View {
                 Button("Use the App’s Name") { store.title = nil }
             }
         }
+        // Over the Spaces row's +, and level with the icons of the tab bar and
+        // the right panel, which are centred in a bar 4pt shorter than this row.
+        .overlay(alignment: .topTrailing) {
+            ThemeButton()
+                .frame(height: Theme.tabBarHeight)
+                .padding(.trailing, 10)
+        }
+    }
+}
+
+/// The palette at the end of the title row: the Theme menu, for this window.
+private struct ThemeButton: View {
+    static let width: CGFloat = 26
+    /// Where the button is in the window, to open the menu under it.
+    @State private var frame: CGRect = .zero
+
+    var body: some View {
+        IconButton(systemName: "paintpalette", size: 13, help: "Theme", action: open)
+            .background(GeometryReader { button in
+                Color.clear.onChange(of: button.frame(in: .global), initial: true) { _, frame in self.frame = frame }
+            })
+    }
+
+    /// The menu hangs from the button's bottom-left corner. Its items act on
+    /// the key window, which a click on the button has made this one.
+    private func open() {
+        guard let window = NSApp.currentEvent?.window ?? NSApp.keyWindow, let view = window.contentView else { return }
+        // The frame is measured from the window's top; AppKit's from its bottom.
+        let corner = view.convert(NSPoint(x: frame.minX, y: window.frame.height - frame.maxY - 4), from: nil)
+        Palette.menu().popUp(positioning: nil, at: corner, in: view)
     }
 }
 

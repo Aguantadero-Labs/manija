@@ -498,14 +498,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             add(m, "Select All", #selector(NSText.selectAll(_:)), "a")
         }
         menu("View") { m in
-            let themes = NSMenu(title: "Theme")
-            for (index, palette) in Palette.all.enumerated() {
-                // The plain pair, then each color's pair, set apart.
-                if index >= 2, index % 2 == 0 { themes.addItem(.separator()) }
-                let item = themes.addItem(withTitle: palette.name, action: #selector(selectTheme(_:)), keyEquivalent: "")
-                item.representedObject = palette.id
-            }
-            m.addItem(withTitle: "Theme", action: nil, keyEquivalent: "").submenu = themes
+            m.addItem(withTitle: "Theme", action: nil, keyEquivalent: "").submenu = Palette.menu()
             add(m, "Hide Sidebar", #selector(toggleSidebar), "s", [.command, .control])
             add(m, "Show Right Panel", #selector(toggleRightPanel), "b", [.command, .option])
             m.addItem(.separator())
