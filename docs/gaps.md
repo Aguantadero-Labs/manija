@@ -188,8 +188,9 @@ No agent has a command, option or socket that opens a sub-agent, so
 `TerminalSession.show` in `Sources/Manija/Model.swift` presses the keys a
 person would, choosing each from what the screen shows. The keys were tried by
 hand in tmux against Claude Code 2.1.333, Codex 0.172.0 and OpenCode 2.3.0,
-and the parsers against those screens; the click itself has not been tried in
-the app, so neither has the app's way of sending ⌥→ and ctrl+x.
+and the parsers against those screens. The click itself has been tried in the
+app for Claude Code only (2.1.334), so the app's way of sending ⌥→ and ctrl+x
+has not.
 
 - **Codex**: ⌥→ until the end of its status line names the sub-agent
   (`/root/<name>`) or "Main" (`CodexThreads`). It stops when a press changes
@@ -209,16 +210,30 @@ the app, so neither has the app's way of sending ⌥→ and ctrl+x.
 - **Pi** has no view of its sub-agents: a click shows its terminal only.
 
 For Claude Code it reads the list it draws under its prompt (`SubAgentPanel`)
-and presses Down, Up and Enter. Known limits:
+and presses Down, Up and Enter. A row shows a sub-agent's description only
+until the sub-agent starts on a tool; from then on it shows what that tool is
+doing ("Pinging localhost 200 times"), which two of them can share. So the row
+opened is checked against the description Claude Code puts on the prompt's
+top border while a sub-agent is on screen (`──── Wait one ─`), and when it is
+another's the next likeliest row is opened. Seen in Claude Code 2.1.334, by
+hand in tmux and with clicks in the app. Known limits:
 
 - Nothing happens while the agent has a question up, or when the list is not
   the last thing on its screen.
 - With several lines typed at the prompt, Down moves within them and never
   reaches the list; it gives up after five presses, leaving the cursor lower.
-- A row is matched by the sub-agent's description. Two with the same
-  description are told apart by order, which is assumed to be oldest first.
-- If Claude Code changes the list's marks (`⏺`, `◯`, `❯`) or its `main` row,
-  a click only goes to the terminal.
+- The likeliest row is one that shows the description, else the row at the
+  sub-agent's place in Manija's list (oldest first), else the rest top to
+  bottom. Claude Code's own order is not always Manija's: two started at once
+  were seen listed in the order they were asked for, not the order their
+  files were made. A wrong guess shows another sub-agent for a moment on the
+  way.
+- Two with the same description are told apart by order only; the border
+  cannot tell them apart, and the first one opened is kept.
+- When the border shows no description, or one cut to under six characters,
+  the row opened is taken as the one.
+- If Claude Code changes the list's marks (`⏺`, `◯`, `❯`), its `main` row or
+  the border, a click only goes to the terminal, or to the likeliest row.
 
 #### Mode is read off the screen too, and from Codex's rollout
 

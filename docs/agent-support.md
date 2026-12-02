@@ -67,7 +67,7 @@ the agent is asking a question.
 
 | Agent | Read from | A click |
 | --- | --- | --- |
-| Claude Code | the `subagents/agent-<id>.meta.json` files it keeps under a conversation | walks the list it draws under its prompt |
+| Claude Code | the `subagents/agent-<id>.meta.json` files it keeps under a conversation | walks the list it draws under its prompt, and checks the description it puts over the prompt for the one it opens |
 | Codex | each sub-agent's own rollout, whose header names the conversation that started it; at work from its turn's start to its end | ⌥→ until the end of its status line names it (`/root/<name>`) |
 | OpenCode | the sessions under the current one in `opencode.db` (`session_v2`, OpenCode 2), busy since they were last idle | ctrl+x ↓, its Subagents tab, the row and enter; back to the main one with escape |
 | Pi | the `pi` processes running under it, which its example `subagent` extension starts, named from that tool's calls in the session file | shows its terminal only: Pi has no view of them |

@@ -230,6 +230,12 @@ enum SubAgents {
 /// main conversation, then one row each. `⏺` marks the one on screen and `❯`
 /// the one the arrow keys are on. There is no command that opens a
 /// sub-agent, so this list is read and walked with the keys a person would use.
+///
+/// A row shows a sub-agent's description only until it starts on a tool;
+/// from then on it shows what that tool is doing ("Pinging localhost 200
+/// times"), which two of them can share. Which one is open is told by the
+/// prompt's top border instead, which carries its description:
+/// `──── Wait one ─`.
 struct SubAgentPanel {
     struct Row {
         let text: String
@@ -239,6 +245,9 @@ struct SubAgentPanel {
 
     /// The main conversation first.
     let rows: [Row]
+    /// The description on the prompt's top border, while a sub-agent is on
+    /// screen; nil when the border has none, or is not where it should be.
+    let label: String?
 
     init?(screen: String) {
         let lines = screen.split(separator: "\n", omittingEmptySubsequences: false)
@@ -254,6 +263,31 @@ struct SubAgentPanel {
         // this was a line of the conversation that only looked like one.
         guard rest.allSatisfy(\.isEmpty) else { return nil }
         self.rows = rows
+        label = Self.label(above: lines[..<top])
+    }
+
+    /// Up from the list: its hints, the prompt's bottom border (a rule and
+    /// nothing else), the prompt, then its top border.
+    private static func label(above lines: ArraySlice<String>) -> String? {
+        guard let bottom = lines.lastIndex(where: { !$0.isEmpty && $0.allSatisfy { $0 == "─" } }),
+              let border = lines[..<bottom].lastIndex(where: { $0.hasSuffix("─") })
+        else { return nil }
+        let text = lines[border].trimmingCharacters(in: CharacterSet(charactersIn: "─ "))
+        return text.isEmpty ? nil : text
+    }
+
+    /// The row on screen, if the list marks one.
+    var viewed: Int? { rows.firstIndex(where: \.viewed) }
+
+    /// Whether the border's label is `title`'s: true or false, or nil when it
+    /// was cut too short to tell.
+    static func label(_ label: String, names title: String) -> Bool? {
+        let squeeze = { (text: String) in text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        let (label, title) = (squeeze(label), squeeze(title))
+        guard label.hasSuffix("…") else { return label == title }
+        let shown = label.dropLast().trimmingCharacters(in: .whitespaces)
+        guard shown.count >= 6 else { return nil }
+        return title.hasPrefix(shown)
     }
 
     private static func row(_ line: String) -> Row? {
@@ -264,14 +298,24 @@ struct SubAgentPanel {
         return Row(text: text.dropFirst(2).trimmingCharacters(in: .whitespaces), selected: selected, viewed: mark == "⏺")
     }
 
-    /// The row a sub-agent has, going by its title; nil for the main
-    /// conversation is row 0. Two with one title are told apart by their order.
-    func index(of subAgent: SubAgent?, among all: [SubAgent]) -> Int? {
-        guard let subAgent else { return 0 }
-        let matching = rows.indices.dropFirst().filter { Self.names(rows[$0].text, subAgent.title) }
+    /// The rows that may be a sub-agent's, the likeliest first: those that
+    /// show its title (two with one title told apart by their order), then
+    /// those that show no one's, starting at its place in `all`, then the
+    /// rest. Only opening one tells for sure.
+    func candidates(for subAgent: SubAgent, among all: [SubAgent]) -> [Int] {
+        let subRows = rows.indices.dropFirst()
+        let matching = subRows.filter { Self.names(rows[$0].text, subAgent.title) }
         let twins = all.filter { $0.title == subAgent.title }
         let place = twins.count == matching.count ? twins.firstIndex(of: subAgent) ?? 0 : 0
-        return matching[safe: place]
+        let others = all.filter { $0.title != subAgent.title }
+        let unnamed = subRows.filter { row in !matching.contains(row) && !others.contains { Self.names(rows[row].text, $0.title) } }
+        let start = all.firstIndex(of: subAgent).map { $0 + 1 } ?? 1
+        var order = matching[safe: place].map { [$0] } ?? []
+        order += matching
+        order += unnamed.filter { $0 >= start } + unnamed.filter { $0 < start }
+        order += subRows
+        var seen = Set<Int>()
+        return order.filter { seen.insert($0).inserted }
     }
 
     /// Whether a row is the one for `title`: it holds it, or the start of it

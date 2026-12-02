@@ -221,11 +221,73 @@ import Testing
         let panel = try #require(SubAgentPanel(screen: screen))
         #expect(panel.rows.map(\.text) == ["main", "Explore the code · 12s", "Write the tests · 3s"])
         let all = [subAgent("Explore the code"), subAgent("Write the tests")]
-        #expect(panel.index(of: nil, among: all) == 0)
-        #expect(panel.index(of: all[1], among: all) == 2)
+        #expect(panel.candidates(for: all[1], among: all) == [2, 1])
+        #expect(panel.candidates(for: all[0], among: all) == [1, 2])
         #expect(panel.step(to: 2) == .press(.enter))
         #expect(panel.step(to: 1) == .press(.arrowUp))
         #expect(panel.step(to: 0) == .arrived)
+    }
+
+    /// Claude Code 2.1.334 at work: each row shows what its sub-agent is
+    /// doing, not its description, and the main conversation is on screen.
+    @Test func rowsThatShowNoTitle() throws {
+        let screen = """
+        ✻ Waiting for 2 background agents to finish
+        ─────────────────────────────────────────────────
+        ❯
+        ─────────────────────────────────────────────────
+          ⏵⏵ auto mode on (shift+tab to cycle) · ↓ to manage
+          ⏺ main
+          ◯ general-purpose  Pinging localhost 200 times   1m 44s · ↓ 24.8k tokens
+          ◯ general-purpose  Pinging localhost 200 times   1m 44s · ↓ 24.8k tokens
+          ◯ general-purpose  waiting on 1 shell · Wait one · since 4:26 PM
+
+        """
+        let panel = try #require(SubAgentPanel(screen: screen))
+        #expect(panel.label == nil, "an empty border on the main conversation")
+        let all = [subAgent("Alpha probe"), subAgent("Beta probe"), subAgent("Wait one")]
+        // Its own place first, then the others that name no one.
+        #expect(panel.candidates(for: all[1], among: all) == [2, 1, 3])
+        #expect(panel.candidates(for: all[0], among: all) == [1, 2, 3])
+        #expect(panel.candidates(for: all[2], among: all) == [3, 1, 2])
+        #expect(panel.step(to: 2) == .enter, "the arrows are not in the list yet")
+    }
+
+    /// The description over the prompt names the one open, cut short in a
+    /// narrow terminal.
+    @Test func labelNamesTheOneOpen() throws {
+        let wide = """
+          ⎿  Tip: Double-tap esc to rewind the code and/or conversation
+        ─────────────────── Beta probe with a much longer description than usual ─
+        ❯ Message @general-purpose…
+        ─────────────────────────────────────────────────────────────────────────
+          ↑/↓ to select · ctrl+x ctrl+k to stop all agents
+          ◯ main
+          ◯ general-purpose  Pinging localhost 200 times   1m 50s · ↓ 24.8k tokens
+        ❯ ⏺ general-purpose  Pinging localhost 200 times   1m 50s · ↓ 24.8k tokens
+
+        """
+        let panel = try #require(SubAgentPanel(screen: wide))
+        #expect(panel.viewed == 2)
+        #expect(panel.label == "Beta probe with a much longer description than usual")
+        #expect(SubAgentPanel.label(panel.label!, names: "Beta probe with a much longer description than usual") == true)
+        #expect(SubAgentPanel.label(panel.label!, names: "Beta probe") == false)
+
+        let narrow = """
+         Beta probe with a much longer descri… ─
+        ❯ Message @general-purpose…
+        ────────────────────────────────────────
+          ↑/↓ to select
+          ◯ main
+          ◯ general-purpose 2m 7s · ↓ 33.1k tok…
+        ❯ ⏺ general-purpose 2m 7s · ↓ 33.2k tok…
+
+        """
+        let cut = try #require(SubAgentPanel(screen: narrow).flatMap(\.label))
+        #expect(cut == "Beta probe with a much longer descri…")
+        #expect(SubAgentPanel.label(cut, names: "Beta probe with a much longer description than usual") == true)
+        #expect(SubAgentPanel.label(cut, names: "Alpha probe") == false)
+        #expect(SubAgentPanel.label("Beta…", names: "Beta probe") == nil, "too short to tell")
     }
 
     @Test func onlyWhenItIsTheLastThingOnScreen() {
