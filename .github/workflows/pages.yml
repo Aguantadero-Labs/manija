@@ -1,4 +1,6 @@
-# Puts site/ on GitHub Pages, at https://aguantadero-labs.github.io/manija/.
+# Puts site/ on GitHub Pages, at https://manija.sh/.
+# The domain is set in the repository's Settings > Pages > Custom domain, not
+# by a CNAME file: a site published by a workflow does not read one.
 # The repository's Settings > Pages > Source has to be "GitHub Actions".
 name: Pages
 

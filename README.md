@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/Aguantadero-Labs/manija/releases/latest"><b>Download</b></a>
   ·
-  <a href="https://aguantadero-labs.github.io/manija/">Website</a>
+  <a href="https://manija.sh/">Website</a>
   ·
   <a href="docs/README.md">Documentation</a>
 </p>
