@@ -566,4 +566,9 @@ The README, the website in `site/` and the workflow that publishes it.
   promises nothing. 0BSD was dropped for asking for no credit at all. Keeping
   companies from using it without a paid license was wanted but left out: no
   open source license can exclude a kind of user, so it would have meant a
-  source-available one (PolyForm Small Business or Noncommercial).
+  source-available one (PolyForm Small Business or Noncommercial). It was
+  looked at again before the first release and MIT stayed: GPL-3.0 would have
+  kept forks open, but was turned down, as were AGPL-3.0 and FSL.
+- **The name and the logo are not licensed with the code.** The README says a
+  fork needs its own name and logo and may say it is based on Manija. It is an
+  unregistered claim: no trademark has been filed.

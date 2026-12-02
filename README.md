@@ -160,3 +160,7 @@ The build is reproducible, so a download can be checked against the source.
 [MIT](LICENSE): do anything you like with it, as long as the copyright notice
 and the license stay with every copy and fork. No warranty of any kind. The
 libraries it is built on keep their own licenses.
+
+The license covers the code, not the name. "Manija" and the door knob logo are
+not licensed with it: a fork or a product built on Manija needs its own name
+and logo, and may say it is based on Manija.
