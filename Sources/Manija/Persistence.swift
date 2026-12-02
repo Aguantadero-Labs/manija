@@ -68,6 +68,8 @@ struct TabSnapshot: Codable {
     var layout: PaneSnapshot
     /// Which of its terminals had the keyboard, counting left to right, top to bottom.
     var focused: Int?
+    /// Where its dividers were.
+    var shares: SplitShares?
 }
 
 /// A terminal (`cwd`), or a split (`axis` and its two `panes`).
@@ -143,7 +145,7 @@ extension Space {
             name: name,
             emoji: emoji,
             tabs: tabs.map { tab in
-                TabSnapshot(layout: tab.root.snapshot, focused: tab.terminals.firstIndex { $0.id == tab.focusedID })
+                TabSnapshot(layout: tab.root.snapshot, focused: tab.terminals.firstIndex { $0.id == tab.focusedID }, shares: tab.shares)
             },
             activeTab: tabs.firstIndex { $0.id == activeTabID }
         )

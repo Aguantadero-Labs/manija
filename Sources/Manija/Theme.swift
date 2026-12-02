@@ -17,6 +17,8 @@ enum Theme {
     static let paneHeaderHeight: CGFloat = 30
     static let paneRadius: CGFloat = 10
     static let workPadding: CGFloat = 8
+    /// How narrow, or short, dragging a divider can make a terminal of a split.
+    static let paneMinLength: CGFloat = 120
     /// Top-left of the close button, from the window's top-left corner.
     static let trafficLights = CGPoint(x: 16, y: 18)
     /// Room the brand row leaves for the window buttons.

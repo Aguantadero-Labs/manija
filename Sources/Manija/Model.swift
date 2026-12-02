@@ -518,7 +518,21 @@ enum SplitAxis: String, Codable {
     case vertical
 }
 
-/// A tab's layout: one terminal, or two layouts sharing the space equally.
+/// Where a tab's dividers are: for each axis, the share of the room that goes
+/// to the terminals left of, or above, its divider. A tab has one divider per
+/// axis: when both columns are stacked, the lines across them move together,
+/// so its terminals stay in level rows (and the same for rows split across).
+struct SplitShares: Codable, Equatable {
+    var horizontal: CGFloat = 0.5
+    var vertical: CGFloat = 0.5
+
+    subscript(axis: SplitAxis) -> CGFloat {
+        get { axis == .horizontal ? horizontal : vertical }
+        set { if axis == .horizontal { horizontal = newValue } else { vertical = newValue } }
+    }
+}
+
+/// A tab's layout: one terminal, or two layouts sharing the space.
 indirect enum PaneNode {
     case leaf(TerminalSession)
     case split(SplitAxis, PaneNode, PaneNode)
@@ -563,24 +577,56 @@ indirect enum PaneNode {
         }
     }
 
+    /// Whether a split here divides its place along `axis`.
+    func splits(_ axis: SplitAxis) -> Bool {
+        switch self {
+        case .leaf: false
+        case let .split(own, first, second): own == axis || first.splits(axis) || second.splits(axis)
+        }
+    }
+
     /// Where each terminal goes in `rect`, with `gap` between neighbors.
-    func frames(in rect: CGRect, gap: CGFloat) -> [PaneFrame] {
+    func frames(in rect: CGRect, gap: CGFloat, shares: SplitShares) -> [PaneFrame] {
         switch self {
         case let .leaf(terminal):
             return [PaneFrame(terminal: terminal, rect: rect)]
         case let .split(axis, first, second):
-            var a = rect, b = rect
-            if axis == .horizontal {
-                a.size.width = ((rect.width - gap) / 2).rounded()
-                b.origin.x = a.maxX + gap
-                b.size.width = rect.maxX - b.minX
-            } else {
-                a.size.height = ((rect.height - gap) / 2).rounded()
-                b.origin.y = a.maxY + gap
-                b.size.height = rect.maxY - b.minY
-            }
-            return first.frames(in: a, gap: gap) + second.frames(in: b, gap: gap)
+            let (a, _, b) = Self.divide(rect, axis, gap: gap, share: shares[axis])
+            return first.frames(in: a, gap: gap, shares: shares) + second.frames(in: b, gap: gap, shares: shares)
         }
+    }
+
+    /// The gaps between neighbors in `rect`, each where its divider is dragged.
+    func dividers(in rect: CGRect, gap: CGFloat, shares: SplitShares) -> [PaneDivider] {
+        switch self {
+        case .leaf:
+            return []
+        case let .split(axis, first, second):
+            let (a, line, b) = Self.divide(rect, axis, gap: gap, share: shares[axis])
+            return [PaneDivider(axis: axis, rect: line, span: rect)]
+                + first.dividers(in: a, gap: gap, shares: shares) + second.dividers(in: b, gap: gap, shares: shares)
+        }
+    }
+
+    /// `rect` cut along `axis`: `share` of the room to the first side, then
+    /// the gap, then the rest to the second.
+    private static func divide(_ rect: CGRect, _ axis: SplitAxis, gap: CGFloat, share: CGFloat) -> (CGRect, CGRect, CGRect) {
+        let share = min(max(share, 0), 1)
+        var a = rect, line = rect, b = rect
+        if axis == .horizontal {
+            a.size.width = ((rect.width - gap) * share).rounded()
+            line.origin.x = a.maxX
+            line.size.width = gap
+            b.origin.x = line.maxX
+            b.size.width = rect.maxX - b.minX
+        } else {
+            a.size.height = ((rect.height - gap) * share).rounded()
+            line.origin.y = a.maxY
+            line.size.height = gap
+            b.origin.y = line.maxY
+            b.size.height = rect.maxY - b.minY
+        }
+        return (a, line, b)
     }
 }
 
@@ -588,6 +634,19 @@ struct PaneFrame: Identifiable {
     let terminal: TerminalSession
     let rect: CGRect
     var id: TerminalSession.ID { terminal.id }
+}
+
+/// The gap between the two sides of a split.
+struct PaneDivider {
+    let axis: SplitAxis
+    let rect: CGRect
+    /// The place the split divides.
+    let span: CGRect
+
+    /// The room the split shares out: its place less the gap, along its axis.
+    var room: CGFloat { axis == .horizontal ? span.width - rect.width : span.height - rect.height }
+    /// How much of the room the first side has.
+    var first: CGFloat { axis == .horizontal ? rect.minX - span.minX : rect.minY - span.minY }
 }
 
 /// A tab: one terminal, or up to four split two across and two down.
@@ -598,10 +657,13 @@ final class Tab: Identifiable {
     fileprivate(set) var root: PaneNode
     /// The terminal that has the keyboard while this tab shows.
     fileprivate(set) var focusedID: TerminalSession.ID
+    /// Where its dividers are, moved by dragging them.
+    var shares: SplitShares
 
-    init(root: PaneNode, focused: TerminalSession.ID? = nil) {
+    init(root: PaneNode, focused: TerminalSession.ID? = nil, shares: SplitShares = SplitShares()) {
         self.root = root
         focusedID = focused ?? root.terminals[0].id
+        self.shares = shares
     }
 
     var terminals: [TerminalSession] { root.terminals }
@@ -644,7 +706,7 @@ final class Space: Identifiable {
         self.init(name: saved.name, emoji: saved.emoji ?? Emoji.random(), controller: controller)
         for tab in saved.savedTabs {
             let root = node(restoring: tab.layout)
-            tabs.append(Tab(root: root, focused: root.terminals[safe: tab.focused ?? 0]?.id))
+            tabs.append(Tab(root: root, focused: root.terminals[safe: tab.focused ?? 0]?.id, shares: tab.shares ?? SplitShares()))
         }
         if tabs.isEmpty { newTab() }
         selectTab((tabs[safe: saved.activeTab ?? saved.activeTerminal ?? -1] ?? tabs[0]).id)
@@ -716,6 +778,9 @@ final class Space: Identifiable {
     @discardableResult
     func split(_ axis: SplitAxis) -> Bool {
         guard let tab = activeTab, tab.canSplit(axis) else { return false }
+        // The tab's first divider that way starts in the middle; a second
+        // lines up with the one already there.
+        if !tab.root.splits(axis) { tab.shares[axis] = 0.5 }
         let terminal = makeTerminal()
         tab.root = tab.root.splitting(tab.focusedID, axis, adding: terminal)
         select(terminal.id)
