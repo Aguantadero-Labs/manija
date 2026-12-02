@@ -15,7 +15,7 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
+    <string>0.1.0-alpha</string>
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
@@ -24,6 +24,20 @@
     <true/>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
+    <!-- Updates, which Sparkle does. The feed is a file of the latest release
+         on GitHub. The app is signed ad hoc, so the key below is the only
+         thing that says an update is ours: its private half is in the
+         maintainer's keychain (docs/building.md). An update is checked
+         against it before it is unpacked, and so is the feed.
+         scripts/build-app.sh takes these out of the development app. -->
+    <key>SUFeedURL</key>
+    <string>https://github.com/Aguantadero-Labs/manija/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>1/b0ecPYaeudYTuWLOk0BQNWexYP6M6RK+tEDMAlDFo=</string>
+    <key>SUVerifyUpdateBeforeExtraction</key>
+    <true/>
+    <key>SURequireSignedFeed</key>
+    <true/>
     <key>NSAppleEventsUsageDescription</key>
     <string>Programs running in Manija's terminals can use AppleScript to control other apps.</string>
     <!-- macOS asks on Manija's behalf when a program in one of its terminals

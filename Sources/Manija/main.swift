@@ -469,6 +469,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         menu(AppIdentity.name) { m in
             add(m, "About \(AppIdentity.name)", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "")
+            // Only in an app that updates itself; see Updates.
+            if let item = Updates.menuItem() { m.addItem(item) }
             m.addItem(.separator())
             add(m, "Settings…", #selector(showSettings), ",")
             m.addItem(.separator())

@@ -503,11 +503,14 @@ screens. What follows from this:
   `sha256` line is the check that says something about the source.
 - **Releases are made by hand on one Mac**, with whatever Xcode is on it.
   Nothing builds or checks a release anywhere else.
-- **No updates.** The app does not look for a new version. People download
-  again or run the installer again.
+- **Sparkle's framework is not built here.** It is the binary Sparkle
+  publishes, at the version `Package.resolved` pins, copied in untouched;
+  the package manager checks its digest. The build is reproducible in that
+  the same pin gives the same bytes, not in that anyone compiled them. It
+  carries its headers too, which nothing uses.
 - **No Homebrew cask.** Homebrew's own cask repository is dropping apps that
   do not pass Gatekeeper, so it would need the Developer ID first.
-- **The bundled licenses cover Ghostty, libghostty-spm and DisplayLink only.**
+- **The bundled licenses cover Ghostty, libghostty-spm, DisplayLink and Sparkle only.**
   The libraries and fonts Ghostty itself builds in are not covered by the
   notices the terminal package ships (its README says so); theirs are not in
   `Contents/Resources/Licenses`. A fix would start from
@@ -537,6 +540,58 @@ screens. What follows from this:
   app is signed with the matching entitlements.
 - **`--install` only looks for a running copy at the path it installs to.** A
   copy of the app started from somewhere else is not noticed.
+
+### Updates
+
+Sparkle, set up in `Sources/Manija/Updates.swift`, `Resources/Info.plist` and
+`scripts/release.sh`. The reasons are under [Decisions](#decisions).
+
+- **Nobody has seen an update on screen.** What ran: a copy of the production
+  app, changed only to keep its windows elsewhere, read a signed feed from a
+  server on the same Mac, downloaded build 46 over build 45, checked both
+  signatures and installed it when it quit, with automatic installing turned
+  on from the command line; and it refused the same zip with one byte
+  changed. What did not run: Sparkle's question at the second launch, Check
+  for Updates…, the update window, Install and Relaunch, and the switch in
+  Settings. They compile and were not looked at. The updated copy's
+  signature verified; it was not opened, so that macOS lets an updated copy
+  start without the Open Anyway steps is expected (Sparkle does not mark
+  what it downloads) and not seen.
+- **The feed has never been read from GitHub.** There is no release yet.
+  `releases/latest/download/appcast.xml` redirects twice before the file
+  comes, which Sparkle is expected to follow and has not been seen to.
+- **An update has never replaced a copy in /Applications.** The test copy
+  was in a folder of the home directory. macOS guards the apps in
+  /Applications (App Management in Privacy & Security), and whether it lets
+  an app signed ad hoc replace itself there without asking is not known.
+- **macOS asks again for the privacy permissions after each update**, as
+  after any new copy of an app signed ad hoc (see Production build). With
+  updates a click away, that is now each time.
+- **The signing key exists once, in one keychain, with no backup.** It was
+  made with `generate_keys` on the maintainer's Mac and has not been
+  exported. Erasing that Mac or its keychain loses it, and with it every
+  installed copy's updates: [building.md](building.md#updates-and-the-signing-key)
+  says what follows and how to back it up. There is no way to change keys
+  without a Developer ID.
+- **Every release goes to everyone.** There are no channels: a copy of
+  `0.1.0` is offered `0.2.0-alpha` when that is the latest release. Sparkle
+  has channels (`sparkle:channel` in the appcast and a delegate in the app)
+  if alphas should become opt-in.
+- **Nothing checks that version names go up.** The updater orders releases
+  by build number, the count of commits, and `scripts/release.sh` checks only
+  that every earlier release is behind the new commit. A lower name on a
+  later commit is offered as an update. A release from a branch that does not
+  contain the earlier tags is refused by the script, so there is no way to
+  patch an old version on the side.
+- **The update window shows no release notes.** The appcast has a link to
+  the release's page and no notes of its own; with a signed feed, notes
+  would have to be signed too.
+- **The whole zip is downloaded each time**, about 11 MB. Sparkle can make
+  delta updates; nothing here does.
+- **The appcast names the latest release only.** A copy on a macOS too old
+  for the latest release is offered nothing, not the last one it could run.
+- **The Intel half of the updater has never run**, like the rest of the Intel
+  slice.
 
 ### Distribution
 
@@ -699,6 +754,49 @@ The README, the website in `site/` and the workflow that publishes it.
   yet tried, see Production build), `notarytool` and `stapler` in
   `scripts/release.sh`, and a way to compare a signed download with a local
   build that sets the signature aside.
+- **Updates are Sparkle's work.** It is what Mac apps outside the App Store
+  use, it brings the checking, the downloading, the window and the swap of
+  the bundle, and it is MIT licensed. It is the first dependency that ships
+  as a framework beside the binary, so the binary has one search path again,
+  into its own bundle. Its framework goes in as Sparkle ships it and is not
+  signed again: every program in it comes signed ad hoc, which is what this
+  app is, and untouched bytes can be compared with Sparkle's release.
+- **An update is trusted for its EdDSA signature and nothing else.** With no
+  Developer ID the code signature says only that the bundle is whole. So the
+  app checks the zip against `SUPublicEDKey` before unpacking it
+  (`SUVerifyUpdateBeforeExtraction`) and takes no feed the key did not sign
+  (`SURequireSignedFeed`): GitHub, or whoever got into the account, can
+  withhold an update but cannot give installed copies another one, nor point
+  them elsewhere. The private key stays in the maintainer's keychain, and
+  `scripts/release.sh` stops before building when that key is not the one in
+  `Info.plist`.
+- **The appcast is a file of each release**, read at
+  `releases/latest/download/appcast.xml`. It needs no other place to publish
+  to, no branch and no website deploy, and it goes up in the same step as the
+  zip it names. The script writes it by hand instead of running Sparkle's
+  `generate_appcast`: one item, the same bytes whenever it is made.
+- **No release is marked as a pre-release on GitHub**, the ones named
+  `-alpha` and `-beta` included, and each is published as the latest.
+  `releases/latest` skips pre-releases, so the feed, `scripts/install.sh` and
+  the website's download link would all stay on an older release, or find
+  none while the first release is `0.1.0-alpha`. The name says what it is.
+- **Versions are semantic versions with a `v` tag; the build number puts
+  them in order.** `CFBundleShortVersionString` is `0.1.0-alpha`, then
+  `0.1.0`, and so on, and is what people see. Sparkle compares
+  `CFBundleVersion`, which has to be a number, so a suffix cannot go there:
+  it stays the count of commits, which goes up with every commit and so with
+  every release made from a later one. Apple describes the short version as
+  three numbers; a suffix there is fine outside the App Store.
+- **The app updates itself only where its `Info.plist` names a feed.** The
+  production app's does. `scripts/build-app.sh` takes the feed out, so the
+  development app starts no updater and shows no menu item; a bare binary has
+  no `Info.plist`. It is not tied to the bundle identifier, so a copy with
+  another identifier and its own feed can be used to test updates.
+- **Looking for updates is asked, not assumed.** Sparkle asks at the second
+  launch, and the answer is the switch in Settings. Nothing is sent but the
+  request for the feed: system profiling is off.
+- **The installer script stays.** It is still the way to a first copy that
+  macOS does not hold back; after that the app updates itself.
 - **Releases are built on the maintainer's Mac by `scripts/release.sh`**, not
   by GitHub Actions. The Xcode that decides the binary stays known, and
   nothing that signs or publishes is kept in the repository's settings.

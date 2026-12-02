@@ -25,9 +25,15 @@ macOS does not hold it back; that also means macOS checks nothing, and you are
 trusting this repository. The script is
 [short](../scripts/install.sh). Run it again to update.
 
+Installed either way, Manija then updates itself. It asks at its second
+launch whether to look for new versions by itself, and **Manija > Check for
+Updates…** looks at once. It installs only an update signed with the
+project's key. Settings (⌘,) turns the looking off.
+
 **Or build it**, which needs Xcode: `scripts/build-prod.sh --install`, as
 described in [Building](building.md#the-production-app). An app built on the Mac it runs on is
-never held back.
+never held back. A copy built this way updates itself to the released app
+like any other.
 
 To check a download against the source, build its tag with the Xcode the
 release notes name: `scripts/build-prod.sh` ends with a `sha256` line, and the

@@ -7,6 +7,8 @@ let package = Package(
     dependencies: [
         // Prebuilt libghostty (GhosttyKit.xcframework) plus AppKit/SwiftUI terminal views.
         .package(url: "https://github.com/Lakr233/libghostty-spm.git", from: "2.2.0"),
+        // The updater (Sparkle.xcframework, prebuilt) and the tools that sign a release.
+        .package(url: "https://github.com/sparkle-project/Sparkle.git", from: "2.10.1"),
     ],
     targets: [
         .executableTarget(
@@ -14,6 +16,7 @@ let package = Package(
             dependencies: [
                 .product(name: "GhosttyTerminal", package: "libghostty-spm"),
                 .product(name: "GhosttyKit", package: "libghostty-spm"),
+                .product(name: "Sparkle", package: "Sparkle"),
             ],
             path: "Sources/Manija"
         ),
