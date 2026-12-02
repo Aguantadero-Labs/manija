@@ -528,20 +528,20 @@ screens. What follows from this:
   in `scripts/release.sh` may be off on some macOS version.
 - **The installer has only been run against files on this Mac**, not against
   a GitHub release: the download, the digest check, the refusals and the copy
-  work, and the copy carries no quarantine mark. Finding the latest version
-  (it follows the redirect of `releases/latest`) has not run, and the copy it
-  installed was not opened.
+  work, and the copy carries no quarantine mark. Against the first release,
+  finding the latest version (it follows the redirect of `releases/latest`)
+  has not run, and the copy it installed was not opened.
 - **The installer's digest check guards against a damaged download only.**
   `SHA256SUMS` comes from the same release as the zip, so whoever could
   replace one could replace the other. Building the tag and comparing the
   `sha256` line is the check that says something about the source.
-- **A release's run has never happened.** The workflow ran by hand once,
-  signing with the key that was then a repository secret: the `xcode-27`
-  image and its Xcode 27.2 built the app twice alike in six minutes, and the
-  signatures were valid. Since then the key is a secret of the environment
-  `release`, which only a tag's run gets, and a run by hand signs nothing.
-  So that a tag's run gets the key, publishes, and finds its release served
-  as the latest is expected and not seen; the first release is that test.
+- **One release has been made, 0.1.0-alpha (build 62), on 2026-12-02.** Its
+  run got the key from the environment `release`, published, and found
+  `appcast.xml` and the zip served at `releases/latest/download`. Downloaded
+  from there afterwards, the zip matched `SHA256SUMS`, and the zip's and the
+  feed's signatures were valid under `SUPublicEDKey`. No installed copy has
+  read that feed yet, and none can take an update from it until a second
+  release.
 - **Taking a release back has never been tried.** `scripts/yank.sh` turns a
   published release into a draft and makes the one before it the latest;
   there has been no release to try it on. That GitHub then serves the older
@@ -601,10 +601,10 @@ Sparkle, set up in `Sources/Manija/Updates.swift`, `Resources/Info.plist` and
   installed an update when it quit and refused the same zip with one byte
   changed. Not seen: an update signed with the real key, and one with agents
   or programs running, where the quit warning should come first.
-- **The feed has never been read from GitHub.** There is no release yet.
-  `releases/latest/download/appcast.xml` redirects twice before the file
-  comes, which Sparkle is expected to follow and has not been seen to. The
-  test feed was plain http on the same machine.
+- **Sparkle has never read the feed from GitHub.** It is published, and
+  `curl` follows the redirects of `releases/latest/download/appcast.xml` to
+  it; that Sparkle does too has not been seen. The test feed was plain http
+  on the same machine.
 - **Whether macOS asks before an update replaces the copy in /Applications
   was not noted.** It guards the apps there (App Management in Privacy &
   Security). The test update went through; if it asked on the way, nobody
@@ -643,10 +643,6 @@ Sparkle, set up in `Sources/Manija/Updates.swift`, `Resources/Info.plist` and
 
 The README, the website in `site/` and the workflow that publishes it.
 
-- **No release is published.** The Download buttons on the website and the
-  link in the README go to `releases/latest`, which shows an empty page, and
-  the install command stops with "has no release yet". The website says
-  "First release coming soon". The first release closes this.
 - **The website's download link is the release page, not the zip.** A few
   lines in `site/script.js` ask GitHub's API for the latest release and, when
   there is one, show its version and point the buttons at its
