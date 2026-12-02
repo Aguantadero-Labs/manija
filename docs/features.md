@@ -55,9 +55,10 @@ What is in the code today:
   beside it before it is replaced.
 - A warning before closing a window, and before closing a terminal, tab or
   space that has a program running.
-- A warning before quitting with anything running: that programs will be
-  killed, or, when an agent is working, waiting on an answer or has sub-agents
-  running, a stronger one that lists the agents whose work will be interrupted.
+- A warning before quitting: that programs will be killed, or, when an agent
+  is working, waiting on an answer or has sub-agents running, a stronger one
+  that lists the agents whose work will be interrupted. Agents with nothing
+  under way do not count: they are resumed at the next launch.
 - A status icon on a terminal that is running a coding agent (Claude Code,
   Codex, Gemini CLI and others listed in `Sources/Manija/Agents.swift`), read
   from the process and from what its screen shows.

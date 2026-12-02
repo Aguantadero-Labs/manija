@@ -123,7 +123,8 @@ func confirmClosing(_ terminals: [TerminalSession], what: String, then close: @e
 
 /// What quitting would end, as the question to ask about it. There are two,
 /// made to look unlike each other: programs that would be killed, and agents
-/// whose work in progress would be cut off.
+/// whose work in progress would be cut off. An agent with nothing under way
+/// is neither: its conversation is what comes back at the next launch.
 struct QuitWarning: Equatable {
     var title: String
     var text: String
@@ -150,12 +151,13 @@ struct QuitCandidate: Equatable {
 }
 
 extension QuitWarning {
-    /// Nil when nothing is running. Agents with work under way make it the
-    /// agents' question, whatever else runs; otherwise it is the programs'.
+    /// Nil when nothing would be lost: nothing runs, or only agents with no
+    /// work under way. Agents with work under way make it the agents'
+    /// question, whatever else runs; otherwise it is the programs'.
     init?(_ running: [QuitCandidate]) {
-        guard !running.isEmpty else { return nil }
         let agents = running.filter(\.interrupted)
-        let programs = running.filter { !$0.interrupted }
+        let programs = running.filter { !$0.isAgent }
+        guard !agents.isEmpty || !programs.isEmpty else { return nil }
         let names = Set(programs.map(\.name).filter { !$0.isEmpty }).sorted()
         let list = names.isEmpty ? "" : " (\(names.joined(separator: ", ")))"
 
@@ -200,6 +202,7 @@ extension QuitWarning {
 
 extension TerminalSession {
     /// Nil when its shell is at its prompt: quitting ends nothing in it.
+    /// An agent is always one; whether it counts is `QuitWarning`'s to say.
     var quitCandidate: QuitCandidate? {
         if let agent {
             // What the agent called its terminal, without the mark it animates in front.
@@ -210,8 +213,8 @@ extension TerminalSession {
     }
 }
 
-/// Whether to quit: yes at once when nothing runs in `terminals`, otherwise
-/// what the person answers.
+/// Whether to quit: yes at once when quitting would lose nothing in
+/// `terminals`, otherwise what the person answers.
 @MainActor
 func confirmQuitting(_ terminals: [TerminalSession]) -> Bool {
     guard let warning = QuitWarning(terminals.compactMap(\.quitCandidate)) else { return true }

@@ -399,8 +399,8 @@ never run. What follows from this:
   naming invisible characters. If the Agents tab stops listing sub-agents or
   shows the shell's folder for an agent, `TerminalSession.readFiles` in
   `Sources/Manija/Model.swift` is the place to look.
-- **The quit warnings were not seen in a running app.** Their wording was
-  checked case by case in a script (`QuitWarning` in
+- **The quit warnings were not seen in a running app.** Their wording and
+  which terminals count are covered by `swift test` (`QuitWarning` in
   `Sources/Manija/Confirm.swift`), and the app builds, but ⌘Q was not pressed
   with programs or agents running: the two alerts, Cancel being the default on
   the agents' one, and quitting going through after "Quit" are untried. An
@@ -572,9 +572,14 @@ The README, the website in `site/` and the workflow that publishes it.
   clipboard unseen; the paste check still catches text that would run commands
   when pasted back into a terminal. Reading the clipboard stays refused. The
   settings window and the switch compile but were not tried in a running app.
-- **Quitting asks two different questions.** With only programs running
-  (an agent sitting idle, done or in error counts as one) it says they will be
-  killed, and Quit is the default button. With an agent that is working,
+- **Quitting asks two different questions.** With programs running it says
+  they will be killed, and Quit is the default button. An agent with nothing
+  under way (idle, done or in error, no sub-agents) is not a program and asks
+  nothing, because its conversation is resumed at the next launch; with only
+  such agents open, ⌘Q quits at once. That holds for every agent the app
+  recognizes, also the ones it cannot resume yet (see
+  [Agent resume](#agent-resume)) and when Resume Agents on Launch is off:
+  those quit unasked and do not come back on their own. With an agent that is working,
   stopped on a question, or has sub-agents running, it says whose work will be
   interrupted, as a critical alert that lists each one, with Cancel as the
   default so Return does not go through it. An agent "waiting" was taken to
