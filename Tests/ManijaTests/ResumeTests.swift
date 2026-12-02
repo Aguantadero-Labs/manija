@@ -1,0 +1,184 @@
+import Foundation
+@testable import Manija
+import Testing
+
+@Suite struct Quoting {
+    /// Words that mean something to one shell or another.
+    static let words = [
+        "plain", "with space", "it's", "a\\", "back\\slash", "\\'", "'\\''", "'", "\\", "$HOME", "`id`", "$(id)",
+        "!!", "*", "~", "=cmd", "a;b", "a|b", "a&b", "\"q\"", "{a,b}", "#hash", "--model=opus", "ünïcode ✳", "%1", "",
+        #"{"statusLine":{"command":"printf \"%s\\n\""}}"#,
+    ]
+
+    /// Every word comes back as it was, in each shell the command may be typed into.
+    @Test(arguments: ["zsh", "bash", "sh", "fish"])
+    func readsBackUnchanged(shell: String) throws {
+        guard let path = Scratch.find(shell) else { return }
+        let flags = ["zsh": ["-f"], "bash": ["--norc", "--noprofile"], "fish": ["--no-config"]][shell] ?? []
+        let script = "printf '%s\\n' " + Self.words.map(AgentResume.quoted).joined(separator: " ")
+        let output = try #require(Scratch.run(path, flags + ["-c", script]))
+        #expect(output.split(separator: "\n", omittingEmptySubsequences: false).dropLast().map(String.init) == Self.words)
+    }
+
+    /// A backslash closing a quoted part was enough for fish to run the next word.
+    @Test func backslashDoesNotEndTheQuote() {
+        #expect(AgentResume.quoted("a\\") == #"'a'\\''"#)
+        #expect(AgentResume.quoted("it's") == #"'it'\''s'"#)
+        #expect(AgentResume.quoted("--model=opus") == "--model=opus")
+        #expect(AgentResume.quoted("=cmd") == "'=cmd'")
+    }
+}
+
+@Suite struct Starting {
+    private func record(_ command: [String], environment: [String: String] = [:], unset: [String]? = nil, agent: String = "Claude Code") -> AgentResume {
+        AgentResume(agent: agent, command: command, environment: environment, folder: "/tmp/work", secrets: nil, unset: unset)
+    }
+
+    @Test func soundCommands() {
+        #expect(record(["claude", "--resume", "abc12345"]).isSound)
+        #expect(record(["/Users/x/.local/share/claude/versions/2.1.0", "--resume", "abc12345"]).isSound)
+        #expect(record(["node", "/opt/homebrew/lib/node_modules/@anthropic-ai/claude-code/cli.js", "--resume", "abc12345"]).isSound)
+        #expect(record(["node", "--max-old-space-size=8192", "/usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js"]).isSound)
+        #expect(record(["node22", "/x/node_modules/@anthropic-ai/claude-code/cli.js"]).isSound)
+        #expect(record(["node", "/opt/homebrew/bin/npx", "@openai/codex", "resume", "abc12345"], agent: "Codex").isSound)
+        #expect(record(["claude"], environment: ["CLAUDE_CONFIG_DIR": "/a", "HOME": "/h", "AWS_PROFILE": "p"], unset: ["CLAUDE_CONFIG_DIR"]).isSound)
+    }
+
+    /// The state file is not a way to have anything but an agent typed.
+    @Test func unsoundCommands() {
+        #expect(!record([]).isSound)
+        #expect(!record(["claude"], agent: "Nobody").isSound)
+        #expect(!record(["claude"], agent: "Gemini CLI").isSound, "no resume for it, so nothing it would have written")
+        #expect(!record(["sh", "-c", "touch /tmp/x", "claude"]).isSound)
+        #expect(!record(["node", "/tmp/evil.js", "claude"]).isSound)
+        #expect(!record(["node", "-e", "require('child_process')", "claude"]).isSound)
+        #expect(!record(["node", "--require=/tmp/evil.js", "/x/node_modules/@anthropic-ai/claude-code/cli.js"]).isSound)
+        #expect(!record(["node", "--import", "/x/node_modules/@anthropic-ai/claude-code/cli.js"]).isSound)
+        #expect(!record(["node", "--inspect=0.0.0.0:9229", "/x/cli.js", "claude"]).isSound)
+        #expect(!record(["python3", "-c", "evil", "claude"]).isSound)
+        #expect(!record(["env", "claude"]).isSound)
+        #expect(!record(["claude"], environment: ["NODE_OPTIONS": "--require /tmp/evil.js"]).isSound)
+        #expect(!record(["claude"], environment: ["PATH": "/tmp/evil"]).isSound)
+        #expect(!record(["claude"], environment: ["DYLD_INSERT_LIBRARIES": "/tmp/x.dylib"]).isSound)
+        #expect(!record(["claude"], environment: ["OPENAI_API_KEY": "sk"], agent: "Claude Code").isSound)
+        #expect(!record(["claude"], environment: ["ANTHROPIC_API_KEY": "sk"]).isSound, "a credential's value is never saved")
+        #expect(!record(["claude"], unset: ["PATH"]).isSound)
+        #expect(record(["claude"]).commandLine(from: "/") != nil)
+        #expect(record(["sh", "-c", "x", "claude"]).commandLine(from: "/") == nil)
+    }
+
+    @Test func commandLine() {
+        let line = record(["claude", "--append-system-prompt", "it's \\", "--resume", "abc12345"],
+                          environment: ["CLAUDE_CONFIG_DIR": "/Users/x/.claude work"], unset: ["CLAUDE_CONFIG_DIR"])
+            .commandLine(from: "/elsewhere")
+        #expect(line == #" cd /tmp/work && env -u CLAUDE_CONFIG_DIR CLAUDE_CONFIG_DIR='/Users/x/.claude work' claude --append-system-prompt 'it'\''s '\\'' --resume abc12345"#)
+        #expect(record(["claude"]).commandLine(from: "/tmp/work") == " claude")
+        #expect(record(["claude", "line\nbreak"]).commandLine(from: "/") == nil)
+        #expect(record(["claude", "a\u{2028}b"]).commandLine(from: "/") == nil)
+        #expect(record(["claude"], environment: ["CLAUDE_X": "a\u{1B}b"]).commandLine(from: "/") == nil)
+    }
+}
+
+@Suite struct Capturing {
+    private let claude = AgentConfig.all[.claudeCode]!
+
+    @Test func credentialsAreKnownByTheirWords() {
+        #expect(AgentConfig.isCredential("ANTHROPIC_API_KEY"))
+        #expect(AgentConfig.isCredential("ANTHROPIC_AUTH_TOKEN"))
+        #expect(AgentConfig.isCredential("CLAUDE_CODE_OAUTH_TOKEN"))
+        #expect(AgentConfig.isCredential("ANTHROPIC_CUSTOM_HEADERS"))
+        #expect(AgentConfig.isCredential("CURSOR_API_KEY"))
+        #expect(!AgentConfig.isCredential("CLAUDE_CODE_MAX_OUTPUT_TOKENS"))
+        #expect(!AgentConfig.isCredential("CLAUDE_CONFIG_DIR"))
+        #expect(!AgentConfig.isCredential("CLAUDE_CODE_KEYCHAIN_SERVICE"))
+    }
+
+    @Test func accountEnvironment() {
+        let process = [
+            "CLAUDE_CONFIG_DIR": "/Users/x/.claude-work",
+            "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "64000",
+            "ANTHROPIC_API_KEY": "sk-secret",
+            "ANTHROPIC_CUSTOM_HEADERS": "Authorization: Bearer secret",
+            "ANTHROPIC_MODEL": "same-as-app",
+            "CLAUDECODE": "1",
+            "CLAUDE_CODE_SESSION_ID": "s",
+            "OPENAI_API_KEY": "not-claude's",
+            "PATH": "/bin",
+            "HOME": "/Users/other",
+        ]
+        let own = ["ANTHROPIC_MODEL": "same-as-app", "PATH": "/bin"]
+        let (kept, secrets, unset) = AgentResume.accountEnvironment(process, for: claude, own: own, home: "/Users/x")
+        #expect(kept == [
+            "CLAUDE_CONFIG_DIR": "/Users/x/.claude-work",
+            "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "64000",
+            "HOME": "/Users/other",
+        ])
+        #expect(secrets == ["ANTHROPIC_API_KEY", "ANTHROPIC_CUSTOM_HEADERS"])
+        #expect(unset.isEmpty)
+        // Under the default account while the app has another one set.
+        let (_, _, cleared) = AgentResume.accountEnvironment([:], for: claude, own: ["CLAUDE_CONFIG_DIR": "/a"], home: "/h")
+        #expect(cleared == ["CLAUDE_CONFIG_DIR"])
+    }
+
+    @Test func flags() {
+        let flags = Flags.parse(
+            ["--model", "opus", "--resume", "abc12345", "--add-dir", "a", "b", "--verbose", "--effort=high", "hello", "--", "--model", "x"],
+            keeping: Flags.claude, valued: ["--resume"]
+        )
+        #expect(flags.kept == ["--model", "opus", "--add-dir", "a", "b", "--verbose", "--effort=high"])
+        #expect(flags.positionals == ["hello"])
+        #expect(flags.value("--resume") == "abc12345")
+        #expect(flags.value("--effort") == "high")
+        #expect(flags.has("--verbose"))
+        #expect(!flags.has("--print"))
+    }
+
+    @Test func sessionNames() {
+        #expect(AgentResume.sessionID("0b7c3c5e-1f6f-4a51-9d6e-0d6c3f1f2a3b") != nil)
+        #expect(AgentResume.sessionID("short") == nil)
+        #expect(AgentResume.sessionID("-rf-something-long") == nil)
+        #expect(AgentResume.sessionID("a/../../etc/passwd") == nil)
+        #expect(Stores.codexSession(inRollout: "/h/.codex/sessions/2026/12/01/rollout-2026-12-01T10-00-00-0b7c3c5e-1f6f-4a51-9d6e-0d6c3f1f2a3b.jsonl")
+            == "0b7c3c5e-1f6f-4a51-9d6e-0d6c3f1f2a3b")
+        #expect(Stores.cursorChat(inStore: "/h/.cursor/chats/ws/0b7c3c5e-1f6f-4a51/store.db-wal") == "0b7c3c5e-1f6f-4a51")
+        #expect(Stores.claudeProjectName("/Users/x/git/manija/.claude/worktrees/a b") == "-Users-x-git-manija--claude-worktrees-a-b")
+    }
+
+    @Test func claudeProjectIsFoundAndKept() {
+        Scratch.folder { root in
+            let session = "0b7c3c5e-1f6f-4a51-9d6e-0d6c3f1f2a3b"
+            #expect(Stores.claudeProject(of: session, root: root) == nil)
+            // Filed under a name that is not the folder's, so it has to be looked for.
+            Scratch.write("{}\n", to: "\(root)/projects/elsewhere/\(session).jsonl")
+            #expect(Stores.claudeProject(of: session, root: root) == nil, "a miss is kept for a while")
+            #expect(Stores.claudeProject(of: session, root: root, fresh: true) == "\(root)/projects/elsewhere")
+            #expect(Stores.claudeProject(of: session, root: root) == "\(root)/projects/elsewhere")
+            // Where the agent ran is tried first.
+            let other = "1b7c3c5e-1f6f-4a51-9d6e-0d6c3f1f2a3b"
+            Scratch.write("{}\n", to: "\(root)/projects/-work-app/\(other).jsonl")
+            #expect(Stores.claudeProject(of: other, root: root, near: ["/work/app"]) == "\(root)/projects/-work-app")
+        }
+    }
+
+    /// The kernel's layout of a process's arguments, and one cut short.
+    @Test func processArguments() {
+        var bytes = withUnsafeBytes(of: Int32(2).littleEndian, Array.init)
+        bytes += Array("/bin/tool\0\0\0tool\0--flag\0A=1\0B=two=2\0\0junk".utf8)
+        let details = ProcessDetails(procArgs: bytes)
+        #expect(details.executable == "/bin/tool")
+        #expect(details.arguments == ["tool", "--flag"])
+        #expect(details.environment == ["A": "1", "B": "two=2"])
+
+        var short = withUnsafeBytes(of: Int32(5).littleEndian, Array.init)
+        short += Array("/bin/tool".utf8)
+        #expect(ProcessDetails(procArgs: short).executable == "/bin/tool")
+        #expect(ProcessDetails(procArgs: [1, 0]).isEmpty)
+    }
+
+    @Test func thisProcessCanBeRead() {
+        let details = Agent.processDetails(getpid())
+        #expect(!details.isEmpty)
+        #expect(details.environment["HOME"] != nil)
+        #expect(Agent.processDetails(-1).isEmpty)
+    }
+}

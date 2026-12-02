@@ -17,6 +17,16 @@ let package = Package(
             ],
             path: "Sources/Manija"
         ),
+        // `swift test`: the app's logic that needs no window. `swift build`
+        // and the production build leave it out.
+        .testTarget(
+            name: "ManijaTests",
+            dependencies: [
+                "Manija",
+                .product(name: "GhosttyTerminal", package: "libghostty-spm"),
+            ],
+            path: "Tests/ManijaTests"
+        ),
     ],
     swiftLanguageModes: [.v5]
 )
