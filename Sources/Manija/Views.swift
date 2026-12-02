@@ -24,7 +24,7 @@ struct WindowContent: View {
                     .frame(width: store.sidebarWidth)
                 theme.border.frame(width: 1)
                     .overlay {
-                        EdgeResizer(width: store.sidebarWidth, grows: 1, range: Theme.sidebarMinWidth ... Theme.sidebarMaxWidth) {
+                        EdgeResizer(length: store.sidebarWidth, grows: 1, range: Theme.sidebarMinWidth ... Theme.sidebarMaxWidth) {
                             store.sidebarWidth = $0
                         }
                     }
@@ -34,7 +34,7 @@ struct WindowContent: View {
             if store.panelShown {
                 theme.border.frame(width: 1)
                     .overlay {
-                        EdgeResizer(width: store.panelWidth, grows: -1, range: Theme.panelMinWidth ... Theme.panelMaxWidth) {
+                        EdgeResizer(length: store.panelWidth, grows: -1, range: Theme.panelMinWidth ... Theme.panelMaxWidth) {
                             store.panelWidth = $0
                         }
                     }
@@ -53,30 +53,34 @@ struct WindowContent: View {
 
 // MARK: - Sidebar
 
-/// The edge between a side panel and the work area: a strip wider than the
-/// 1pt line, dragged to resize the panel. `grows`: 1 when dragging right
-/// widens it (the sidebar), -1 when dragging left does (the right panel).
+/// An edge dragged to move it: between a side panel and the work area, or
+/// between the two sides of a split. A strip wider than the line it is on.
+/// `length`: of the part it resizes, along `axis`. `grows`: 1 when dragging
+/// right or down lengthens that part (the sidebar, a split's first side), -1
+/// when dragging left does (the right panel).
 struct EdgeResizer: View {
-    let width: CGFloat
+    var axis: Axis = .horizontal
+    let length: CGFloat
     let grows: CGFloat
     let range: ClosedRange<CGFloat>
     let resize: (CGFloat) -> Void
-    /// The width when the drag began.
+    /// The length when the drag began.
     @State private var origin: CGFloat?
 
     var body: some View {
         Color.clear
-            .frame(width: 9)
+            .frame(width: axis == .horizontal ? 9 : nil, height: axis == .vertical ? 9 : nil)
             .contentShape(Rectangle())
             .onHover { inside in
-                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+                if inside { (axis == .horizontal ? NSCursor.resizeLeftRight : .resizeUpDown).push() } else { NSCursor.pop() }
             }
             .gesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .global)
                     .onChanged { drag in
-                        let start = origin ?? width
+                        let start = origin ?? length
                         origin = start
-                        resize(min(max(start + grows * drag.translation.width, range.lowerBound), range.upperBound))
+                        let moved = axis == .horizontal ? drag.translation.width : drag.translation.height
+                        resize(min(max(start + grows * moved, range.lowerBound), range.upperBound))
                     }
                     .onEnded { _ in origin = nil }
             )
@@ -550,12 +554,13 @@ struct WorkArea: View {
             // Each is placed by its tab's layout rather than nested in it, so
             // a split moves a terminal without rebuilding its view.
             GeometryReader { geometry in
+                let area = CGRect(origin: .zero, size: geometry.size)
                 ZStack(alignment: .topLeading) {
                     // One list of every terminal, by its own id alone: one
                     // moved to another space is still the same view.
                     let placed = store.spaces.flatMap { space in
                         space.tabs.flatMap { tab in
-                            tab.root.frames(in: CGRect(origin: .zero, size: geometry.size), gap: Theme.workPadding)
+                            tab.root.frames(in: area, gap: Theme.workPadding, shares: tab.shares)
                                 .map { (space: space, tab: tab, pane: $0) }
                         }
                     }
@@ -573,12 +578,36 @@ struct WorkArea: View {
                         .opacity(shown ? 1 : 0)
                         .allowsHitTesting(shown)
                     }
+                    if let tab = store.activeSpace?.activeTab {
+                        SplitDividers(tab: tab, area: area)
+                    }
                     if store.activeSpace?.activeTerminal == nil {
                         EmptyState(store: store)
                     }
                 }
             }
             .padding(Theme.workPadding)
+        }
+    }
+}
+
+/// The gaps between a tab's terminals, dragged to move its dividers. Either
+/// line across a stacked column moves the tab's one divider that way, so the
+/// line across the other column follows.
+struct SplitDividers: View {
+    let tab: Tab
+    let area: CGRect
+
+    var body: some View {
+        let dividers = tab.root.dividers(in: area, gap: Theme.workPadding, shares: tab.shares).filter { $0.room > 0 }
+        ForEach(dividers.indices, id: \.self) { index in
+            let divider = dividers[index]
+            let least = min(Theme.paneMinLength, divider.room / 2)
+            EdgeResizer(axis: divider.axis == .horizontal ? .horizontal : .vertical, length: divider.first, grows: 1, range: least ... divider.room - least) {
+                tab.shares[divider.axis] = $0 / divider.room
+            }
+            .frame(width: divider.rect.width, height: divider.rect.height)
+            .offset(x: divider.rect.minX, y: divider.rect.minY)
         }
     }
 }

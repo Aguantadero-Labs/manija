@@ -18,6 +18,10 @@ What is in the code today:
   new tab, its shell and screen as they were.
 - Tabs are reordered by dragging them along the tab bar, or by dragging a
   terminal over another row of its space in the sidebar.
+- Splits are resized by dragging the gap between terminals. A tab has one
+  divider each way: with both columns split down, the line across them moves
+  as one, so the rows stay level. Where the dividers are is saved with the
+  tab.
 - A window comes back on the desktop (the Space of Mission Control) it was on
   at the last quit, if that desktop is still there, and on the one in front
   otherwise.

@@ -65,12 +65,6 @@ no buttons and the gap stays. Hiding and showing the sidebar compiles but was
 not tried in a running app. Suggested fix: have the window tell its state when
 it enters and leaves full screen, and drop the inset then.
 
-#### Splits are always half and half
-
-A split divides its tab equally and has no divider to drag
-(`PaneNode.frames` in `Sources/Manija/Model.swift`). A tab splits at most
-once across and once down, by design.
-
 #### A terminal's screen and scrollback do not come back
 
 A restored terminal is a new shell in the old folder. Only an agent's
@@ -455,7 +449,10 @@ screens. What follows from this:
   used by hand: dragging the window by the lower part of the tab bar; dragging
   the sidebar's and the right panel's edges; the emoji popover; the right
   panel's rows, toggle and shortcut; expanding a file in the Git tab; the
-  agent wording of the close warning.
+  agent wording of the close warning; dragging the dividers between a tab's
+  terminals, which was driven in the VM (both dividers, the 120pt stop, and
+  the places coming back after a restart) but whose resize pointer was not
+  seen.
 - **The audit of December 2026 was tested, not run in the app.** Its changes
   compile and `swift test` covers their logic, but no window was opened with
   them: the state saved in the background when the app goes to the back
@@ -788,6 +785,12 @@ The README, the website in `site/` and the workflow that publishes it.
   and Mission Control, the "space — app" name as a whole. Emptying it gives
   the window back the app's name.
 - **A tab splits at most once each way.** No deeper layouts.
+- **A tab has one divider each way, not one per split.** With both columns
+  split down, dragging the line across either moves both, so the terminals
+  stay in level rows; the same goes for two rows split across. A tab's first
+  split each way starts at half, and a second one lines up with the first
+  (`SplitShares` in `Sources/Manija/Model.swift`). A drag stops 120pt short
+  of either edge (`Theme.paneMinLength`).
 - **The window drags by the whole height of its top bars** through
   `sendEvent`. A toolbar would have made the title bar taller, but it took the
   clicks meant for the tabs.
