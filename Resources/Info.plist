@@ -67,7 +67,7 @@
     <string>A program running in Manija wants to use files on a removable volume.</string>
     <key>NSFileProviderDomainUsageDescription</key>
     <string>A program running in Manija wants to use files kept by a cloud storage provider.</string>
-    <!-- What a space dragged in the sidebar carries. -->
+    <!-- What a space, and a terminal, dragged in the sidebar carry. -->
     <key>UTExportedTypeDeclarations</key>
     <array>
         <dict>
@@ -75,6 +75,16 @@
             <string>dev.manija.space</string>
             <key>UTTypeDescription</key>
             <string>Manija space</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.data</string>
+            </array>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>dev.manija.terminal</string>
+            <key>UTTypeDescription</key>
+            <string>Manija terminal</string>
             <key>UTTypeConformsTo</key>
             <array>
                 <string>public.data</string>

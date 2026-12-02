@@ -90,10 +90,68 @@ was on screen, and any other program that was running, are gone.
 
 The window stays open with nothing in it. Cmd+W then closes it.
 
-#### Pressing on a tab and dragging moves the window
+#### Dragging tabs and terminals: what was tried, and its limits
 
-The whole tab bar drags the window (`MainWindow.sendEvent` in
-`Sources/Manija/main.swift`), so tabs cannot be reordered by dragging.
+Reordering tabs along the bar (`MainWindow.dragsTab` in
+`Sources/Manija/main.swift`, `WindowState.dragTab` in
+`Sources/Manija/Model.swift`) was used by hand once, on macOS 27. Reordering
+them from the sidebar and dragging a terminal onto another space (`SpaceDrop`
+in `Sources/Manija/Views.swift`, `WindowState.moveTerminal`) compile and were
+not confirmed. What to look at first if one misbehaves:
+
+- A tab's drag is followed by the window, from the frames each tab reports
+  (`WindowState.tabFrames`). The top of a tab is inside AppKit's title bar,
+  which drags the window before the app hears of the press, so the window is
+  made unmovable while the pointer is over a tab (`WindowState.onTabHover`).
+  If that hover were missed, a press on a tab would move the window instead.
+- A moved terminal keeps its view because the work area lists every terminal
+  by its own id (`WorkArea`); were it rebuilt, its screen would come back blank.
+
+Known limits:
+
+- A tab only moves within its bar: it cannot be dragged to another space or
+  out into a window of its own, and the bar does not scroll while dragging.
+- A terminal dragged in the sidebar always lands as a new last tab of the
+  space, whatever row it is let go on. It cannot be dropped into a split or
+  onto a space of another window. Within its own space, dragging it over
+  another row reorders the tabs.
+- A terminal dragged out of a split leaves the split; its neighbors take the
+  room.
+
+#### Nothing can be dragged from one window to another
+
+A terminal, a tab or a space dragged out of its window lands nowhere: a
+terminal moves only between the spaces of its own window, a tab only along its
+own bar, a space only within its own sidebar. This affects anyone who keeps
+several windows and wants to regroup work across them; today the terminal has
+to be closed and started again in the other window. Where a fix would start:
+each window has its own libghostty app (`WindowState.controller` in
+`Sources/Manija/Model.swift`), which is what its terminals take their colors
+from, and a terminal is made for one of them, so moving one across windows
+means either re-homing its surface or sharing one controller between windows.
+After that, the drop side is `SpaceDrop` in `Sources/Manija/Views.swift`,
+which looks the dragged terminal up in its own window's state only, and
+`WindowState.moveTerminal`, which would have to take a terminal from another
+window's space.
+
+#### A window's desktop is remembered through calls macOS does not document
+
+AppKit cannot say which desktop a window is on or put it on one, so
+`Desktops` in `Sources/Manija/Desktops.swift` uses the window server's own
+calls (`CGSCopyManagedDisplaySpaces`, `CGSCopySpacesForWindows`,
+`CGSMoveWindowsToManagedSpace`), looked up by name. On macOS 27 an invisible
+test window was read, moved to another desktop and back with them. If a
+release drops or changes them, windows open on the desktop in front as
+before. Not tried: in the app itself across a quit; across a restart of the
+Mac (desktops are saved by the name macOS keeps for them, which is taken to
+last); with several displays. Known limits:
+
+- The window opens on the desktop in front and then goes to its own, so it
+  can be seen for a moment.
+- The window that had the keyboard at the last quit is brought forward last,
+  and macOS may switch to its desktop when it is.
+- A window in full screen, or set to show on all desktops, is saved without a
+  desktop and comes back on the one in front.
 
 ### Agent status
 
@@ -304,7 +362,7 @@ never run. What follows from this:
   type for reordering spaces and the reset of a drag dropped outside the
   sidebar; and the privacy descriptions in `Info.plist`. If dragging a
   space no longer reorders the list, the drag type
-  (`SpaceDragItem` in `Sources/Manija/Views.swift`) is the place to look.
+  (`DragItem` in `Sources/Manija/Views.swift`) is the place to look.
 - **Interactions added without being clicked through.** These compile and, where
   noted in their commits, were rendered or driven by a script, but were not
   used by hand: dragging the window by the lower part of the tab bar; dragging
@@ -435,7 +493,14 @@ The README, the website in `site/` and the workflow that publishes it.
   starts puts the real email back, so every picture with the usage card in
   it is looked at before it is kept, and the film has the label painted
   over in each frame.
-
+- **A press on a tab that moves reorders the tab; anywhere else on the bar it
+  still drags the window.** The window follows the press itself rather than
+  using drag and drop: the bar is inside the title bar, where AppKit and
+  `MainWindow.sendEvent` both take a moving press for a window drag before
+  any view could start one.
+- **A terminal moved to another space becomes a tab there and does not take
+  the window to that space.** The space it lands in will show it next; the one
+  in front stays in front.
 - **An agent's row leads with its terminal's title, not the agent's name.**
   Ten Claude Code agents all said "Claude Code" first, and what tells them
   apart is what each is doing. The title is `TerminalViewState.tabTitle`
