@@ -29,10 +29,15 @@ What is in the code today:
   the pointer is over the list. A row is three lines: the terminal's title,
   the same one its tab and the sidebar show (what the agent says it is doing,
   when it titles its terminal; "Terminal" until a title is set), with the
-  status beside it; the folder; and badges, each an icon and a word, for the
-  space, the agent and its mode. Under a Claude Code agent are the sub-agents it
-  has running; a click on one has Claude Code show it in its terminal, and a
-  click on the agent brings its main conversation back. Its Processes tab
+  status beside it; the folder, after a folder icon or, in a git worktree, a
+  branch icon (its tooltip names the repository), and selectable to be
+  copied while a plain click still picks the row; and badges, each an icon
+  and a word, for the space, the agent and its mode. The agent's icon is the
+  mark of the company or project behind it, in the badge's own tone; Crush,
+  the one without a mark, keeps the sparkles symbol. Under a Claude Code, Codex, OpenCode or Pi
+  agent are the sub-agents it has running; a click on one has the agent show
+  it in its terminal (Pi has no view of them, so its terminal is shown), and
+  a click on the agent brings its main conversation back. Its Processes tab
   lists every other program running in the foreground of one of the window's
   terminals (not a shell at its prompt), with its command line and how long it
   has run. A click on either goes to the terminal. Its Git tab shows
@@ -73,7 +78,8 @@ What is in the code today:
 - A usage card at the bottom of the Agents tab: for each account the window's
   agents run under (ten agents on two logins are two accounts), how much of
   the plan's session and weekly limits is used and when each resets. It folds
-  to one line with each account's session figure. Claude Code and Codex for
+  to one line with each account's session figure, each agent shown by its
+  mark. Claude Code and Codex for
   now. It is read once for the whole app, every two minutes while a card is on
   screen. Settings (⌘,) has a switch, on by default; off, the card is gone and
   nothing is read.

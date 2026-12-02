@@ -34,6 +34,19 @@ struct AgentMode: Equatable {
     let label: String
 }
 
+/// What a screen or a file says of an agent's mode.
+enum ModeReading: Equatable {
+    /// Nothing either way.
+    case unknown
+    /// That it is in none: it works the way it does by default.
+    case none
+    case mode(AgentMode)
+
+    var mode: AgentMode? {
+        if case let .mode(mode) = self { mode } else { nil }
+    }
+}
+
 /// How one agent says which mode it is in. Supporting another agent is one
 /// more of these in `ModeSpec.all`.
 struct ModeSpec {
@@ -41,6 +54,9 @@ struct ModeSpec {
     /// lower case, whose first group is the mode's name. Compiled once, as
     /// it is matched twice a second.
     let shown: NSRegularExpression
+    /// A line its screen has whenever its own view is up, in a mode or not.
+    /// Seen without a mode, it says the agent is in none.
+    let footer: NSRegularExpression?
     /// Whether its screen names the mode all the time. If so, a screen
     /// without it has something drawn over it and the last one read stands;
     /// if not, it means the mode the agent was started in.
@@ -50,13 +66,22 @@ struct ModeSpec {
     var options: [String: [String: String]] = [:]
     /// What its names come to. One not listed is a mode of its own.
     var kinds: [String: AgentMode.Kind]
+    /// The mode its session's file says it is in, for an agent that writes
+    /// it there and does not show it. Believed over the command line, which
+    /// a change made since leaves behind.
+    var stored: ((_ file: String) -> ModeReading)?
 
     /// The patterns are the app's own; a test compiles every one.
-    init(shown: String, alwaysShown: Bool = true, options: [String: [String: String]] = [:], kinds: [String: AgentMode.Kind]) {
+    init(
+        shown: String, footer: String? = nil, alwaysShown: Bool = true, options: [String: [String: String]] = [:],
+        kinds: [String: AgentMode.Kind], stored: ((_ file: String) -> ModeReading)? = nil
+    ) {
         self.shown = try! NSRegularExpression(pattern: shown)
+        self.footer = footer.map { try! NSRegularExpression(pattern: $0) }
         self.alwaysShown = alwaysShown
         self.options = options
         self.kinds = kinds
+        self.stored = stored
     }
 
     static let all: [Agent: ModeSpec] = [
@@ -69,21 +94,26 @@ struct ModeSpec {
             ]
         ),
         // Only plan mode is on its screen: "Plan mode (shift+tab to cycle)".
-        // How it asks for approval is set when it starts, or by `/approvals`.
+        // Its permissions are set when it starts, or by `/permissions`, and
+        // written to its rollout as soon as they change.
         .codex: ModeSpec(
             shown: #"\b(\w+) mode \((?:shift\+|⇧ ?)tab to cycle\)"#,
             alwaysShown: false,
             options: [
-                "--yolo": ["": "yolo"],
-                "--dangerously-bypass-approvals-and-sandbox": ["": "yolo"],
+                "--yolo": ["": "full access"],
+                "--dangerously-bypass-approvals-and-sandbox": ["": "full access"],
                 "--full-auto": ["": "full auto"],
+                "--approve-for-me": ["": "approve for me"],
                 "--ask-for-approval": Self.codexApprovals,
                 "-a": Self.codexApprovals,
+                "--sandbox": ["read-only": "read only"],
+                "-s": ["read-only": "read only"],
             ],
             kinds: [
-                "plan": .plan, "untrusted": .manual, "on request": .auto, "on failure": .auto,
-                "never asks": .auto, "full auto": .auto, "yolo": .unrestricted,
-            ]
+                "plan": .plan, "read only": .manual, "untrusted": .manual, "on failure": .auto, "never asks": .auto,
+                "approve for me": .auto, "full auto": .auto, "no sandbox": .auto, "full access": .unrestricted,
+            ],
+            stored: CodexSettings.mode(inRollout:)
         ),
         // Under its prompt: "Build · <model>", or "Plan auto · <model>" when
         // it accepts permissions by itself. Agents can be added and renamed.
@@ -92,29 +122,32 @@ struct ModeSpec {
             kinds: ["plan": .plan, "plan auto": .plan, "build": .manual, "build auto": .auto]
         ),
         // It has no modes of its own. Its plan-mode extension adds `--plan`
-        // and a "⏸ plan" in the footer.
+        // and a "⏸ plan" in the footer, whose line of context use
+        // ("12.5%/200k") is always there.
         .pi: ModeSpec(
             shown: #"⏸ (plan)\b"#,
-            alwaysShown: false,
+            footer: #"\d%/\d"#,
             options: ["--plan": ["": "plan"]],
             kinds: ["plan": .plan]
         ),
     ]
 
-    private static let codexApprovals = [
-        "untrusted": "untrusted", "on-request": "on request", "on-failure": "on failure", "never": "never asks",
-    ]
+    /// Asking on request is what it does by default.
+    private static let codexApprovals = ["untrusted": "untrusted", "on-failure": "on failure", "never": "never asks"]
 
     /// The mode on screen, given its last lines in lower case. The lowest
     /// line that names one is the agent's own; any above it are transcript.
-    func read(_ lines: [String]) -> AgentMode? {
-        for line in lines.reversed() {
-            let all = NSRange(line.startIndex..., in: line)
-            guard let match = shown.firstMatch(in: line, range: all), match.numberOfRanges > 1,
-                  let name = Range(match.range(at: 1), in: line) else { continue }
-            return mode(named: String(line[name]))
+    func read(_ lines: [String]) -> ModeReading {
+        func matches(_ pattern: NSRegularExpression, _ line: String) -> NSTextCheckingResult? {
+            pattern.firstMatch(in: line, range: NSRange(line.startIndex..., in: line))
         }
-        return nil
+        for line in lines.reversed() {
+            guard let match = matches(shown, line), match.numberOfRanges > 1,
+                  let name = Range(match.range(at: 1), in: line) else { continue }
+            return .mode(mode(named: String(line[name])))
+        }
+        if let footer, lines.contains(where: { matches(footer, $0) != nil }) { return .none }
+        return .unknown
     }
 
     /// The mode a command line starts it in: the last option to set one.
@@ -131,7 +164,59 @@ struct ModeSpec {
         return found
     }
 
-    private func mode(named name: String) -> AgentMode {
+    func mode(named name: String) -> AgentMode {
         AgentMode(kind: kinds[name] ?? .other, label: name)
+    }
+}
+
+/// The permissions Codex writes to a rollout: with each turn
+/// (`turn_context`), and as soon as `/permissions` changes them
+/// (`thread_settings_applied`).
+enum CodexSettings {
+    private static let read = FileMemo<ModeReading>()
+
+    static func mode(inRollout path: String) -> ModeReading {
+        read.value(for: path) { path in
+            for line in lastLines(of: path, bytes: 256 << 10) {
+                let applied = line.contains(#""type":"thread_settings_applied""#)
+                guard applied || line.contains(#""type":"turn_context""#),
+                      let entry = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                      let payload = entry["payload"] as? [String: Any] else { continue }
+                let settings = applied ? payload["thread_settings"] as? [String: Any] ?? [:] : payload
+                return mode(settings)
+            }
+            return .unknown
+        } ?? .unknown
+    }
+
+    /// What its presets come to: Read Only, the default (ask, writing in
+    /// the workspace), Approve for me (a reviewer answers instead), and Full
+    /// Access (no sandbox, nothing asked).
+    static func mode(_ settings: [String: Any]) -> ModeReading {
+        let approval = settings["approval_policy"] as? String
+        let reviewer = settings["approvals_reviewer"] as? String
+        let profile = settings["permission_profile"] as? [String: Any]
+        let sandbox = (settings["sandbox_policy"] as? [String: Any])?["type"] as? String
+        guard approval != nil || profile != nil || sandbox != nil else { return .unknown }
+        let entries = (profile?["file_system"] as? [String: Any])?["entries"] as? [[String: Any]]
+        let writes = entries.map { $0.contains { $0["access"] as? String == "write" } }
+
+        let name: String
+        if profile?["type"] as? String == "disabled" || sandbox == "danger-full-access" {
+            name = approval == "never" ? "full access" : "no sandbox"
+        } else if reviewer == "auto_review" {
+            name = "approve for me"
+        } else if approval == "never" {
+            name = "never asks"
+        } else if approval == "untrusted" {
+            name = "untrusted"
+        } else if approval == "on-failure" {
+            name = "on failure"
+        } else if sandbox == "read-only" || writes == false {
+            name = "read only"
+        } else {
+            return .none
+        }
+        return .mode(ModeSpec.all[.codex]!.mode(named: name))
     }
 }

@@ -117,6 +117,17 @@ import Testing
         #expect(status("") == .idle)
     }
 
+    /// What the other agents draw, as Codex 0.172, OpenCode 2.3 and Pi 1.5 do.
+    @Test func otherAgents() {
+        #expect(status("• Working (4s • esc to interrupt)") == .working)
+        #expect(status("", title: "[ ! ] Action Required | Fix it | demo") == .waiting)
+        #expect(status("△ Permission required\n$ sleep 30\n Allow once   Always allow   Reject   ⇆ select  enter confirm") == .waiting)
+        #expect(status("┃  Build · qwen3:1.7b · 14.8s\n  esc interrupt") == .working)
+        #expect(status("──────── ⠹ Working ────────\n> \n0.0%/33k (auto)   qwen3:1.7b") == .working)
+        #expect(status("0.0%/33k (auto)   qwen3:1.7b • medium", title: "π - demo") == .idle)
+        #expect(status("the braille ⠹ in a sentence") == .idle)
+    }
+
     @Test func anOldErrorIsNotTheLastWord() {
         let screen = (["API Error: 529 overloaded"] + (1 ... 9).map { "line \($0)" }).joined(separator: "\n")
         #expect(status(screen) == .idle)
@@ -125,7 +136,48 @@ import Testing
 
 @Suite struct Modes {
     private func read(_ agent: Agent, _ lines: [String]) -> AgentMode? {
-        ModeSpec.all[agent]?.read(lines.map { $0.lowercased() })
+        ModeSpec.all[agent]?.read(lines.map { $0.lowercased() }).mode
+    }
+
+    /// Pi's footer is always there: without "⏸ plan" in it, plan is off.
+    @Test func aFooterSaysThereIsNone() {
+        let pi = ModeSpec.all[.pi]!
+        #expect(pi.read(["⏸ plan", "↑1.4k ↓1.3k 6.2%/33k (auto)   qwen3:1.7b • medium"]) == .mode(AgentMode(kind: .plan, label: "plan")))
+        #expect(pi.read(["0.0%/33k (auto)   qwen3:1.7b • medium"]) == ModeReading.none)
+        #expect(pi.read(["some dialog over it"]) == .unknown)
+        #expect(ModeSpec.all[.codex]!.read(["gpt-6-luna default · ~/demo · main [default]"]) == .unknown, "Codex's has no mode")
+    }
+
+    /// Codex writes its permissions to the rollout; its presets come to these.
+    @Test func codexSettings() {
+        func mode(_ settings: [String: Any]) -> AgentMode? { CodexSettings.mode(settings).mode }
+        let writes: [String: Any] = ["type": "managed", "file_system": ["entries": [["access": "read"], ["access": "write"]]]]
+        let readOnly: [String: Any] = ["type": "managed", "file_system": ["entries": [["access": "read"]]]]
+        #expect(CodexSettings.mode(["approval_policy": "on-request", "approvals_reviewer": "user", "permission_profile": writes])
+            == ModeReading.none, "the default")
+        #expect(mode(["approval_policy": "on-request", "approvals_reviewer": "user", "permission_profile": readOnly])
+            == AgentMode(kind: .manual, label: "read only"))
+        #expect(mode(["approval_policy": "on-request", "approvals_reviewer": "auto_review", "permission_profile": writes])?.kind == .auto)
+        #expect(mode(["approval_policy": "never", "permission_profile": ["type": "disabled"]])
+            == AgentMode(kind: .unrestricted, label: "full access"))
+        #expect(mode(["approval_policy": "never", "sandbox_policy": ["type": "danger-full-access"]])?.kind == .unrestricted)
+        #expect(mode(["approval_policy": "on-request", "sandbox_policy": ["type": "read-only"]])?.label == "read only")
+        #expect(CodexSettings.mode(["model": "gpt"]) == .unknown)
+    }
+
+    @Test func codexSettingsFromARollout() {
+        Scratch.folder { root in
+            let path = "\(root)/rollout.jsonl"
+            let lines = [
+                #"{"type":"session_meta","payload":{"id":"x"}}"#,
+                #"{"type":"turn_context","payload":{"approval_policy":"on-request","sandbox_policy":{"type":"read-only"}}}"#,
+                #"{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"approval_policy":"never","permission_profile":{"type":"disabled"}}}}"#,
+                #"{"type":"event_msg","payload":{"type":"agent_message","message":"hi"}}"#,
+            ]
+            Scratch.write(lines.joined(separator: "\n") + "\n", to: path)
+            #expect(CodexSettings.mode(inRollout: path).mode?.label == "full access", "the latest change")
+            #expect(CodexSettings.mode(inRollout: "\(root)/none.jsonl") == .unknown)
+        }
     }
 
     @Test func fromScreens() {
@@ -144,6 +196,9 @@ import Testing
         #expect(codex.launched(["codex", "-a", "never"]) == AgentMode(kind: .auto, label: "never asks"))
         #expect(codex.launched(["codex", "--ask-for-approval=untrusted"])?.kind == .manual)
         #expect(codex.launched(["codex", "--", "--yolo"]) == nil, "past -- is the prompt")
+        #expect(codex.launched(["codex", "--approve-for-me"])?.kind == .auto)
+        #expect(codex.launched(["codex", "-s", "read-only"])?.kind == .manual)
+        #expect(codex.launched(["codex", "-a", "on-request"]) == nil, "its default")
         #expect(ModeSpec.all[.pi]!.launched(["pi", "--plan"])?.kind == .plan)
     }
 }
@@ -197,5 +252,182 @@ import Testing
             #expect(SubAgents.running(under: .codex, pid: pid, environment: ["CODEX_HOME": root]).isEmpty)
             #expect(AgentResume.workingFolder(agent: .claudeCode, pid: pid, environment: ["CLAUDE_CONFIG_DIR": root]) == root)
         }
+    }
+
+    /// Codex's rollouts, as 0.172 writes them: one per thread, a sub-agent's
+    /// naming the conversation that started it.
+    @Test func readFromCodexRollouts() {
+        Scratch.folder { root in
+            let main = "01a236ad-35c5-7702-8f53-998ffddf61a1"
+            let day = "\(root)/sessions/2026/12/02"
+            func rollout(_ id: String, _ meta: String, _ events: [String]) {
+                let lines = [#"{"type":"session_meta","payload":{"id":"\#(id)",\#(meta)"cwd":"/work"}}"#]
+                    + events.map { #"{"type":"event_msg","payload":{"type":"\#($0)"}}"# }
+                Scratch.write(lines.joined(separator: "\n") + "\n", to: "\(day)/rollout-2026-12-02T09-14-10-\(id).jsonl")
+            }
+            func child(_ name: String) -> String {
+                #""session_id":"\#(main)","thread_source":"subagent","agent_path":"/root/\#(name)","agent_role":null,"#
+                    + #""source":{"subagent":{"thread_spawn":{"parent_thread_id":"\#(main)","depth":1}}},"#
+            }
+            rollout(main, #""session_id":"\#(main)","thread_source":"user","#, ["task_started"])
+            rollout("01a236ad-cfe6-7233-bffe-e147ead8ec7e", child("count_math_lines"), ["task_started", "agent_message"])
+            rollout("01a236ad-d734-7110-b9d6-7e6ce3a62065", child("read_notes"), ["task_started", "task_complete"])
+            rollout("01a236ae-0000-7000-8000-000000000001", #""session_id":"01a236ae-0000-7000-8000-000000000009","thread_source":"subagent","#, ["task_started"])
+
+            let found = SubAgents.codex(pid: getpid(), session: LiveSession(id: main, root: root, file: nil))
+            #expect(found.map(\.title) == ["count math lines"], "only this conversation's, and only those at work")
+            #expect(found.first?.handle == "/root/count_math_lines")
+            #expect(found.first?.kind == "default")
+
+            // Resume matches a folder's conversations, never a sub-agent's.
+            #expect(Stores.codex(root: root, folder: "/work", since: .distantPast).map(\.name) == [main])
+            #expect(Stores.codexSession(inRollout: "\(day)/rollout-2026-12-02T09-14-10-01a236ad-cfe6-7233-bffe-e147ead8ec7e.jsonl") == nil)
+            #expect(Stores.codexRollout(root: root, id: main) == "\(day)/rollout-2026-12-02T09-14-10-\(main).jsonl")
+        }
+    }
+
+    /// OpenCode 2's database: a sub-agent is a session under its parent's,
+    /// busy since it was last idle.
+    @Test func readFromOpenCodesDatabase() throws {
+        try Scratch.folder { root in
+            let sqlite = try #require(Scratch.find("sqlite3"))
+            let sql = """
+            create table session_v2 (id text primary key, parent_id text, directory text, title text, agent text,
+              time_created integer, time_updated integer, time_archived integer, time_idle integer, time_busy integer);
+            insert into session_v2 values ('ses_main', null, '/work', 'Folder files', 'build', 1000, 9000, null, 8000, 7000);
+            insert into session_v2 values ('ses_a', 'ses_main', '/work', 'count the files', 'explore', 2000, 3000, null, null, 2500);
+            insert into session_v2 values ('ses_b', 'ses_main', '/work', 'read math.py', 'explore', 2100, 3000, null, 2200, 2600);
+            insert into session_v2 values ('ses_c', 'ses_main', '/work', 'done already', 'explore', 2200, 3000, null, 2900, 2600);
+            insert into session_v2 values ('ses_d', 'ses_other', '/work', 'another one', 'explore', 2300, 3000, null, null, 2500);
+            """
+            try #require(Scratch.run(sqlite, ["\(root)/opencode.db", sql]) != nil)
+            let found = SubAgents.openCode(session: LiveSession(id: "ses_main", root: root, file: nil))
+            #expect(found.map(\.id) == ["ses_a", "ses_b"])
+            #expect(found.first?.kind == "explore")
+            #expect(found.first?.title == "count the files")
+
+            #expect(Stores.openCode(database: "\(root)/opencode.db", folder: "/work", since: Date(timeIntervalSince1970: 1)).map(\.name) == ["ses_main"])
+            try #require(Scratch.run(sqlite, ["\(root)/old.db", """
+            create table session (id text, parent_id text, directory text, time_created integer, time_updated integer, time_archived integer);
+            insert into session values ('ses_old', null, '/work', 1000, 9000, null);
+            """]) != nil)
+            #expect(Stores.openCode(database: "\(root)/old.db", folder: "/work", since: Date(timeIntervalSince1970: 1)).map(\.name) == ["ses_old"],
+                    "OpenCode 1's table")
+            #expect(Stores.openCodeChildren(database: "\(root)/old.db", of: "ses_old").isEmpty)
+        }
+    }
+
+    /// Pi's example `subagent` extension: a tool call holds the tasks until
+    /// its result is written.
+    @Test func piTasksFromItsSession() {
+        Scratch.folder { root in
+            func call(_ id: String, _ arguments: String) -> String {
+                #"{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"\#(id)","name":"subagent","arguments":\#(arguments)}]}}"#
+            }
+            let lines = [
+                #"{"type":"session","version":3,"id":"x","cwd":"/work"}"#,
+                call("c1", #"{"agent":"counter","task":"count lines"}"#),
+                #"{"type":"message","message":{"role":"toolResult","toolCallId":"c1","toolName":"subagent"}}"#,
+                call("c2", #"{"agent":"counter","tasks":[{"agent":"scout","task":"sleep 30"},{"agent":"counter","task":"wc -l math.py"}]}"#),
+                call("c3", #"{"chain":[{"agent":"scout","task":"look"},{"agent":"counter","task":"count {previous}"}]}"#),
+            ]
+            let path = "\(root)/session.jsonl"
+            Scratch.write(lines.joined(separator: "\n") + "\n", to: path)
+            let tasks = SubAgents.pendingPiTasks(path)
+            #expect(tasks.map(\.agent) == ["scout", "counter"], "parallel tasks over the single agent; a chain gives none")
+            #expect(tasks.map(\.task) == ["sleep 30", "wc -l math.py"])
+            #expect(SubAgents.pi(pid: getpid(), session: { nil }).isEmpty, "no pi processes under this one")
+        }
+    }
+
+    /// The end of Codex's status line says which thread is on screen.
+    @Test func codexThreadOnScreen() {
+        let main = "  › Ask Codex\n\n  GPT-6-Luna default · ~/demo · Count lines · Main [default]\n"
+        #expect(CodexThreads.viewed(screen: main) == "main")
+        let sub = "  Viewing sub-agent — direct input is disabled\n  GPT-6-Luna default · ~/demo · Count lines · `/root/count_math_lines`\n"
+        #expect(CodexThreads.viewed(screen: sub) == "/root/count_math_lines")
+        #expect(CodexThreads.viewed(screen: "nothing · here") == nil)
+        let wrapped = "  GPT-6-Luna medium · /private/tmp/a/long/folder/\n  `/root/count_math_lines`\n  ← for agents · ? for shortcuts\n"
+        #expect(CodexThreads.viewed(screen: wrapped) == "/root/count_math_lines")
+        #expect(CodexThreads.viewed(screen: "• Started `/root/count_math_lines`\n") == nil, "a line of the conversation")
+    }
+
+    /// OpenCode 2.3's picker, as it draws it.
+    @Test func openCodePicker() throws {
+        let running = """
+          ┃  Build · qwen3:1.7b Ollama
+          ┃
+          ┃  Subagents  Shell  Terminals                                                  esc
+          ┃
+          ┃  Explore: sleep 30 then read math.py                                     Running
+          ┃  Explore: sleep 30 then count files                                      Running
+          ┃
+          ┃  interrupt ctrl+d  show inactive ctrl+a  tabs ←/→
+          ┃
+        """
+        let picker = try #require(OpenCodePicker(screen: running))
+        #expect(picker.tab == .subAgents(active: true))
+        #expect(picker.rows == ["Explore: sleep 30 then read math.py", "Explore: sleep 30 then count files"])
+        let all = [subAgent("sleep 30 then read math.py"), subAgent("sleep 30 then count files")]
+        #expect(picker.index(of: all[1], among: all) == 1)
+        #expect(picker.index(of: subAgent("something else"), among: all) == nil)
+
+        let done = "┃  Subagents  Shell  Terminals    esc\n┃\n┃  Explore: count the files\n┃\n┃  show active ctrl+a  tabs ←/→\n"
+        #expect(OpenCodePicker(screen: done)?.tab == .subAgents(active: false))
+        let none = "┃  Subagents  Shell  Terminals    esc\n┃\n┃   No active subagents\n┃\n┃  show inactive ctrl+a  tabs ←/→\n"
+        #expect(OpenCodePicker(screen: none)?.rows == [])
+        let terminals = "┃  Subagents  Shell  Terminals    esc\n┃\n┃  + New terminal\n┃\n┃  tabs ←/→\n"
+        #expect(OpenCodePicker(screen: terminals)?.tab == .other)
+        #expect(OpenCodePicker(screen: "┃  Build · qwen3:1.7b Ollama\n") == nil)
+    }
+}
+
+@Suite struct Logos {
+    /// Every mark is read to its end, and fills its square without
+    /// spilling out of it.
+    @Test func everyMarkFits() throws {
+        for (agent, logo) in AgentLogo.all {
+            for data in logo.paths {
+                #expect(SVGPath.read(data).complete, "\(agent.name)'s mark was not read to its end")
+            }
+            let box = try #require(logo.unitPath(), "\(agent.name)").boundingBoxOfPath
+            #expect(box.minX >= -0.001 && box.minY >= -0.001 && box.maxX <= 1.001 && box.maxY <= 1.001, "\(agent.name): \(box)")
+            #expect(abs(max(box.width, box.height) - logo.scale) < 0.01, "\(agent.name): \(box)")
+            #expect(AgentLogo.mark(for: agent) != nil)
+        }
+    }
+
+    /// Those with no mark are the ones meant to have none: they get the
+    /// symbol.
+    @Test func whichHaveNone() {
+        #expect(Agent.known.filter { AgentLogo.mark(for: $0) == nil } == [.crush])
+    }
+
+    @Test func pathCommands() {
+        func box(_ data: String) -> CGRect {
+            let read = SVGPath.read(data)
+            #expect(read.complete, "\(data)")
+            return read.path.boundingBoxOfPath
+        }
+        // Relative moves, lines, and H and V, with an implicit line after a move.
+        #expect(box("m1 1 2 0v3h-2z") == CGRect(x: 1, y: 1, width: 2, height: 3))
+        #expect(box("M1 1H3V4H1Z") == CGRect(x: 1, y: 1, width: 2, height: 3))
+        // Numbers run together: ".5.5" is two, a sign starts a new one, and an exponent.
+        #expect(box("M.5.5l1-0 0 1e0z") == CGRect(x: 0.5, y: 0.5, width: 1, height: 1))
+        // An arc's flags run into what follows: a half circle of radius 1 from
+        // (0,0) to (2,0), through (1,-1) one way and (1,1) the other.
+        let up = box("M0 0a1 1 0 012 0")
+        #expect(abs(up.minY + 1) < 0.01 && abs(up.maxY) < 0.01 && abs(up.width - 2) < 0.01)
+        let down = box("M0 0A1 1 0 0 0 2 0")
+        #expect(abs(down.maxY - 1) < 0.01 && abs(down.minY) < 0.01)
+        // Too small a radius is made big enough to reach the end.
+        let stretched = box("M0 0a0.1 0.1 0 0 1 4 0")
+        #expect(abs(stretched.width - 4) < 0.01 && abs(stretched.height - 2) < 0.01)
+        // A curve's mirrored control point, and a quadratic's.
+        #expect(SVGPath.read("M0 0c1 1 2 1 3 0s2-1 3 0").complete)
+        #expect(SVGPath.read("M0 0q1 1 2 0t2 0").complete)
+        // Anything else stops the reading, and says so.
+        #expect(!SVGPath.read("M0 0L1").complete)
+        #expect(!SVGPath.read("M0 0 L1 1 ?").complete)
     }
 }

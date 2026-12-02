@@ -1020,7 +1020,7 @@ struct AgentList: View {
                                     }
                                 )
                                 ForEach(entry.terminal.subAgents) { subAgent in
-                                    SubAgentRow(subAgent: subAgent) {
+                                    SubAgentRow(subAgent: subAgent, canShow: entry.terminal.agent.map(SubAgentSpec.canShow) == true) {
                                         go()
                                         entry.terminal.show(subAgent)
                                     }
@@ -1059,11 +1059,82 @@ private extension Optional where Wrapped == AgentStatus {
     }
 }
 
+/// One line of text that can be selected to be copied, cut at its head when
+/// it does not fit, and that a plain click goes through. SwiftUI's own
+/// `.textSelection` keeps every click it gets, so a click on an agent's path
+/// stopped picking its row. A text view tracks a press to its end inside
+/// `mouseDown`: one that selected nothing was a click, which gives keyboard
+/// focus back to whatever had it and calls `click`. A drag, a double click
+/// (a word) or a triple click (all of it) selects, for ⌘C, until focus moves on.
+struct SelectableLabel: NSViewRepresentable {
+    let text: String
+    var size: CGFloat = 11.5
+    let color: Color
+    let click: () -> Void
+
+    private var font: NSFont { .systemFont(ofSize: size) }
+
+    func makeNSView(context: Context) -> Label {
+        // TextKit 1, whose text container cuts a line at its head.
+        let label = Label(usingTextLayoutManager: false)
+        label.isEditable = false
+        label.isSelectable = true
+        label.isRichText = false
+        label.drawsBackground = false
+        label.textContainerInset = .zero
+        label.isHorizontallyResizable = false
+        label.isVerticallyResizable = false
+        if let container = label.textContainer {
+            container.lineFragmentPadding = 0
+            container.maximumNumberOfLines = 1
+            container.lineBreakMode = .byTruncatingHead
+            container.widthTracksTextView = true
+        }
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return label
+    }
+
+    func updateNSView(_ label: Label, context: Context) {
+        if label.string != text { label.string = text }
+        if label.font != font { label.font = font }
+        let color = NSColor(color)
+        if label.textColor != color { label.textColor = color }
+        label.click = click
+    }
+
+    /// As wide as its text, or as the room it is offered when that is less.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView label: Label, context: Context) -> CGSize? {
+        let width = ceil((text as NSString).size(withAttributes: [.font: font]).width) + 1
+        return CGSize(width: min(proposal.width ?? width, width), height: ceil(NSLayoutManager().defaultLineHeight(for: font)))
+    }
+
+    final class Label: NSTextView {
+        var click: () -> Void = {}
+
+        override func mouseDown(with event: NSEvent) {
+            let before = window?.firstResponder
+            // Back once the button is up, with whatever the press selected.
+            super.mouseDown(with: event)
+            guard selectedRange().length == 0 else { return }
+            if let before, before !== self { window?.makeFirstResponder(before) }
+            click()
+        }
+
+        /// A selection left behind would stay drawn after focus has gone.
+        override func resignFirstResponder() -> Bool {
+            setSelectedRange(NSRange(location: 0, length: 0))
+            return super.resignFirstResponder()
+        }
+    }
+}
+
 /// One sub-agent, under the agent that started it: what it was asked to
-/// do, its kind and how long it has run. A click has that agent show it.
+/// do, its kind and how long it has run. A click has that agent show it, or
+/// for an agent that cannot, shows that agent's terminal.
 struct SubAgentRow: View {
     @Environment(\.theme) private var theme
     let subAgent: SubAgent
+    let canShow: Bool
     let select: () -> Void
     @State private var hovered = false
 
@@ -1097,7 +1168,7 @@ struct SubAgentRow: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: select)
         .onHover { hovered = $0 }
-        .help("\(subAgent.title)\n\(subAgent.kind) sub-agent · click to show it in the terminal")
+        .help("\(subAgent.title)\n\(subAgent.kind) sub-agent · click to show \(canShow ? "it in the terminal" : "its agent's terminal")")
     }
 }
 
@@ -1138,18 +1209,23 @@ struct AgentRow: View {
                             .layoutPriority(2)
                     }
                 }
-                Text(shortPath(terminal.workingFolder))
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(theme.muted)
-                    .lineLimit(1)
-                    .truncationMode(.head)
+                // A worktree is marked apart from a folder of its own, and the
+                // path can be selected to be copied.
+                HStack(spacing: 4) {
+                    Image(systemName: terminal.worktreeOf == nil ? "folder" : "arrow.triangle.branch")
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(theme.dim)
+                        .frame(width: 12)
+                        .help(terminal.worktreeOf.map { "Git worktree of \(shortPath($0))" } ?? "Folder")
+                    SelectableLabel(text: shortPath(terminal.workingFolder), color: theme.muted, click: select)
+                }
                 // In a narrow panel the space's name is cut first, then the
                 // agent's; the mode is the shortest and is never cut.
                 HStack(spacing: 5) {
                     AgentBadge(emoji: space.emoji, symbol: "square.stack", text: space.name)
                         .help("Space: \(space.name)")
                     if let agent = terminal.agent {
-                        AgentBadge(symbol: "sparkles", text: agent.name)
+                        AgentBadge(agent: agent, symbol: "sparkles", text: agent.name)
                             .layoutPriority(1)
                             .help("Agent: \(agent.name)")
                         if let mode = terminal.agentMode {

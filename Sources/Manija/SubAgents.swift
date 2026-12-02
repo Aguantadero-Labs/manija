@@ -1,8 +1,8 @@
 import Foundation
 import GhosttyTerminal
 
-/// A helper an agent started inside its own conversation. Only Claude Code
-/// keeps a record of them that another program can read.
+/// A helper an agent started inside its own conversation, as its files or
+/// processes show it.
 struct SubAgent: Identifiable, Equatable {
     let id: String
     /// Which kind it is: "general-purpose", "Explore"…
@@ -10,25 +10,185 @@ struct SubAgent: Identifiable, Equatable {
     /// What it was asked to do, in a few words.
     let title: String
     let started: Date
+    /// What the agent calls it on screen, where that is not its title:
+    /// Codex's "/root/count_lines".
+    var handle: String? = nil
 }
 
-/// Where one agent's sub-agents can be read. Supporting another agent is
-/// one more of these in `SubAgentSpec.all`, with an `AgentConfig` for it.
+/// Where one agent's sub-agents can be read, and how one is put on screen.
+/// Supporting another agent is one more of these in `SubAgentSpec.all`,
+/// with an `AgentConfig` for it.
 struct SubAgentSpec {
-    /// The ones at work under the process `pid`, given its configuration folder.
-    var running: (_ pid: pid_t, _ root: String) -> [SubAgent]
+    /// How a person has the agent show one of them.
+    enum Showing {
+        /// Claude Code: the list under its prompt, walked with the arrows.
+        case panel
+        /// Codex: ⌥→ goes from one to the next, and back to the main one.
+        case cycle
+        /// OpenCode: the Subagents tab of its ctrl+x ↓ picker.
+        case picker
+        /// There is no way to: its terminal is shown, and that is all.
+        case unavailable
+    }
+
+    /// The ones at work under the agent running as `pid`, given its
+    /// configuration folder and a way to find the session it is in, which
+    /// costs a little and is asked for only by those that need it.
+    var running: (_ pid: pid_t, _ root: String, _ session: () -> LiveSession?) -> [SubAgent]
+    var showing: Showing
 
     static let all: [Agent: SubAgentSpec] = [
-        .claudeCode: SubAgentSpec(running: SubAgents.claude),
+        .claudeCode: SubAgentSpec(running: { pid, root, _ in SubAgents.claude(pid: pid, root: root) }, showing: .panel),
+        .codex: SubAgentSpec(running: { pid, _, session in SubAgents.codex(pid: pid, session: session()) }, showing: .cycle),
+        .openCode: SubAgentSpec(running: { _, _, session in SubAgents.openCode(session: session()) }, showing: .picker),
+        .pi: SubAgentSpec(running: { pid, _, session in SubAgents.pi(pid: pid, session: session) }, showing: .unavailable),
     ]
+
+    /// Whether a click on one of its sub-agents can put it on screen.
+    static func canShow(_ agent: Agent) -> Bool {
+        guard let showing = all[agent]?.showing else { return false }
+        return showing != .unavailable
+    }
+}
+
+/// What is read of a running agent's files every other second, off the
+/// main thread: its sub-agents, the folder it works in, and the mode its
+/// session's file says it is in.
+struct AgentFiles: Equatable {
+    var subAgents: [SubAgent] = []
+    var folder: String?
+    var mode: ModeReading = .unknown
+
+    /// Files and processes only, so it can run off the main thread. The
+    /// session is looked for once, and only if something needs it.
+    static func read(agent: Agent, pid: pid_t, environment: [String: String]) -> AgentFiles {
+        var looked = false
+        var found: LiveSession?
+        let session = { () -> LiveSession? in
+            if !looked {
+                looked = true
+                found = AgentResume.current(agent: agent, pid: pid)
+            }
+            return found
+        }
+        var files = AgentFiles()
+        files.subAgents = SubAgents.running(under: agent, pid: pid, environment: environment, session: session)
+        files.folder = AgentResume.workingFolder(agent: agent, pid: pid, environment: environment)
+        if let stored = ModeSpec.all[agent]?.stored, let file = session()?.file { files.mode = stored(file) }
+        return files
+    }
 }
 
 enum SubAgents {
     /// The sub-agents at work under the agent running as `pid`, oldest
-    /// first. Files only, so it can run off the main thread.
-    static func running(under agent: Agent, pid: pid_t, environment: [String: String]) -> [SubAgent] {
+    /// first. Files and processes only, so it can run off the main thread.
+    static func running(
+        under agent: Agent, pid: pid_t, environment: [String: String],
+        session: () -> LiveSession? = { nil }
+    ) -> [SubAgent] {
         guard let spec = SubAgentSpec.all[agent], let config = AgentConfig.all[agent] else { return [] }
-        return spec.running(pid, config.root(in: environment)).sorted { ($0.started, $0.id) < ($1.started, $1.id) }
+        return spec.running(pid, config.root(in: environment), session).sorted { ($0.started, $0.id) < ($1.started, $1.id) }
+    }
+
+    /// Codex files each sub-agent's conversation as a rollout of its own,
+    /// whose header names the conversation that started it and its place
+    /// in the team; one is at work from its turn's start to its end.
+    static func codex(pid: pid_t, session: LiveSession?) -> [SubAgent] {
+        guard let session, let since = ProcessFiles.started(pid)?.addingTimeInterval(-2) else { return [] }
+        return Stores.codexRollouts(root: session.root, days: 2).compactMap { rollout in
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: rollout),
+                  let written = attributes[.modificationDate] as? Date, written >= since,
+                  let header = Stores.codexHeader(rollout), header.isSubAgent, header.session == session.id,
+                  codexTurns.value(for: rollout, compute: codexAtWork) == true
+            else { return nil }
+            let name = header.agentPath.map { ($0 as NSString).lastPathComponent } ?? ""
+            let title = name.replacingOccurrences(of: "_", with: " ")
+            return SubAgent(
+                id: header.id, kind: header.role ?? "default", title: title.isEmpty ? "sub-agent" : title,
+                started: attributes[.creationDate] as? Date ?? written, handle: header.agentPath
+            )
+        }
+    }
+
+    private static let codexTurns = FileMemo<Bool>()
+
+    /// Whether the last turn a rollout tells of has not ended. A turn whose
+    /// start is out of the window read is taken as still going while the
+    /// file is being written.
+    static func codexAtWork(_ rollout: String) -> Bool {
+        for line in lastLines(of: rollout, bytes: 256 << 10) {
+            guard line.contains(#""type":"event_msg""#) else { continue }
+            if line.contains(#""type":"task_started""#) { return true }
+            if line.contains(#""type":"task_complete""#) || line.contains(#""type":"turn_aborted""#) { return false }
+        }
+        let written = (try? FileManager.default.attributesOfItem(atPath: rollout))?[.modificationDate] as? Date
+        return (written?.timeIntervalSinceNow ?? -.infinity) > -120
+    }
+
+    /// OpenCode keeps each sub-agent as a session of its own under the one
+    /// that started it, marked busy while it works.
+    static func openCode(session: LiveSession?) -> [SubAgent] {
+        guard let session else { return [] }
+        return Stores.openCodeChildren(database: session.root + "/opencode.db", of: session.id)
+    }
+
+    /// Pi has no sub-agents of its own. Extensions add them, as its example
+    /// `subagent` does: each one another `pi` process under this one, asked
+    /// for by a "subagent" tool call the session file holds until it ends.
+    /// What each was asked is told only when the calls and the processes
+    /// add up.
+    static func pi(pid: pid_t, session: () -> LiveSession?) -> [SubAgent] {
+        let children = ProcessFiles.children(of: pid).filter { Agent.identify(pid: $0) == .pi }
+        guard !children.isEmpty else { return [] }
+        let tasks = session()?.file.flatMap { piTasks.value(for: $0, compute: pendingPiTasks) } ?? []
+        let started = Dictionary(uniqueKeysWithValues: children.map { ($0, ProcessFiles.started($0) ?? Date()) })
+        let ordered = children.sorted { (started[$0]!, $0) < (started[$1]!, $1) }
+        return ordered.enumerated().map { index, child in
+            let task = tasks.count == ordered.count ? tasks[index] : nil
+            return SubAgent(
+                id: "pi-\(child)", kind: task?.agent ?? "subagent",
+                title: task.map { String($0.task.prefix(120)) } ?? "sub-agent", started: started[child]!
+            )
+        }
+    }
+
+    private static let piTasks = FileMemo<[(agent: String, task: String)]>()
+
+    /// The tasks of the "subagent" tool calls in a Pi session that have no
+    /// result yet, in the order they were asked for. The extension takes a
+    /// chain first, then parallel tasks, then a single one.
+    static func pendingPiTasks(_ file: String) -> [(agent: String, task: String)] {
+        var calls: [(id: String, tasks: [(agent: String, task: String)])] = []
+        var answered: Set<String> = []
+        for line in lastLines(of: file, bytes: 512 << 10).reversed() where line.contains("subagent") {
+            guard let entry = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                  let message = entry["message"] as? [String: Any] else { continue }
+            if message["role"] as? String == "toolResult", let id = message["toolCallId"] as? String {
+                answered.insert(id)
+                continue
+            }
+            guard message["role"] as? String == "assistant", let content = message["content"] as? [[String: Any]] else { continue }
+            for part in content where part["type"] as? String == "toolCall" && part["name"] as? String == "subagent" {
+                guard let id = part["id"] as? String, let arguments = part["arguments"] as? [String: Any] else { continue }
+                func pairs(_ key: String) -> [(agent: String, task: String)] {
+                    ((arguments[key] as? [[String: Any]]) ?? []).compactMap { item in
+                        guard let agent = item["agent"] as? String, let task = item["task"] as? String else { return nil }
+                        return (agent, task)
+                    }
+                }
+                // A chain runs one step at a time, and which one is not
+                // written: it gives no tasks, and so no titles.
+                var tasks: [(agent: String, task: String)] = []
+                if pairs("chain").isEmpty {
+                    tasks = pairs("tasks")
+                    if tasks.isEmpty, let agent = arguments["agent"] as? String, let task = arguments["task"] as? String {
+                        tasks = [(agent, task)]
+                    }
+                }
+                calls.append((id, tasks))
+            }
+        }
+        return calls.filter { !answered.contains($0.id) }.flatMap(\.tasks)
     }
 
     /// Claude Code files each one under its conversation, as
@@ -139,5 +299,81 @@ struct SubAgentPanel {
         if rows[target].selected { return .press(.enter) }
         guard let selected = rows.firstIndex(where: \.selected) else { return .enter }
         return .press(selected < target ? .arrowDown : .arrowUp)
+    }
+
+    /// Whether a row is the one for `title`, going by what it shows.
+    static func shows(_ row: String, _ title: String) -> Bool { names(row, title) }
+}
+
+/// Which of its threads Codex has on screen, as the end of its status line
+/// says: "… · Main [default]", or a sub-agent's place in the team,
+/// "… · /root/count_lines". ⌥→ goes to the next one, and from the last
+/// back to the main one.
+enum CodexThreads {
+    /// "main", or a sub-agent's handle; nil when no status line is seen. A
+    /// long status line wraps, which can leave its last part on a line alone.
+    static func viewed(screen: String) -> String? {
+        let lines = screen.split(separator: "\n").suffix(6).reversed()
+        for line in lines {
+            let last = line.components(separatedBy: " · ").last?
+                .trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "`"))) ?? ""
+            let lower = last.lowercased()
+            if lower == "main" || lower.hasPrefix("main [") { return "main" }
+            if let path = last.range(of: #"^/root(/[^\s`\[\]]+)+"#, options: .regularExpression) { return String(last[path]) }
+        }
+        return nil
+    }
+}
+
+/// The Subagents tab of OpenCode's picker, which ctrl+x ↓ opens over its
+/// prompt and which stays open while a sub-agent's session is on screen:
+/// one row each, "Explore: <title>", with "Running" at the end of those at
+/// work. The row the arrows are on is marked only by its colour; on opening
+/// from the main session it is the first. Enter opens it; closing the picker
+/// from a sub-agent goes back to the session that started it.
+struct OpenCodePicker {
+    enum Tab: Equatable {
+        /// Its other tabs, Shell and Terminals.
+        case other
+        /// Listing the sub-agents at work (`active`), or those done.
+        case subAgents(active: Bool)
+    }
+
+    let tab: Tab
+    /// The rows of the Subagents tab, as "Explore: <title>".
+    let rows: [String]
+
+    init?(screen: String) {
+        let lines = screen.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "┃│ ")) }
+        guard let top = lines.lastIndex(where: { $0.hasPrefix("Subagents") && $0.contains("Shell") && $0.contains("Terminals") })
+        else { return nil }
+        let below = lines[(top + 1)...]
+        guard let hints = below.firstIndex(where: { $0.contains("tabs ←/→") }) else { return nil }
+        let hint = lines[hints]
+        if hint.contains("show inactive") { tab = .subAgents(active: true) }
+        else if hint.contains("show active") { tab = .subAgents(active: false) }
+        else { tab = .other }
+        rows = tab == .other ? [] : lines[(top + 1) ..< hints].compactMap { line in
+            var text = line
+            if text.hasSuffix("Running") { text = String(text.dropLast(7)) }
+            text = text.trimmingCharacters(in: .whitespaces)
+            // Nested ones are drawn as a tree.
+            text = String(text.drop { !$0.isLetter && !$0.isNumber })
+            return text.isEmpty || text.hasPrefix("No ") && text.hasSuffix("subagents") ? nil : text
+        }
+    }
+
+    /// The row a sub-agent has, by its title. Two with one title are told
+    /// apart by their order.
+    func index(of subAgent: SubAgent, among all: [SubAgent]) -> Int? {
+        let matching = rows.indices.filter { index in
+            let row = rows[index]
+            guard let colon = row.range(of: ": ") else { return false }
+            return SubAgentPanel.shows(String(row[colon.upperBound...]), subAgent.title)
+        }
+        let twins = all.filter { $0.title == subAgent.title }
+        let place = twins.count == matching.count ? twins.firstIndex(of: subAgent) ?? 0 : 0
+        return matching[safe: place]
     }
 }

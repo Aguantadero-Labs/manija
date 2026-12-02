@@ -152,27 +152,70 @@ last); with several displays. Known limits:
 and the last lines of the screen against one set of rules for every agent.
 "Error" is the least reliable: it needs the failure to be among the last
 lines. An agent whose wording changes can be misread until the rules follow.
-While Claude Code is showing one of its sub-agents, the status is that
-sub-agent's screen, not the main conversation's.
+While an agent is showing one of its sub-agents, the status is that
+sub-agent's screen, not the main conversation's. The rules for Codex 0.172,
+OpenCode 2.3 and Pi 1.5 (OpenCode's "Permission required" prompt, Pi's
+"⠹ Working" line, which it draws on screen rather than in its title) were
+taken from their real screens in tmux, not from the app.
 
-#### Sub-agents are Claude Code's only, and only while they run
+#### Sub-agents are listed only while they run, from files no agent documents
 
-`SubAgents.claude` in `Sources/Manija/SubAgents.swift` reads the
-`subagents/agent-<id>.meta.json` files Claude Code keeps under a conversation.
-That format is not documented and can change with a release; if it does, the
-rows stop appearing and nothing else breaks. Other agents keep no such record,
-so theirs are not listed. A sub-agent that has finished is dropped, though
-Claude Code can still open it from `/tasks`. One that ended its turn to wait
-on a shell of its own counts as finished, though Claude Code still lists it.
+`SubAgents` in `Sources/Manija/SubAgents.swift` reads each agent's own
+records, none of which is a documented format; if one changes with a release,
+that agent's rows stop appearing and nothing else breaks. A sub-agent that has
+finished is dropped, though the agent can still open it.
+
+- **Claude Code**: the `subagents/agent-<id>.meta.json` files under a
+  conversation. One that ended its turn to wait on a shell of its own counts
+  as finished, though Claude Code still lists it.
+- **Codex**: each sub-agent's own rollout, whose header names the
+  conversation that started it (`session_id`) and its place in the team
+  (`agent_path`). It is at work from its last `task_started` to a
+  `task_complete` or `turn_aborted`. Only rollouts of the last two days
+  written since the agent started are looked at. Finding the conversation
+  itself is a match (see [Agent resume](#agent-resume)), so two Codex agents
+  started in one folder before either was asked anything can show each
+  other's.
+- **OpenCode**: the sessions under the current one in `session_v2`, busy since
+  they were last idle. OpenCode 1 kept no such times, so its sub-agents are
+  not listed. The current session is matched the same way as Codex's.
+- **Pi** has no sub-agents of its own. Its example `subagent` extension runs
+  each as another `pi` process under the agent, and those are what is listed.
+  What each was asked is read from that tool's calls in the session file,
+  and shown only when the pending tasks and the processes are as many (a
+  chain runs one step at a time without saying which, and a parallel run
+  past four tasks starts them in batches); otherwise they are listed as
+  "sub-agent". Another extension that does it differently is not seen, and
+  any `pi` started under the agent by other means is listed too.
 
 #### Showing a sub-agent presses keys in the agent's terminal
 
-Claude Code has no command, option or socket that opens a sub-agent, so
-`TerminalSession.show` in `Sources/Manija/Model.swift` reads the list Claude
-Code draws under its prompt (`SubAgentPanel`) and presses Down, Up and Enter
-as a person would, choosing each key from what the screen shows. It was tried
-by hand against Claude Code 2.1.333 in tmux, and the parser against those
-screens; the click itself has not been tried in the app. Known limits:
+No agent has a command, option or socket that opens a sub-agent, so
+`TerminalSession.show` in `Sources/Manija/Model.swift` presses the keys a
+person would, choosing each from what the screen shows. The keys were tried by
+hand in tmux against Claude Code 2.1.333, Codex 0.172.0 and OpenCode 2.3.0,
+and the parsers against those screens; the click itself has not been tried in
+the app, so neither has the app's way of sending ⌥→ and ctrl+x.
+
+- **Codex**: ⌥→ until the end of its status line names the sub-agent
+  (`/root/<name>`) or "Main" (`CodexThreads`). It stops when a press changes
+  nothing, which is what happens with text at its prompt, where ⌥→ moves the
+  cursor instead. A status line configured without the thread shows no name,
+  and then nothing is pressed.
+- **OpenCode**: escape until no picker is open (a sub-agent's session keeps
+  it open, and closing it goes back to the session that started it), then
+  ctrl+x ↓, ← to its Subagents tab, ctrl+a if it lists those done, ↓ to the
+  row and enter (`OpenCodePicker`). The row the arrows are on is shown only
+  by its colour, so the walk relies on OpenCode starting at the first row
+  when opened from the main session, as its code does. The list shows five
+  rows; a sub-agent further down is not reached. The picker lists what
+  OpenCode itself counts as running, which was seen to lag its database for a
+  few seconds: a sub-agent Manija lists can be missing from it, and then the
+  picker is closed again and only the terminal is shown.
+- **Pi** has no view of its sub-agents: a click shows its terminal only.
+
+For Claude Code it reads the list it draws under its prompt (`SubAgentPanel`)
+and presses Down, Up and Enter. Known limits:
 
 - Nothing happens while the agent has a question up, or when the list is not
   the last thing on its screen.
@@ -183,22 +226,23 @@ screens; the click itself has not been tried in the app. Known limits:
 - If Claude Code changes the list's marks (`⏺`, `◯`, `❯`) or its `main` row,
   a click only goes to the terminal.
 
-#### Mode is read off the screen too, and for Codex and Pi it is not verified
+#### Mode is read off the screen too, and from Codex's rollout
 
 `ModeSpec` in `Sources/Manija/Modes.swift` holds, for each agent, the pattern
 its screen shows while in a mode and the options that start it in one. The
-patterns for Claude Code (2.1.333) and OpenCode (2.3.0) were taken from their
-real screens. Codex was not installed: its entry follows its documentation
-("Plan mode (shift+tab to cycle)", `--yolo`, `--full-auto`,
-`--ask-for-approval`) and has never been run. Pi has no modes of its own; its
-entry expects the plan-mode extension to show "⏸ plan" and add `--plan`, also
-never run. What follows from this:
+patterns for Claude Code (2.1.333), Codex (0.172.0), OpenCode (2.3.0) and Pi
+(1.5.2, with its plan-mode example extension) were taken from their real
+screens. What follows from this:
 
-- **A Codex approval mode changed with `/approvals` is not seen.** Codex does
-  not show it on screen by default, so the tag keeps what the command line
-  said, and shows nothing when the mode came from `config.toml`. A fix would
-  start with Codex's status line (`/statusline` can show the approval mode)
-  or its session file.
+- **Codex shows only plan mode on screen.** Its permissions come from the
+  rollout it writes them to, with each turn and as soon as `/permissions`
+  changes them (`CodexSettings`), and before its first turn from its command
+  line. Its default (ask for approval) shows no tag, as Claude Code's does
+  not. A permission profile of the person's own shows as the preset it is
+  closest to.
+- **Pi's `--plan` is not seen.** Pi renames its process, which writes over
+  its arguments (see [Agent resume](#agent-resume)), so plan mode is known
+  only from the "⏸ plan" its extension puts in the footer.
 - **Gemini CLI, Cursor Agent and the other agents show no mode.** Each needs
   an entry in `ModeSpec.all`, written from its real screen.
 - **OpenCode's "build" counts as asking** and "build auto" as not. What it
@@ -237,6 +281,8 @@ never run. What follows from this:
 - **The other eleven agents have no usage.** See
   [agent-support.md](agent-support.md#usage) for why; each is one
   more `UsageSpec` in `Sources/Manija/Usage.swift` once a source is found.
+  Pi and OpenCode logged in to a subscription are among them: see
+  [Decisions](#decisions).
 - **The throttle is per app.** The development and the production app each
   keep their own, and neither knows of claude-monitor's.
 
@@ -260,18 +306,28 @@ never run. What follows from this:
   interpreter option (`node -r …`) or under Python comes back as a shell. No
   resumable agent is started that way today; one that is would add its form
   there.
-- **Pi, OpenCode and Cursor Agent are matched, not known.** None records which
-  process is in which session. The match can pick the wrong one when a process
-  has moved between sessions of the same folder, and Cursor Agent's is not
-  narrowed by folder at all.
+- **Pi, OpenCode, Cursor Agent and Codex are matched, not known.** None
+  records which process is in which session. The match can pick the wrong one
+  when a process has moved between sessions of the same folder, and Cursor
+  Agent's is not narrowed by folder at all. Codex holds its rollout open only
+  when run with `--no-daemon`; by default its background server does, and its
+  session is matched among the folder's rollouts, its sub-agents' left out.
+- **Pi comes back without the options it was started with.** Pi renames its
+  process "pi", which writes over its arguments in memory, so they cannot be
+  read: it is resumed as `pi --session <file>`, and an option such as
+  `--provider` or `--model` is not passed again. Its environment, and with it
+  `PI_CODING_AGENT_DIR`, is still read. (`ProcessDetails` skips the zeros
+  left where the arguments were.)
 - **An agent with no session yet** (nothing said to it) comes back as a shell.
   For Claude Code this is checked against its transcript on disk.
 - **Only an agent in the foreground when state was last saved is resumed.**
   One that had exited comes back as a plain shell.
-- **Only Claude Code has been resumed for real.** Codex is written from its
-  file layout and has never run against a live Codex; Pi, OpenCode and Cursor
-  Agent were tested with stand-in processes against stores laid out like the
-  real ones.
+- **Only Claude Code has been resumed by the app.** The commands Manija
+  types for Codex (`codex resume <id>`), OpenCode (`opencode --session <id>`)
+  and Pi (`pi --session <file>`) were run by hand against real sessions of
+  Codex 0.172.0, OpenCode 2.3.0 and Pi 1.5.2, and their stores read as they
+  lay them out; Cursor Agent was tested with stand-in processes against a
+  store laid out like the real one.
 - **Other agents are not resumed.** Amp, Gemini CLI, Copilot CLI, Droid and
   Qwen each have a resume command; none was installed to check against. Each
   is one more `ResumeSpec` in `Sources/Manija/Resume.swift`.
@@ -296,6 +352,17 @@ never run. What follows from this:
   folder. An agent that stays in the main clone and works on a worktree
   elsewhere (`git -C …`) cannot be told apart, and the tab shows the main
   clone.
+- **The agents' marks are copies, kept up by hand.** A vendor that changes
+  its mark keeps the old one here until `AgentLogos.swift` is updated. Crush
+  has none (Charm publishes no mark for it) and shows the sparkles symbol.
+  Factory's repository, where Droid's mark comes from, states no license:
+  the mark is used only as Factory's trademark, to name the agent, and is
+  the first to drop if Factory objects. Only Claude Code's mark has been
+  seen in the app with the agent running; the others were drawn and looked
+  at outside it.
+- **The worktree icon is looked up once per folder.** A folder that becomes
+  a worktree, or stops being one, while an agent stays in it keeps its icon
+  until the agent's folder changes or the app restarts.
 - **Git re-reads every 3 seconds while its tab is showing**, with no way to
   turn that off. On a very large repository each `git status` may be felt.
   A git that has not finished after 30 seconds is stopped, and the tab then
@@ -544,12 +611,30 @@ The README, the website in `site/` and the workflow that publishes it.
   apart is what each is doing. The title is `TerminalViewState.tabTitle`
   (`Sources/Manija/Model.swift`), the one rule the tab bar, the sidebar and
   the row share, so the three cannot disagree. The name moved to a badge.
-- **Badges use SF Symbols, not the vendors' logos.** One symbol stands for
-  every agent ("sparkles", as on the Agents tab itself), and the mode's
-  follows its kind (`AgentMode.Kind.symbol` in `Sources/Manija/Agents.swift`).
-  Logos would be artwork to bundle, keep up and have the right to use, for
-  thirteen agents, and their colours would compete with the status, the one
-  thing colour is kept for. The space's badge shows its emoji.
+- **The agent's badge shows the mark of the company or project behind it,
+  in one colour.** It replaced one "sparkles" symbol for every agent, which
+  told none apart at a glance. The marks are vector path data in
+  `Sources/Manija/AgentLogos.swift`, drawn in the badge's muted tone, so
+  colour is still kept for the status; the usage card shows the same marks.
+  They are the vendors' marks rather than each command line tool's own (the
+  OpenAI knot for Codex, Gemini's star for Gemini CLI): those are the ones
+  people know at ten points. Most come from lobe-icons, one MIT set with a
+  consistent 24-point grid; Aider's and Factory's are from their own
+  repositories, since no icon set has them. Crush has no published mark and
+  keeps the symbol, as would any agent added without one. The mode's badge
+  keeps its SF Symbol (`AgentMode.Kind.symbol`) and the space's its emoji.
+- **A worktree is told from a folder by its `.git` file, not by running
+  git.** A linked worktree has a `.git` file naming `<repository>/worktrees/
+  <name>`, where a repository's main folder has a `.git` folder
+  (`Worktree.mainFolder` in `Sources/Manija/Git.swift`). Reading it is a few
+  file checks, done off the main thread once per folder an agent works in,
+  and runs none of a repository's config. A submodule's `.git` file points
+  into `modules/` and is not taken for a worktree.
+- **The agent's path is a text view of its own, not SwiftUI's selectable
+  text.** `.textSelection(.enabled)` keeps every click on the text, so the
+  path, a third of the row, stopped picking the row. `SelectableLabel`
+  (`Sources/Manija/Views.swift`) lets a press that selects nothing through
+  as a click and gives keyboard focus back to the terminal that had it.
 
 - **The README sells, `docs/` documents.** The README is a short page with
   screenshots, the install command and a list of links; how things work, how
@@ -664,8 +749,19 @@ The README, the website in `site/` and the workflow that publishes it.
 - **The tests are Swift Testing, in the package**, and cover what needs no
   window. The views and the terminal itself are not tested: they need
   libghostty's surface, which needs a window.
-- **Sub-agents are read from Claude Code's files, not from hooks**, for the
-  same reason as resume below: nothing is installed into the agent.
+- **Sub-agents are read from the agents' files and processes, not from
+  hooks or extensions**, for the same reason as resume below: nothing is
+  installed into the agent. Codex's are read from rollouts rather than from
+  its `state_5.sqlite`, whose `thread_spawn_edges` has the same links: the
+  rollouts are what resume already reads, and the database's name carries a
+  version that changes when Codex migrates it. Pi's are its child processes,
+  since Pi records nothing of them but a tool call.
+- **No usage for Pi or OpenCode, even on a subscription login.** Both run on
+  whichever provider they are given, most of which have no plan to be a share
+  of. Logged in to one that has (ChatGPT, Copilot), neither writes its limits
+  anywhere; reading them would mean asking that service with the login the
+  agent keeps, and the only thing Manija asks the internet is Claude's
+  usage.
 - **Agent resume reads the live process; it installs nothing.** Herdr learns
   sessions from hooks it installs into each agent and cmux from shims on the
   PATH; neither records the environment, which is what tells one account from

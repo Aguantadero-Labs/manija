@@ -54,10 +54,16 @@ struct UsageCard: View {
                             Text("·").foregroundStyle(theme.dim)
                         }
                         HStack(spacing: 3) {
-                            // An agent is named once, before the first of its accounts.
+                            // An agent is shown once, before the first of its
+                            // accounts: by its mark, else by its first word.
                             if index == 0 || rows[index - 1].agent != row.agent {
-                                Text(row.agent.split(separator: " ").first.map(String.init) ?? row.agent)
-                                    .foregroundStyle(theme.dim)
+                                if let agent = Agent.named(row.agent), AgentLogo.mark(for: agent) != nil {
+                                    AgentIcon(agent: agent, size: 11)
+                                        .foregroundStyle(theme.muted)
+                                } else {
+                                    Text(row.agent.split(separator: " ").first.map(String.init) ?? row.agent)
+                                        .foregroundStyle(theme.dim)
+                                }
                             }
                             let limit = row.reading?.limits.first(where: \.isSession) ?? row.reading?.limits.first
                             Text(limit.map { "\(Int($0.percent.rounded()))%" } ?? (row.reading == nil ? "…" : "–"))
@@ -91,6 +97,8 @@ struct UsageCard: View {
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
+                        AgentIcon(agent: Agent.named(row.agent), size: 12)
+                            .foregroundStyle(theme.muted)
                         Text(row.agent)
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(theme.foreground)

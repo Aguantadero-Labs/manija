@@ -175,6 +175,22 @@ import Testing
         #expect(ProcessDetails(procArgs: [1, 0]).isEmpty)
     }
 
+    /// Pi, as node, renames itself "pi": its arguments are written over with
+    /// that name and zeros, and its environment is past them.
+    @Test func argumentsWrittenOver() {
+        var bytes = withUnsafeBytes(of: Int32(4).littleEndian, Array.init)
+        bytes += Array("/opt/node\0pi".utf8) + [UInt8](repeating: 0, count: 40)
+        bytes += Array("PI_CODING_AGENT_DIR=/x/pi\0TERM=xterm\0\0".utf8)
+        let details = ProcessDetails(procArgs: bytes)
+        #expect(details.executable == "/opt/node")
+        #expect(details.arguments == ["pi"])
+        #expect(details.environment == ["PI_CODING_AGENT_DIR": "/x/pi", "TERM": "xterm"])
+
+        var empty = withUnsafeBytes(of: Int32(2).littleEndian, Array.init)
+        empty += Array("/bin/tool\0tool\0--flag\0\0".utf8)
+        #expect(ProcessDetails(procArgs: empty).arguments == ["tool", "--flag"], "an empty environment")
+    }
+
     @Test func thisProcessCanBeRead() {
         let details = Agent.processDetails(getpid())
         #expect(!details.isEmpty)

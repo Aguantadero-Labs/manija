@@ -160,6 +160,50 @@ enum Git {
     }
 }
 
+/// Whether a folder is in a git worktree made with `git worktree add` (or
+/// an agent's own worktree command), rather than in a repository's main
+/// folder or outside of one. Read from the `.git` git leaves, not by running
+/// git: it is looked up for every agent's folder, and reading a file runs
+/// none of a repository's config.
+enum Worktree {
+    /// The main folder of the repository whose worktree `folder` is in; nil
+    /// when it is in none. A worktree has a `.git` file where a main folder
+    /// has a `.git` folder, saying "gitdir: <repository>/worktrees/<name>".
+    /// A submodule's `.git` file points into `modules/` instead.
+    static func mainFolder(of folder: String) -> String? {
+        var here = (folder as NSString).standardizingPath
+        while true {
+            let dotGit = (here as NSString).appendingPathComponent(".git")
+            var isFolder: ObjCBool = false
+            if FileManager.default.fileExists(atPath: dotGit, isDirectory: &isFolder) {
+                guard !isFolder.boolValue, let text = try? String(contentsOfFile: dotGit, encoding: .utf8) else { return nil }
+                return mainFolder(gitFile: text, in: here)
+            }
+            let up = (here as NSString).deletingLastPathComponent
+            if up == here || up.isEmpty { return nil }
+            here = up
+        }
+    }
+
+    /// The main folder, from a `.git` file's text and the folder it is in.
+    /// The gitdir is absolute, or relative to that folder when the worktree
+    /// was made with `worktree.useRelativePaths`.
+    static func mainFolder(gitFile text: String, in folder: String) -> String? {
+        guard let line = text.split(whereSeparator: \.isNewline).first, line.hasPrefix("gitdir:") else { return nil }
+        var gitdir = line.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespaces)
+        guard !gitdir.isEmpty else { return nil }
+        if !gitdir.hasPrefix("/") { gitdir = (folder as NSString).appendingPathComponent(gitdir) }
+        let parts = (gitdir as NSString).standardizingPath.split(separator: "/", omittingEmptySubsequences: false)
+        // <repository>/worktrees/<name>
+        guard parts.count >= 3, parts[parts.count - 2] == "worktrees" else { return nil }
+        let repository = parts.dropLast(2).joined(separator: "/")
+        guard !repository.isEmpty else { return nil }
+        // A repository's files are around its `.git`; a bare one is just itself.
+        return (repository as NSString).lastPathComponent == ".git"
+            ? (repository as NSString).deletingLastPathComponent : repository
+    }
+}
+
 // MARK: - Panel
 
 /// The Git tab: the repository of the terminal that has the keyboard, its

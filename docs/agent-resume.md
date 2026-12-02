@@ -31,7 +31,9 @@ A session named on the command line (`--resume <id>`, `codex resume <id>`) is
 used when the agent does not say otherwise.
 
 Pi, OpenCode and Cursor Agent do not record which process is in which
-session, so theirs is matched: among the sessions for the process's folder and
+session, and Codex does not either unless run with `--no-daemon` (by default
+its background server holds the session's file open, not the agent), so
+theirs is matched: among the sessions for the process's folder and
 account, the first one made since the process started, else the one touched
 last. The process started last chooses first and no session is given to two
 terminals, so two of the same agent in one folder each get their own.
