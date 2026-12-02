@@ -27,41 +27,104 @@ enum AgentStatus: String {
 }
 
 /// A coding agent, recognized by the program running in the terminal.
-struct Agent: Equatable {
+///
+/// What Manija knows of some agents and not of others is kept in one table
+/// per feature, keyed by these: `AgentConfig.all`, `ModeSpec.all`,
+/// `ResumeSpec.all`, `SubAgentSpec.all` and `UsageSpec.all`. Supporting
+/// another agent in a feature is one more entry there, under one of the
+/// constants below, and one more mark in docs/agent-support.md, which a test
+/// holds to the tables.
+struct Agent: Hashable {
     let name: String
     /// What its executable, or its script under a runtime, is called.
     let commands: Set<String>
+    /// Variables it sets for the programs it runs. They say which session
+    /// started a program, not how to start the agent (`isPassedDown`).
+    var passedDown: Set<String> = []
+    /// Families of those, by how their names start.
+    var passedDownPrefixes: [String] = []
 
+    /// An agent is its name, which is what a saved session keeps of it.
+    static func == (a: Agent, b: Agent) -> Bool { a.name == b.name }
+    func hash(into hasher: inout Hasher) { hasher.combine(name) }
+}
+
+extension Agent {
+    static let claudeCode = Agent(
+        name: "Claude Code", commands: ["claude", "claude-code"],
+        passedDown: ["CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "CLAUDE_CODE_EXECPATH"],
+        passedDownPrefixes: [
+            "CLAUDE_CODE_SESSION_", "CLAUDE_CODE_CHILD_", "CLAUDE_CODE_PARENT_", "CLAUDE_CODE_BRIDGE_", "CLAUDE_CODE_MESSAGING_",
+        ]
+    )
+    static let codex = Agent(
+        name: "Codex", commands: ["codex"],
+        passedDown: ["CODEX_THREAD_ID", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "CODEX_MANAGED_BY_NPM", "CODEX_MANAGED_BY_BUN"],
+        passedDownPrefixes: ["CODEX_SANDBOX"]
+    )
+    static let geminiCLI = Agent(name: "Gemini CLI", commands: ["gemini", "gemini-cli"])
+    static let openCode = Agent(name: "OpenCode", commands: ["opencode"], passedDown: ["OPENCODE", "OPENCODE_PID"])
+    static let amp = Agent(name: "Amp", commands: ["amp"])
+    static let cursorAgent = Agent(name: "Cursor Agent", commands: ["cursor-agent"], passedDown: ["CURSOR_AGENT", "CURSOR_TRACE_ID"])
+    static let copilotCLI = Agent(name: "Copilot CLI", commands: ["copilot"])
+    static let aider = Agent(name: "Aider", commands: ["aider"])
+    static let droid = Agent(name: "Droid", commands: ["droid"])
+    static let qwenCode = Agent(name: "Qwen Code", commands: ["qwen", "qwen-code"])
+    static let goose = Agent(name: "Goose", commands: ["goose"])
+    static let crush = Agent(name: "Crush", commands: ["crush"])
+    static let pi = Agent(name: "Pi", commands: ["pi"], passedDown: ["PI_VERSION", "PI_PACKAGE_DIR"])
+
+    /// Every agent recognized, in the order the docs list them.
     static let known: [Agent] = [
-        Agent(name: "Claude Code", commands: ["claude", "claude-code"]),
-        Agent(name: "Codex", commands: ["codex"]),
-        Agent(name: "Gemini CLI", commands: ["gemini", "gemini-cli"]),
-        Agent(name: "OpenCode", commands: ["opencode"]),
-        Agent(name: "Amp", commands: ["amp"]),
-        Agent(name: "Cursor Agent", commands: ["cursor-agent"]),
-        Agent(name: "Copilot CLI", commands: ["copilot"]),
-        Agent(name: "Aider", commands: ["aider"]),
-        Agent(name: "Droid", commands: ["droid"]),
-        Agent(name: "Qwen Code", commands: ["qwen", "qwen-code"]),
-        Agent(name: "Goose", commands: ["goose"]),
-        Agent(name: "Crush", commands: ["crush"]),
-        Agent(name: "Pi", commands: ["pi"]),
+        claudeCode, codex, geminiCLI, openCode, amp, cursorAgent, copilotCLI, aider, droid, qwenCode, goose, crush, pi,
     ]
 
-    private static let runtimes: Set<String> = ["node", "bun", "deno", "python", "python3", "npx", "uv", "uvx"]
+    /// The agent saved under this name (`AgentResume.agent`, `AgentAccount.agent`).
+    static func named(_ name: String) -> Agent? { known.first { $0.name == name } }
+
+    /// Set for the programs it runs by more than one agent.
+    private static let passedDownByAny: Set<String> = ["AI_AGENT"]
+
+    /// Whether a variable is one an agent sets for the programs it runs.
+    static func isPassedDown(_ name: String) -> Bool {
+        passedDownByAny.contains(name)
+            || known.contains { $0.passedDown.contains(name) || $0.passedDownPrefixes.contains(where: name.hasPrefix) }
+    }
+
+    /// Programs that run an agent's script, told apart from the script by name.
+    private static let runtimes: Set<String> = ["node", "bun", "deno", "python", "npx", "uv", "uvx"]
+
+    /// Whether a program is one of those, with its version in its name or
+    /// not ("python3.12", "node22").
+    static func isRuntime(_ name: String) -> Bool {
+        let bare = name.lowercased()
+        return runtimes.contains(String(bare.prefix { !$0.isNumber && $0 != "." }))
+            && bare.drop { !$0.isNumber && $0 != "." }.allSatisfy { $0.isNumber || $0 == "." }
+    }
+
+    /// A process's own name, as the kernel keeps it; "" when it is gone.
+    static func processName(_ pid: pid_t) -> String {
+        var buffer = [CChar](repeating: 0, count: 256)
+        return proc_name(pid, &buffer, UInt32(buffer.count)) > 0 ? String(cString: buffer) : ""
+    }
 
     /// The agent `pid` is, going by its name, its executable's path and,
     /// under a runtime such as node, the script it was given.
     static func identify(pid: pid_t) -> Agent? {
-        var buffer = [CChar](repeating: 0, count: 256)
-        let name = proc_name(pid, &buffer, UInt32(buffer.count)) > 0 ? String(cString: buffer).lowercased() : ""
+        identify(name: processName(pid)) { processDetails(pid) }
+    }
+
+    /// The agent a process called `name` is. Its `details` are read only
+    /// when the name does not say, since that takes far longer.
+    static func identify(name: String, details: () -> ProcessDetails) -> Agent? {
+        let name = name.lowercased()
         if let agent = known.first(where: { $0.commands.contains(name) }) { return agent }
 
         // A native build can run under its version's name (".../claude/versions/2.1.0"),
         // and a script under its runtime's: the paths tell.
-        let (executable, arguments) = processArguments(pid)
-        var paths = [executable] + arguments.prefix(1)
-        if runtimes.contains(name) { paths += arguments.dropFirst().prefix(2) }
+        let process = details()
+        var paths = [process.executable] + process.arguments.prefix(1)
+        if isRuntime(name) { paths += process.arguments.dropFirst().prefix(2) }
         return paths.lazy.compactMap(agent(at:)).first
     }
 
@@ -88,40 +151,125 @@ struct Agent: Equatable {
         return nil
     }
 
-    private static func processArguments(_ pid: pid_t) -> (executable: String, arguments: [String]) {
-        let process = processDetails(pid)
-        return (process.executable, process.arguments)
-    }
-
     /// A process's executable path, argv and the environment it started
-    /// with, from the kernel.
-    static func processDetails(_ pid: pid_t) -> (executable: String, arguments: [String], environment: [String: String]) {
+    /// with, from the kernel. Empty when it is gone or not this user's.
+    static func processDetails(_ pid: pid_t) -> ProcessDetails {
         var mib = [CTL_KERN, KERN_PROCARGS2, pid]
         var size = 0
-        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return ("", [], [:]) }
+        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return ProcessDetails() }
         var bytes = [UInt8](repeating: 0, count: size)
-        guard sysctl(&mib, 3, &bytes, &size, nil, 0) == 0, size > 4 else { return ("", [], [:]) }
-        let count = Int(bytes.withUnsafeBytes { $0.load(as: Int32.self) })
+        guard sysctl(&mib, 3, &bytes, &size, nil, 0) == 0, size > 4 else { return ProcessDetails() }
+        return ProcessDetails(procArgs: Array(bytes.prefix(size)))
+    }
+}
 
+/// How a process was started: what the kernel keeps of it.
+struct ProcessDetails: Equatable {
+    var executable = ""
+    var arguments: [String] = []
+    var environment: [String: String] = [:]
+
+    /// Nothing could be read: the process is gone, or is not this user's.
+    var isEmpty: Bool { executable.isEmpty && arguments.isEmpty }
+}
+
+extension ProcessDetails {
+    /// Reads the kernel's `KERN_PROCARGS2` layout: the argument count, the
+    /// executable's path, padding, the arguments, then the environment as
+    /// NAME=value up to an empty string, each ending in a zero byte.
+    init(procArgs bytes: [UInt8]) {
+        guard bytes.count > 4 else { return }
+        let count = Int(bytes.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) })
         var index = 4
         func next() -> String {
             let start = index
-            while index < size, bytes[index] != 0 { index += 1 }
+            while index < bytes.count, bytes[index] != 0 { index += 1 }
             defer { index += 1 }
             return String(decoding: bytes[start ..< index], as: UTF8.self)
         }
-        let executable = next()
-        while index < size, bytes[index] == 0 { index += 1 }
-        var arguments: [String] = []
-        while arguments.count < count, index < size { arguments.append(next()) }
-        // The environment follows, as NAME=value, up to an empty string.
-        var environment: [String: String] = [:]
-        while index < size {
+        executable = next()
+        while index < bytes.count, bytes[index] == 0 { index += 1 }
+        while arguments.count < count, index < bytes.count { arguments.append(next()) }
+        while index < bytes.count {
             let entry = next()
             guard let equals = entry.firstIndex(of: "=") else { break }
             environment[String(entry[..<equals])] = String(entry[entry.index(after: equals)...])
         }
-        return (executable, arguments, environment)
+    }
+}
+
+/// Where an agent keeps its configuration, and so the account it runs under.
+/// Resume, usage and sub-agents all start from there, so it is said once per
+/// agent here, in `AgentConfig.all`, and not by each of them.
+struct AgentConfig {
+    /// The variable that moves its whole configuration, and so its account.
+    var accountVariable: String?
+    /// Where its configuration is, given the environment and the home folder.
+    var locate: (_ environment: [String: String], _ home: String) -> String
+    /// Variables with these prefixes are its settings.
+    var prefixes: [String]
+
+    static let all: [Agent: AgentConfig] = [
+        .claudeCode: AgentConfig(
+            accountVariable: "CLAUDE_CONFIG_DIR",
+            locate: { $0["CLAUDE_CONFIG_DIR"] ?? $1 + "/.claude" },
+            prefixes: ["CLAUDE_", "ANTHROPIC_"]
+        ),
+        .codex: AgentConfig(
+            accountVariable: "CODEX_HOME",
+            locate: { $0["CODEX_HOME"] ?? $1 + "/.codex" },
+            prefixes: ["CODEX_", "OPENAI_"]
+        ),
+        .pi: AgentConfig(
+            accountVariable: "PI_CODING_AGENT_DIR",
+            locate: { $0["PI_CODING_AGENT_DIR"] ?? $1 + "/.pi/agent" },
+            prefixes: ["PI_"]
+        ),
+        .openCode: AgentConfig(
+            accountVariable: nil,
+            locate: { ($0["XDG_DATA_HOME"] ?? $1 + "/.local/share") + "/opencode" },
+            prefixes: ["OPENCODE_"]
+        ),
+        .cursorAgent: AgentConfig(
+            accountVariable: nil,
+            locate: { _, home in home + "/.cursor" },
+            prefixes: ["CURSOR_"]
+        ),
+    ]
+
+    /// The configuration folder of a process with this environment.
+    func root(in environment: [String: String]) -> String {
+        locate(environment, environment["HOME"] ?? NSHomeDirectory())
+    }
+
+    /// Variables outside every agent's prefixes that still move where an
+    /// agent keeps things, or which cloud account it bills.
+    static let sharedSettings: Set<String> = [
+        "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "AWS_PROFILE", "AWS_REGION", "CLOUD_ML_REGION",
+    ]
+
+    /// Whether a variable is one that decides how this agent runs: what a
+    /// resume keeps, and the only thing it may set.
+    func isSetting(_ name: String) -> Bool {
+        name == "HOME" || Self.sharedSettings.contains(name) || prefixes.contains(where: name.hasPrefix)
+    }
+
+    /// Whether a variable holds a credential, going by the words its name is
+    /// made of: `ANTHROPIC_API_KEY` and `ANTHROPIC_CUSTOM_HEADERS` (which
+    /// carry a gateway's login) do, `CLAUDE_CODE_MAX_OUTPUT_TOKENS`, a count,
+    /// does not. Their values are never saved or typed.
+    static func isCredential(_ name: String) -> Bool {
+        let secret: Set<Substring> = [
+            "KEY", "APIKEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "CREDENTIALS", "HEADER", "HEADERS",
+        ]
+        return name.uppercased().split(separator: "_").contains { secret.contains($0) }
+    }
+}
+
+extension Dictionary where Key == Agent {
+    /// The entry for the agent saved under this name.
+    subscript(named name: String) -> Value? {
+        Agent.named(name).flatMap { self[$0] }
     }
 }
 
@@ -154,13 +302,13 @@ enum AgentScreen {
         { return .waiting }
 
         if has("esc to interrupt") || has("esc interrupt") || has("ctrl+c to interrupt")
-            || text.range(of: #"esc to cancel, \d"#, options: .regularExpression) != nil
+            || matches(cancelCount, text)
         { return .working }
 
         // A failure is the last thing said, not something further up the transcript.
         let last = recent.suffix(8)
         if last.contains(where: { line in
-            line.range(of: #"^\W{0,4}api error\b"#, options: .regularExpression) != nil
+            matches(apiError, line)
                 || line.hasPrefix("■ ")
                 || line.contains("credit balance is too low")
                 || line.contains("invalid api key")
@@ -169,6 +317,14 @@ enum AgentScreen {
         }) { return .error }
 
         return .idle
+    }
+
+    // Compiled once: the status of every agent is read twice a second.
+    private static let cancelCount = try! NSRegularExpression(pattern: #"esc to cancel, \d"#)
+    private static let apiError = try! NSRegularExpression(pattern: #"^\W{0,4}api error\b"#)
+
+    private static func matches(_ pattern: NSRegularExpression, _ text: String) -> Bool {
+        pattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
 
     /// Braille patterns and half circles: the frames agents animate in their title while busy.

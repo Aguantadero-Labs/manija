@@ -68,11 +68,35 @@ struct UsageSpec {
     var identity: (AgentAccount) -> AccountIdentity?
     /// Its limits now.
     var read: (AgentAccount) async -> UsageReading
+    /// Variables that, set, mean it runs on something other than its plan
+    /// login: an API key, a token of its own, a cloud provider. The plan's
+    /// limits then say nothing of it, and it has no account here.
+    var offPlan: [String]
 
-    static let all: [String: UsageSpec] = [
-        "Claude Code": UsageSpec(identity: ClaudeUsage.identity, read: ClaudeUsage.read),
-        "Codex": UsageSpec(identity: CodexUsage.identity, read: CodexUsage.read),
+    static let all: [Agent: UsageSpec] = [
+        .claudeCode: UsageSpec(
+            identity: ClaudeUsage.identity, read: ClaudeUsage.read,
+            offPlan: [
+                "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
+                "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+            ]
+        ),
+        .codex: UsageSpec(identity: CodexUsage.identity, read: CodexUsage.read, offPlan: ["OPENAI_API_KEY", "CODEX_API_KEY"]),
     ]
+}
+
+extension AgentAccount {
+    /// The account an agent with this environment is using, for the agents
+    /// whose usage can be read; nil when it runs off its plan (`offPlan`).
+    static func running(_ agent: Agent, environment: [String: String]) -> AgentAccount? {
+        guard let usage = UsageSpec.all[agent], let config = AgentConfig.all[agent],
+              !usage.offPlan.contains(where: { !(environment[$0] ?? "").isEmpty }) else { return nil }
+        return AgentAccount(
+            agent: agent.name, root: config.root(in: environment),
+            configured: config.accountVariable.flatMap { environment[$0] },
+            home: environment["HOME"] ?? NSHomeDirectory()
+        )
+    }
 }
 
 // MARK: - The app's one collector
@@ -197,7 +221,7 @@ final class UsageStore {
     private func read(_ accounts: [AgentAccount]) async {
         var groups: [(id: String, members: [AgentAccount])] = []
         for account in accounts {
-            guard let spec = UsageSpec.all[account.agent] else { continue }
+            guard let spec = UsageSpec.all[named: account.agent] else { continue }
             let identity = await Task.detached { spec.identity(account) }.value ?? Self.unknown(account)
             if identities[account] != identity { identities[account] = identity }
             if let at = groups.firstIndex(where: { $0.id == identity.id }) {
@@ -212,7 +236,7 @@ final class UsageStore {
             for group in groups {
                 // Told to wait: what is known stands until then.
                 if let until = backoff[group.id], until > now.timeIntervalSince1970 { continue }
-                guard let spec = UsageSpec.all[group.members[0].agent] else { continue }
+                guard let spec = UsageSpec.all[named: group.members[0].agent] else { continue }
                 tasks.addTask {
                     // One account, one question: another folder of it is
                     // tried only when the first had no login to ask with.
@@ -241,11 +265,6 @@ final class UsageStore {
         }
         UserDefaults.standard.set(waits, forKey: Self.backoffKey)
     }
-}
-
-/// A path with the home folder as "~".
-func shortPath(_ path: String, home: String = NSHomeDirectory()) -> String {
-    path == home ? "~" : path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
 }
 
 // MARK: - Claude Code
@@ -282,11 +301,17 @@ enum ClaudeUsage {
         }
         // Through `security`, which wrote the entry and so is not asked for
         // a password to read it back.
-        let stored = run("/usr/bin/security", ["find-generic-password", "-s", service, "-w"])
+        let keychain = Subprocess.run("/usr/bin/security", ["find-generic-password", "-s", service, "-w"], timeout: 5)
+        let stored = keychain.flatMap { $0.status == 0 && !$0.output.isEmpty ? $0.output : nil }
             ?? FileManager.default.contents(atPath: account.root + "/.credentials.json")
         guard let stored, let file = try? JSONSerialization.jsonObject(with: stored) as? [String: Any] else { return nil }
         return file["claudeAiOauth"] as? [String: Any]
     }
+
+    /// One for every request: a session is never freed until it is
+    /// invalidated, so one made per request was kept for good, every two
+    /// minutes per account.
+    private static let session = URLSession(configuration: .ephemeral)
 
     static func read(_ account: AgentAccount) async -> UsageReading {
         guard let login = login(account), let token = login["accessToken"] as? String, !token.isEmpty else {
@@ -300,7 +325,7 @@ enum ClaudeUsage {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
         do {
-            let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request)
+            let (data, response) = try await session.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard status == 200 else {
                 let retry = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init) ?? 0
@@ -353,13 +378,10 @@ enum CodexUsage {
 
     static func read(_ account: AgentAccount) async -> UsageReading {
         let files = FileManager.default
-        func children(_ path: String) -> [String] {
-            ((try? files.contentsOfDirectory(atPath: path)) ?? []).sorted(by: >).map { "\(path)/\($0)" }
-        }
         // `sessions/<year>/<month>/<day>/rollout-….jsonl`: the latest days,
         // and in them the files written to last.
-        let days = children(account.root + "/sessions").prefix(2).flatMap(children).prefix(3).flatMap(children).prefix(6)
-        let rollouts = days.flatMap(children).filter { $0.hasSuffix(".jsonl") }
+        let days = folderEntries(account.root + "/sessions").prefix(2).flatMap(folderEntries).prefix(3).flatMap(folderEntries).prefix(6)
+        let rollouts = days.flatMap(folderEntries).filter { $0.hasSuffix(".jsonl") }
             .compactMap { path in ((try? files.attributesOfItem(atPath: path))?[.modificationDate] as? Date).map { (path, $0) } }
             .sorted { $0.1 > $1.1 }
         for (path, written) in rollouts.prefix(12) {
@@ -411,20 +433,4 @@ enum CodexUsage {
 private func timestamp(_ text: String) -> Date? {
     let plain = text.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
     return ISO8601DateFormatter().date(from: plain)
-}
-
-/// What a command prints, or nil if it fails or takes over five seconds.
-private func run(_ command: String, _ arguments: [String]) -> Data? {
-    let process = Process()
-    let output = Pipe()
-    process.executableURL = URL(fileURLWithPath: command)
-    process.arguments = arguments
-    process.standardOutput = output
-    process.standardError = FileHandle.nullDevice
-    process.standardInput = FileHandle.nullDevice
-    guard (try? process.run()) != nil else { return nil }
-    DispatchQueue.global().asyncAfter(deadline: .now() + 5) { if process.isRunning { process.terminate() } }
-    let data = output.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
-    return process.terminationStatus == 0 && !data.isEmpty ? data : nil
 }

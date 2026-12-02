@@ -158,8 +158,3 @@ extension PaneNode {
         }
     }
 }
-
-func isDirectory(_ path: String) -> Bool {
-    var directory: ObjCBool = false
-    return FileManager.default.fileExists(atPath: path, isDirectory: &directory) && directory.boolValue
-}

@@ -37,7 +37,18 @@ last. The process started last chooses first and no session is given to two
 terminals, so two of the same agent in one folder each get their own.
 
 Adding an agent is one more `ResumeSpec`: where its sessions are, how to find
-the running one, which options to keep, and the words that resume it.
+the running one, which options to keep, and the words that resume it; and an
+`AgentConfig` (`Sources/Manija/Agents.swift`) if it has none yet.
+
+The state file is read back before anything is typed (`AgentResume.isSound`):
+a record is typed only if it is the agent itself, or a JavaScript interpreter
+running the agent's script with nothing before it but options that load no
+other code (or a package runner, as in `node …/npx @openai/codex`), and if
+the variables it sets are that agent's own settings, none of them a
+credential. A record that names `sh -c …`, another script, `--require`,
+`--inspect`, or a variable such as `NODE_OPTIONS` or `PATH` is dropped and the
+terminal comes back as a shell. Every word is quoted so that zsh, bash, sh and
+fish read it back unchanged.
 
 Its limits are listed in [gaps.md](gaps.md#agent-resume).
 

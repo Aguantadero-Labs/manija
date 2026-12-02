@@ -701,9 +701,7 @@ struct PaneHeader: View {
     @State private var hovered = false
 
     private var folder: String {
-        guard let cwd = state.workingDirectory ?? state.configuration.workingDirectory else { return "" }
-        let home = NSHomeDirectory()
-        return cwd == home ? "~" : cwd.hasPrefix(home + "/") ? "~" + cwd.dropFirst(home.count) : cwd
+        (state.workingDirectory ?? state.configuration.workingDirectory).map { shortPath($0) } ?? ""
     }
 
     var body: some View {
@@ -857,12 +855,6 @@ struct PanelEmpty: View {
     }
 }
 
-/// The folder a terminal is in, with the home folder as "~".
-func shortFolder(_ path: String) -> String {
-    let home = NSHomeDirectory()
-    return path == home ? "~" : path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
-}
-
 /// Every program running in the window's terminals that is not an agent
 /// and not a shell waiting at its prompt, space by space.
 struct ProcessList: View {
@@ -936,7 +928,7 @@ struct ProcessRow: View {
                     .foregroundStyle(theme.muted)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                Text(shortFolder(terminal.cwd))
+                Text(shortPath(terminal.cwd))
                     .font(.system(size: 11.5))
                     .foregroundStyle(theme.muted)
                     .lineLimit(1)
@@ -1146,7 +1138,7 @@ struct AgentRow: View {
                             .layoutPriority(2)
                     }
                 }
-                Text(shortFolder(terminal.workingFolder))
+                Text(shortPath(terminal.workingFolder))
                     .font(.system(size: 11.5))
                     .foregroundStyle(theme.muted)
                     .lineLimit(1)

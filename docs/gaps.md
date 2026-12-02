@@ -166,7 +166,7 @@ sub-agent's screen, not the main conversation's.
 
 #### Sub-agents are Claude Code's only, and only while they run
 
-`SubAgents.running` in `Sources/Manija/SubAgents.swift` reads the
+`SubAgents.claude` in `Sources/Manija/SubAgents.swift` reads the
 `subagents/agent-<id>.meta.json` files Claude Code keeps under a conversation.
 That format is not documented and can change with a release; if it does, the
 rows stop appearing and nothing else breaks. Other agents keep no such record,
@@ -251,12 +251,24 @@ never run. What follows from this:
 
 ### Agent resume
 
-- **Credentials are never saved or typed.** Variables with KEY, TOKEN or
-  SECRET in the name (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) are recorded by
-  name only. A session that had one has its command typed but not run, so it
+- **Credentials are never saved or typed.** Variables whose name has KEY,
+  TOKEN, SECRET, PASSWORD, CREDENTIAL or HEADER as one of its words
+  (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_CUSTOM_HEADERS`, which
+  carries a gateway's login) are recorded by name only
+  (`AgentConfig.isCredential`). A count such as `CLAUDE_CODE_MAX_OUTPUT_TOKENS`
+  is not one. A session that had one has its command typed but not run, so it
   does not start under the default account; set the variable and press
   Return. An API key given as a command-line option is dropped the same way.
-  Keeping them in the Keychain would close this.
+  Keeping them in the Keychain would close this. A setting that only looks
+  like a credential (`CLAUDE_CODE_API_KEY_HELPER_TTL_MS`) is treated as one
+  too, which errs on the side of not typing it.
+- **Some ways of starting an agent are not typed back.** A saved command is
+  typed only in the forms the app writes (`AgentResume.isSound`): the agent
+  itself, or `node`, `bun` or `deno` running its script with only long
+  options before it, or a package runner. An agent started with a short
+  interpreter option (`node -r …`) or under Python comes back as a shell. No
+  resumable agent is started that way today; one that is would add its form
+  there.
 - **Pi, OpenCode and Cursor Agent are matched, not known.** None records which
   process is in which session. The match can pick the wrong one when a process
   has moved between sessions of the same folder, and Cursor Agent's is not
@@ -295,6 +307,23 @@ never run. What follows from this:
   clone.
 - **Git re-reads every 3 seconds while its tab is showing**, with no way to
   turn that off. On a very large repository each `git status` may be felt.
+  A git that has not finished after 30 seconds is stopped, and the tab then
+  says it is not a repository until the next read.
+- **A repository's filter drivers still run.** The Git tab reads whatever
+  repository the terminal is in, a downloaded archive with a `.git` folder
+  included, and a repository's own config can name programs for git to run.
+  `Git.run` (`Sources/Manija/Git.swift`) turns off `core.fsmonitor`, which
+  `git status` would run, and takes every diff with `--no-ext-diff
+  --no-textconv`; a test shows those no longer run. A `filter.<name>.clean`
+  driver set for a path in `.gitattributes` cannot be turned off by name and
+  still runs when `git status` has to compare a file's contents. A shell
+  prompt that shows the git branch runs the same command in the same folder.
+  A fix would read the repository's filter settings first and refuse to
+  read a repository that has any the person did not set globally.
+- **The built-in fsmonitor is off for the tab's reads too**, so on a
+  repository that relies on `core.fsmonitor=true` to make `git status` fast
+  the tab's reads take as long as without it. Telling the built-in daemon from
+  a program would take one more `git config` per read.
 - **Git is read-only.** No staging, committing or discarding. A diff is plain
   unified text, cut off after 400 lines.
 - **Agents and Processes cover the window only**, not the other windows.
@@ -369,6 +398,16 @@ never run. What follows from this:
   the sidebar's and the right panel's edges; the emoji popover; the right
   panel's rows, toggle and shortcut; expanding a file in the Git tab; the
   agent wording of the close warning.
+- **The audit of December 2026 was tested, not run in the app.** Its changes
+  compile and `swift test` covers their logic, but no window was opened with
+  them: the state saved in the background when the app goes to the back
+  (and the save that still waits on quitting and on closing the last
+  window); sub-agents and an agent's folder read off the main thread, once
+  a second; an agent's process read once rather than twice a second; the
+  stricter check of a saved command before it is typed; and the paste sheet
+  naming invisible characters. If the Agents tab stops listing sub-agents or
+  shows the shell's folder for an agent, `TerminalSession.readFiles` in
+  `Sources/Manija/Model.swift` is the place to look.
 - **Renaming a window was compiled, not used.** Not tried in a running app:
   the double click on the brand row (it sits in the part of the window that
   drags it and that AppKit treats as the title bar), the field taking the
@@ -593,6 +632,25 @@ The README, the website in `site/` and the workflow that publishes it.
   the pointer is over it, so a row cannot move from under a click; it catches
   up, animated, when the pointer leaves. An agent that starts meanwhile goes
   last until then.
+- **What is known of each agent is kept in one table per feature, keyed by
+  the agent.** `ModeSpec.all`, `ResumeSpec.all`, `SubAgentSpec.all` and
+  `UsageSpec.all` take `Agent.claudeCode` and the like as keys, so a name
+  mistyped in quotes cannot quietly turn a feature off, and no feature tests
+  `agent.name == "Claude Code"` for itself. Where an agent's configuration
+  and account are (`AgentConfig.all`) is said once and read by resume, usage
+  and sub-agents alike, instead of usage and sub-agents borrowing it from
+  resume. The variables each agent sets for its children are on the agent,
+  and the ones that mean it is off its plan on its usage entry.
+- **Nothing on the timer touches a file on the main thread.** A terminal's
+  foreground process is read in full once, then only its name is checked
+  twice a second; an agent's sub-agents and folder are read off the main
+  thread once a second and kept, so the Agents rows draw from what was read
+  rather than reading as they draw. Saving when the app goes to the back reads
+  the agents and writes the file off the main thread too; quitting and
+  closing the last window still wait for it, since the app ends right after.
+- **The tests are Swift Testing, in the package**, and cover what needs no
+  window. The views and the terminal itself are not tested: they need
+  libghostty's surface, which needs a window.
 - **Sub-agents are read from Claude Code's files, not from hooks**, for the
   same reason as resume below: nothing is installed into the agent.
 - **Agent resume reads the live process; it installs nothing.** Herdr learns

@@ -12,43 +12,57 @@ struct SubAgent: Identifiable, Equatable {
     let started: Date
 }
 
+/// Where one agent's sub-agents can be read. Supporting another agent is
+/// one more of these in `SubAgentSpec.all`, with an `AgentConfig` for it.
+struct SubAgentSpec {
+    /// The ones at work under the process `pid`, given its configuration folder.
+    var running: (_ pid: pid_t, _ root: String) -> [SubAgent]
+
+    static let all: [Agent: SubAgentSpec] = [
+        .claudeCode: SubAgentSpec(running: SubAgents.claude),
+    ]
+}
+
 enum SubAgents {
-    /// The sub-agents at work under the agent running as `pid`, oldest first.
-    ///
+    /// The sub-agents at work under the agent running as `pid`, oldest
+    /// first. Files only, so it can run off the main thread.
+    static func running(under agent: Agent, pid: pid_t, environment: [String: String]) -> [SubAgent] {
+        guard let spec = SubAgentSpec.all[agent], let config = AgentConfig.all[agent] else { return [] }
+        return spec.running(pid, config.root(in: environment)).sorted { ($0.started, $0.id) < ($1.started, $1.id) }
+    }
+
     /// Claude Code files each one under its conversation, as
     /// `projects/<folder>/<session>/subagents/agent-<id>.meta.json`, and
     /// marks it `finished` when its turn ends. One left unfinished by a
     /// process that has since quit is told apart by its date.
-    static func running(under agent: Agent, pid: pid_t) -> [SubAgent] {
-        guard agent.name == "Claude Code", let spec = ResumeSpec.all[agent.name] else { return [] }
-        let environment = Agent.processDetails(pid).environment
-        let root = spec.root(environment, environment["HOME"] ?? NSHomeDirectory())
-        guard let session = spec.running(pid, root, []), let since = ProcessFiles.started(pid) else { return [] }
+    static func claude(pid: pid_t, root: String) -> [SubAgent] {
+        guard let session = Stores.claudeSession(pid: pid, root: root), let id = session.id,
+              let since = ProcessFiles.started(pid),
+              let project = Stores.claudeProject(of: id, root: root, near: [session.folder, ProcessFiles.folder(of: pid)].compactMap { $0 })
+        else { return [] }
 
         let files = FileManager.default
+        let folder = "\(project)/\(id)/subagents"
         var found: [SubAgent] = []
-        for project in (try? files.contentsOfDirectory(atPath: root + "/projects")) ?? [] {
-            let folder = "\(root)/projects/\(project)/\(session)/subagents"
-            for name in (try? files.contentsOfDirectory(atPath: folder)) ?? [] {
-                guard name.hasPrefix("agent-"), name.hasSuffix(".meta.json") else { continue }
-                let path = folder + "/" + name
-                guard let attributes = try? files.attributesOfItem(atPath: path),
-                      let written = attributes[.modificationDate] as? Date, written >= since.addingTimeInterval(-2),
-                      let data = files.contents(atPath: path),
-                      let meta = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      meta["finished"] as? Bool != true
-                else { continue }
-                let kind = meta["agentType"] as? String ?? "agent"
-                let title = (meta["description"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                found.append(SubAgent(
-                    id: String(name.dropFirst(6).dropLast(10)),
-                    kind: kind,
-                    title: title.isEmpty ? kind : title,
-                    started: attributes[.creationDate] as? Date ?? written
-                ))
-            }
+        for name in (try? files.contentsOfDirectory(atPath: folder)) ?? [] {
+            guard name.hasPrefix("agent-"), name.hasSuffix(".meta.json") else { continue }
+            let path = folder + "/" + name
+            guard let attributes = try? files.attributesOfItem(atPath: path),
+                  let written = attributes[.modificationDate] as? Date, written >= since.addingTimeInterval(-2),
+                  let data = files.contents(atPath: path),
+                  let meta = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  meta["finished"] as? Bool != true
+            else { continue }
+            let kind = meta["agentType"] as? String ?? "agent"
+            let title = (meta["description"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            found.append(SubAgent(
+                id: String(name.dropFirst(6).dropLast(10)),
+                kind: kind,
+                title: title.isEmpty ? kind : title,
+                started: attributes[.creationDate] as? Date ?? written
+            ))
         }
-        return found.sorted { ($0.started, $0.id) < ($1.started, $1.id) }
+        return found
     }
 }
 
