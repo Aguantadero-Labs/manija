@@ -262,6 +262,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         ).save()
     }
 
+    /// Quitting ends every program in every window, so it asks when any runs.
+    func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
+        confirmQuitting(app.windows.flatMap { $0.spaces.flatMap(\.terminals) }) ? .terminateNow : .terminateCancel
+    }
+
     /// Quitting closes every window after this; those closes must not save over it.
     private var terminating = false
 

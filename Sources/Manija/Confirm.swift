@@ -102,3 +102,112 @@ func confirmClosing(_ terminals: [TerminalSession], what: String, then close: @e
         if response == .alertFirstButtonReturn { close() }
     }
 }
+
+/// What quitting would end, as the question to ask about it. There are two,
+/// made to look unlike each other: programs that would be killed, and agents
+/// whose work in progress would be cut off.
+struct QuitWarning: Equatable {
+    var title: String
+    var text: String
+    /// The button that goes ahead.
+    var action: String
+    /// Agents are in the middle of something: Cancel is then the default.
+    var interruptsAgents: Bool
+}
+
+/// One terminal, as far as quitting is concerned.
+struct QuitCandidate: Equatable {
+    /// Its agent's name, or its program's ("" when it has none).
+    var name: String
+    var title = ""
+    var isAgent = false
+    var status: AgentStatus?
+    var subAgents = 0
+
+    /// An agent with work under way: at a turn, stopped on a question in the
+    /// middle of one, or with sub-agents still going.
+    var interrupted: Bool {
+        isAgent && (status == .working || status == .waiting || subAgents > 0)
+    }
+}
+
+extension QuitWarning {
+    /// Nil when nothing is running. Agents with work under way make it the
+    /// agents' question, whatever else runs; otherwise it is the programs'.
+    init?(_ running: [QuitCandidate]) {
+        guard !running.isEmpty else { return nil }
+        let agents = running.filter(\.interrupted)
+        let programs = running.filter { !$0.interrupted }
+        let names = Set(programs.map(\.name).filter { !$0.isEmpty }).sorted()
+        let list = names.isEmpty ? "" : " (\(names.joined(separator: ", ")))"
+
+        guard !agents.isEmpty else {
+            title = "Quit Manija?"
+            text = programs.count == 1
+                ? "\(names.first.map { "“\($0)”" } ?? "A program") is still running and will be killed."
+                : "\(programs.count) programs are still running\(list) and will be killed."
+            action = "Quit"
+            interruptsAgents = false
+            return
+        }
+
+        title = agents.count == 1
+            ? "Interrupt \(agents[0].name) and quit?"
+            : "Interrupt \(agents.count) agents and quit?"
+        var lines = agents.prefix(8).map { agent -> String in
+            var doing: String
+            switch agent.status {
+            case .working: doing = "working"
+            case .waiting: doing = "waiting for your answer"
+            default: doing = ""
+            }
+            if agent.subAgents > 0 {
+                let helpers = "\(agent.subAgents) sub-agent\(agent.subAgents == 1 ? "" : "s") running"
+                doing = doing.isEmpty ? helpers : "\(doing), \(helpers)"
+            }
+            return "• \(agent.name): \(doing)" + (agent.title.isEmpty ? "" : " — \(agent.title)")
+        }
+        if agents.count > 8 { lines.append("• and \(agents.count - 8) more") }
+        text = (agents.count == 1 ? "Its ongoing work will be interrupted:" : "Their ongoing work will be interrupted:")
+            + "\n\n" + lines.joined(separator: "\n")
+        if programs.count == 1 {
+            text += "\n\n\(names.first.map { "“\($0)”" } ?? "One other program") is also running and will be killed."
+        } else if programs.count > 1 {
+            text += "\n\n\(programs.count) other programs are also running\(list) and will be killed."
+        }
+        action = "Interrupt and Quit"
+        interruptsAgents = true
+    }
+}
+
+extension TerminalSession {
+    /// Nil when its shell is at its prompt: quitting ends nothing in it.
+    var quitCandidate: QuitCandidate? {
+        if let agent {
+            // What the agent called its terminal, without the mark it animates in front.
+            let title = state.title.drop { !$0.isLetter && !$0.isNumber }
+            return QuitCandidate(name: agent.name, title: String(title), isAgent: true, status: agentStatus, subAgents: subAgents.count)
+        }
+        return runningProgram.map { QuitCandidate(name: $0) }
+    }
+}
+
+/// Whether to quit: yes at once when nothing runs in `terminals`, otherwise
+/// what the person answers.
+@MainActor
+func confirmQuitting(_ terminals: [TerminalSession]) -> Bool {
+    guard let warning = QuitWarning(terminals.compactMap(\.quitCandidate)) else { return true }
+    let alert = NSAlert()
+    alert.messageText = warning.title
+    alert.informativeText = warning.text
+    if warning.interruptsAgents {
+        alert.alertStyle = .critical
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: warning.action).hasDestructiveAction = true
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+    alert.alertStyle = .warning
+    alert.addButton(withTitle: warning.action)
+    alert.addButton(withTitle: "Cancel")
+    return alert.runModal() == .alertFirstButtonReturn
+}

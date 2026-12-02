@@ -18,15 +18,6 @@ How to use it:
 
 ### Windows, tabs and terminals
 
-#### Quitting does not warn about running programs
-
-Closing a window always asks, and closing a terminal, tab or space asks
-when a program is running in it. Quit (Cmd+Q) asks nothing: every shell and
-every program in every window ends at once. This affects anyone who presses
-Cmd+Q, which sits next to Cmd+W, with work running. Suggested fix: implement
-`applicationShouldTerminate` in `Sources/Manija/main.swift` and ask when any
-terminal's `runningProgram` is not nil, as `confirmClosing` does.
-
 #### The close warnings depend on a private field of the terminal package
 
 `TerminalSession.rawSurface` in `Sources/Manija/Model.swift` reads the
@@ -35,7 +26,7 @@ terminal's `runningProgram` is not nil, as `confirmClosing` does.
 libghostty-spm release from 2.2.0 up, and that package releases often. If a
 release renames or restructures the field, the lookup returns nil without any
 error; then no terminal is ever reported as having a program running, so the
-close warnings stop appearing and the agent status icons disappear.
+close and quit warnings stop appearing and the agent status icons disappear.
 `Package.resolved` pins the revision for now, so this happens only after a
 `swift package update`. Suggested fix: pin the package with `exact:`, and move
 to its public API where there is one (`TerminalView.foregroundPid` gives the
@@ -59,7 +50,7 @@ Whether a terminal "has a program running", and which folder its shell is in,
 both come from the shell integration that libghostty-spm bundles. That covers
 zsh and bash 4 or later only. In fish, in `/bin/bash` 3.2, and in any other
 shell, the terminal always counts as busy, so every close asks ("“fish” is
-still running in it"), and the folder is not reported, so new tabs, splits and
+still running in it"), and so does every quit, and the folder is not reported, so new tabs, splits and
 restored terminals open in the folder the terminal started in rather than where
 the shell has moved to. A shell that reports its folder itself (OSC 7) keeps
 the folder part. Suggested fix: when the foreground process is the shell that
@@ -369,6 +360,12 @@ never run. What follows from this:
   the sidebar's and the right panel's edges; the emoji popover; the right
   panel's rows, toggle and shortcut; expanding a file in the Git tab; the
   agent wording of the close warning.
+- **The quit warnings were not seen in a running app.** Their wording was
+  checked case by case in a script (`QuitWarning` in
+  `Sources/Manija/Confirm.swift`), and the app builds, but ⌘Q was not pressed
+  with programs or agents running: the two alerts, Cancel being the default on
+  the agents' one, and quitting going through after "Quit" are untried. An
+  agent's status is the one last read off its screen, up to a timer tick old.
 - **Renaming a window was compiled, not used.** Not tried in a running app:
   the double click on the brand row (it sits in the part of the window that
   drags it and that AppKit treats as the title bar), the field taking the
@@ -536,6 +533,15 @@ The README, the website in `site/` and the workflow that publishes it.
   clipboard unseen; the paste check still catches text that would run commands
   when pasted back into a terminal. Reading the clipboard stays refused. The
   settings window and the switch compile but were not tried in a running app.
+- **Quitting asks two different questions.** With only programs running
+  (an agent sitting idle, done or in error counts as one) it says they will be
+  killed, and Quit is the default button. With an agent that is working,
+  stopped on a question, or has sub-agents running, it says whose work will be
+  interrupted, as a critical alert that lists each one, with Cancel as the
+  default so Return does not go through it. An agent "waiting" was taken to
+  mean one stopped on a question for the person; an agent waiting on its own
+  background task with nothing on screen to show it reads as idle. Nothing
+  running: no question.
 - **Resume Agents on Launch is still in the File menu**, not in Settings, which
   holds this one switch for now.
 
