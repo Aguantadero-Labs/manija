@@ -31,6 +31,9 @@ struct SettingsView: View {
                 Text("Show usage in the Agents tab")
                 Text("How much of each plan's limits the accounts of a window's agents have used, and when they reset. When off, no usage is read or asked for.")
             }
+            if let updates = Updates.settings {
+                UpdatesToggle(settings: updates)
+            }
         }
         .formStyle(.grouped)
         .frame(width: 460)

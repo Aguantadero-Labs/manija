@@ -99,6 +99,7 @@ BIN="$(build --show-bin-path)"
 
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 EXE="$APP/Contents/MacOS/Manija"
+FRAMEWORKS_RPATH=@executable_path/../Frameworks
 cp "$BIN/Manija" "$EXE"
 
 # No symbols but the ones the dynamic linker needs, and no search path that
@@ -113,6 +114,20 @@ for arch in $ARCHS; do
         esac
     done
 done
+# The one search path put back: where the updater's framework goes, below.
+install_name_tool -add_rpath "$FRAMEWORKS_RPATH" "$EXE"
+
+# Sparkle, the updater, exactly as its pinned release ships it: the framework
+# and the programs inside it (Autoupdate, Updater.app and two XPC services)
+# come signed ad hoc, each one, so they are verified here and not signed
+# again, and the bundle carries the bytes Sparkle published.
+SPARKLE="$STAGE/.build/artifacts/sparkle/Sparkle"
+SPARKLE_IN="$SPARKLE/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework"
+SPARKLE_OUT="$APP/Contents/Frameworks/Sparkle.framework"
+[ -d "$SPARKLE_IN" ] || { echo "error: Sparkle.framework is not at $SPARKLE_IN" >&2; exit 1; }
+mkdir -p "$APP/Contents/Frameworks"
+# -R keeps the symbolic links a framework is made of.
+cp -R "$SPARKLE_IN" "$SPARKLE_OUT"
 
 PLIST="$APP/Contents/Info.plist"
 cp Resources/Info.plist "$PLIST"
@@ -126,10 +141,11 @@ for bundle in "$BIN"/*.bundle; do
 done
 
 # The licenses of what is compiled into the binary travel with it: this
-# app's, and those of Ghostty, the package that wraps it and DisplayLink, each
-# as the pinned dependency itself ships it, so an update brings its own. The
-# agents' marks were copied in rather than depended on, so their sources'
-# licenses are kept in Resources/Licenses.
+# app's, and those of Ghostty, the package that wraps it, DisplayLink and
+# Sparkle (which is beside the binary, not in it), each as the pinned
+# dependency itself ships it, so an update brings its own. The agents' marks
+# were copied in rather than depended on, so their sources' licenses are kept
+# in Resources/Licenses.
 LICENSES="$APP/Contents/Resources/Licenses"
 GHOSTTY_LICENSES="$STAGE/.build/artifacts/libghostty-spm/libghostty/GhosttyKit.xcframework/macos-arm64_x86_64/Headers/Licenses"
 for license in \
@@ -137,6 +153,7 @@ for license in \
     "ghostty:$GHOSTTY_LICENSES/ghostty/LICENSE" \
     "libghostty-spm:$GHOSTTY_LICENSES/libghostty-spm/LICENSE" \
     "DisplayLink:$STAGE/.build/checkouts/DisplayLink/LICENSE" \
+    "Sparkle:$SPARKLE/LICENSE" \
     "lobe-icons:Resources/Licenses/lobe-icons/LICENSE" \
     "aider:Resources/Licenses/aider/LICENSE"
 do
@@ -170,6 +187,28 @@ fail() { echo "error: $*" >&2; exit 1; }
 
 codesign --verify --strict --deep "$APP" || fail "the signature does not verify"
 
+# The updater: every program of it still carries Sparkle's own ad hoc
+# signature, the binary finds the framework where it was put, and Info.plist
+# says where updates come from and which key signs them.
+SPARKLE_VERSION="$SPARKLE_OUT/Versions/B"
+for code in "$SPARKLE_VERSION/XPCServices/Installer.xpc" "$SPARKLE_VERSION/XPCServices/Downloader.xpc" \
+    "$SPARKLE_VERSION/Autoupdate" "$SPARKLE_VERSION/Updater.app" "$SPARKLE_OUT"
+do
+    [ -e "$code" ] || fail "Sparkle has no ${code#"$SPARKLE_OUT"/}; its layout changed"
+    codesign --verify --strict "$code" 2>/dev/null || fail "${code#"$APP"/} is not signed as Sparkle shipped it"
+    codesign -dv "$code" 2>&1 | grep -q '^Signature=adhoc$' ||
+        fail "${code#"$APP"/} is not signed ad hoc; see docs/gaps.md before signing it here"
+done
+diff -r "$SPARKLE_IN" "$SPARKLE_OUT" >/dev/null || fail "Sparkle.framework in the bundle differs from the pinned one"
+FEED="$(plutil -extract SUFeedURL raw "$PLIST" 2>/dev/null)" || fail "Info.plist has no SUFeedURL"
+case "$FEED" in https://*) ;; *) fail "SUFeedURL is not an https address: $FEED" ;; esac
+# A public EdDSA key is 32 bytes.
+EDKEY="$(plutil -extract SUPublicEDKey raw "$PLIST" 2>/dev/null)" || fail "Info.plist has no SUPublicEDKey"
+[ "$(printf %s "$EDKEY" | base64 -D 2>/dev/null | wc -c | tr -d ' ')" = 32 ] ||
+    fail "SUPublicEDKey in Info.plist is not a public key; docs/releasing.md says where it comes from"
+# Sparkle orders releases by this number alone.
+case "$MANIJA_BUILD" in ''|*[!0-9]*) fail "the build number, $MANIJA_BUILD, is not a number" ;; esac
+
 WANT_MIN="$(plutil -extract LSMinimumSystemVersion raw "$PLIST")"
 PKG_MIN="$(sed -n 's/.*\.macOS(\.v\([0-9_]*\)).*/\1/p' Package.swift | head -1 | tr _ .)"
 case "$PKG_MIN" in *.*) ;; *) PKG_MIN="$PKG_MIN.0" ;; esac
@@ -187,10 +226,16 @@ for arch in $ARCHS; do
     if xcrun dsymutil -s -arch "$arch" "$EXE" 2>/dev/null | grep -q -E 'N_(OSO|SO|FUN|GSYM|STSYM) '; then
         fail "the $arch slice has debug symbols"
     fi
-    # Everything it loads must come with macOS itself.
+    lipo "$SPARKLE_VERSION/Sparkle" -verify_arch "$arch" || fail "Sparkle has no $arch slice"
+    rpaths="$(otool -arch "$arch" -l "$EXE" | awk '/LC_RPATH/{r=1} r&&/ path /{print $2; r=0}' | grep -v '^/usr/lib/swift$' | tr '\n' ' ')"
+    [ "$rpaths" = "$FRAMEWORKS_RPATH " ] ||
+        fail "the $arch slice searches for libraries in $rpaths, not in $FRAMEWORKS_RPATH alone"
+    # Everything it loads must come with macOS itself, but for the updater,
+    # which is in the bundle.
     otool -arch "$arch" -L "$EXE" | tail -n +2 | awk '{print $1}' | while IFS= read -r lib; do
         case "$lib" in
             /System/Library/*|/usr/lib/*) ;;
+            @rpath/Sparkle.framework/Versions/B/Sparkle) ;;
             *) echo "$lib" ;;
         esac
     done >"$OUT/foreign-libs"

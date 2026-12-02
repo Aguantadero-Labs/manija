@@ -1,0 +1,68 @@
+# Builds and publishes a release when a v* tag is pushed: the app, zipped, and
+# the signed feed the app's updater reads. docs/releasing.md has the steps
+# around it. Run by hand (Actions > Release > Run workflow) it builds and
+# signs the same files and publishes nothing; they are kept with the run.
+#
+# It needs one secret, SPARKLE_PRIVATE_KEY (Settings > Secrets and variables >
+# Actions): the EdDSA key that signs updates, as Sparkle's generate_keys -x
+# writes it.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# One release at a time; one that has started is left to finish.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # The image that has the Xcode named below. A release is the same bytes
+    # whoever builds it only with the same Xcode, so it is named, not "latest";
+    # when the image drops it the build stops, and both lines change together
+    # with the Xcode on the maintainer's Mac.
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - name: Only the maintainer releases
+        if: github.actor != 'sergiokas'
+        run: |
+          echo "::error::Releases are made by sergiokas; this run was started by $GITHUB_ACTOR."
+          exit 1
+      # All of the history and every tag: the build number is the count of
+      # commits, and the script checks each earlier release is behind this one.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: The tag is the version in Info.plist
+        if: github.ref_type == 'tag'
+        run: |
+          version="$(plutil -extract CFBundleShortVersionString raw Resources/Info.plist)"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+              echo "::error::The tag is $GITHUB_REF_NAME and Resources/Info.plist says $version, which is released as v$version."
+              exit 1
+          fi
+      - name: Build, sign and publish
+        if: github.ref_type == 'tag'
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release.sh --publish
+      - name: Build and sign, publishing nothing
+        if: github.ref_type != 'tag'
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: scripts/release.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: build/release
+          if-no-files-found: error

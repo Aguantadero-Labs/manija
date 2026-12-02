@@ -10,7 +10,8 @@ Requirements:
   Line Tools fails with `external macro implementation type
   'SwiftUIMacros.StateMacro' could not be found`.
 - Network access on the first build, to fetch the libghostty-spm package and
-  its prebuilt `GhosttyKit.xcframework`.
+  its prebuilt `GhosttyKit.xcframework`, and Sparkle, the updater, which is
+  prebuilt too.
 
 There are two apps. The development app is the one to change and try; the
 production app is the one to use.
@@ -36,6 +37,11 @@ The scripts use the Xcode that `DEVELOPER_DIR` names if it is set, else the one
 Spotlight or `/Applications` knows of, and stops with a message if there is
 none. The development app is built for the host architecture only. Both are
 signed ad hoc.
+
+The development app does not look for updates: the script takes the feed out
+of its `Info.plist`, and without one the app starts no updater and shows
+neither the menu item nor the switch in Settings. Sparkle's framework is in
+its bundle all the same, because the binary does not start without it.
 
 ### The production app
 
@@ -65,8 +71,11 @@ the script prints the versions it used.
 Before it finishes the script checks, and stops if any fails: that each slice
 is there and needs the macOS version `Info.plist` and `Package.swift` both
 name; that it has no debug information or debug symbols; that it loads nothing
-but what comes with macOS; that no path of the build machine is anywhere in
-the bundle; and that the signature verifies. `--install` will not replace the
+but what comes with macOS and Sparkle's framework, and looks for that only in
+its own bundle; that Sparkle's framework is the pinned one, untouched, with
+each program in it signed; that `Info.plist` names an https feed and a public
+key; that no path of the build machine is anywhere in the bundle; and that
+the signature verifies. `--install` will not replace the
 app in /Applications while it is running.
 
 With changes not yet committed, the build is of the working tree and the
@@ -74,24 +83,33 @@ commit is recorded as `<commit>+changes`.
 
 The bundle carries the licenses of what is compiled into it, in
 `Contents/Resources/Licenses`: Manija's own with its `NOTICE`, and those of
-Ghostty, libghostty-spm and DisplayLink, copied from the pinned dependencies.
-[licensing.md](licensing.md) says when that list has to grow.
+Ghostty, libghostty-spm, DisplayLink and Sparkle, copied from the pinned
+dependencies, and those of the two sources of the agents' marks, kept in
+`Resources/Licenses`. [licensing.md](licensing.md) says when that list has to
+grow.
+
+Sparkle is the one thing in the bundle that is not compiled here. Its
+framework goes into `Contents/Frameworks` exactly as the pinned release ships
+it, and the binary is given one search path, `@executable_path/../Frameworks`,
+to find it. The framework and the four programs inside it (`Autoupdate`,
+`Updater.app` and two XPC services) come signed ad hoc by Sparkle, each one,
+so the script verifies them and signs only the app around them. If a later
+Sparkle ships them signed some other way, the build stops.
 
 ### Releases
 
+A release is the production app of one commit, zipped, with the signed feed
+the app's updater reads. Pushing a `v*` tag makes GitHub Actions build and
+publish it:
+
 ```sh
 scripts/release.sh             # build, pack and check, into build/release
-scripts/release.sh --publish   # then tag the commit and publish on GitHub
+scripts/release.sh --tag       # then tag the commit and push the tag
+scripts/yank.sh <version>      # take a published release back
 ```
 
-A release is the production app of one commit, zipped. The version is
-`CFBundleShortVersionString` in `Resources/Info.plist` and the tag is
-`v<version>`; the script stops if there are uncommitted changes or that tag
-exists. It runs the production build with the reproducibility check, zips the
-app, unpacks the zip again to check the app in it is the one that was built,
-and writes `SHA256SUMS` (the zip's digest, which `scripts/install.sh` checks),
-`manifest.txt` and the release notes. `--publish` needs the commit to be on
-`origin` and the GitHub CLI, `gh`, logged in.
+[releasing.md](releasing.md) has the steps, the version numbers, the signing
+key and what taking a release back can and cannot do.
 
 To compile without making the bundle:
 

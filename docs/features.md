@@ -92,6 +92,12 @@ What is in the code today:
   or Cursor Agent when state
   was saved gets its conversation back at launch, under the account it was
   using. See [Agent resume](agent-resume.md).
+- Updates: the app looks for a new version once a day and offers to install
+  it, and Manija > Check for Updates… looks at once. It asks first, at its
+  second launch, whether to look by itself; Settings (⌘,) has the switch. An
+  update is taken only if it is signed with the project's key. Installing one
+  quits the app, with the same warning as any quit. This is
+  [Sparkle](https://sparkle-project.org); the development app has none of it.
 - A confirmation before a paste that could run commands. Programs cannot read
   the clipboard; they can replace it, and Settings (⌘,) has a switch, off by
   default, to be asked first each time one does.

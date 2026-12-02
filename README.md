@@ -155,7 +155,8 @@ Builds are reproducible, so you can check any download against the source.
 
 - [What Manija does](docs/features.md): everything it does today.
 - [Installing](docs/installing.md): the three ways, and opening it the first time.
-- [Building](docs/building.md): the development app, the production app and releases.
+- [Building](docs/building.md): the development app and the production app.
+- [Releasing](docs/releasing.md): how a version is released, numbered and taken back.
 - [Agent support](docs/agent-support.md): what each agent gets, and where it is read from.
 - [Agent resume](docs/agent-resume.md): how conversations come back after a restart.
 - [Licensing](docs/licensing.md): what the license asks of this repo, and keeping it that way.

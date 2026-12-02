@@ -501,13 +501,27 @@ screens. What follows from this:
   `SHA256SUMS` comes from the same release as the zip, so whoever could
   replace one could replace the other. Building the tag and comparing the
   `sha256` line is the check that says something about the source.
-- **Releases are made by hand on one Mac**, with whatever Xcode is on it.
-  Nothing builds or checks a release anywhere else.
-- **No updates.** The app does not look for a new version. People download
-  again or run the installer again.
+- **The release workflow has never run.** `.github/workflows/release.yml`
+  was written from GitHub's description of its `xcode-27` image and has not
+  been started: that the image answers to that name, that its Xcode 27.2
+  gives the bytes the maintainer's does, that the secret reaches the script
+  and that the last check finds the release are all expected and not seen.
+  What ran is `scripts/release.sh` on the maintainer's Mac, with the key in
+  the keychain and with a key in `SPARKLE_PRIVATE_KEY`, publishing nothing.
+- **Taking a release back has never been tried.** `scripts/yank.sh` turns a
+  published release into a draft and makes the one before it the latest;
+  there has been no release to try it on. That GitHub then serves the older
+  `appcast.xml` at `releases/latest/download` is what its description says.
+- **A tag whose run failed stays.** It is not moved or deleted, so the
+  version number is spent and the fix goes out as the next one.
+- **Sparkle's framework is not built here.** It is the binary Sparkle
+  publishes, at the version `Package.resolved` pins, copied in untouched;
+  the package manager checks its digest. The build is reproducible in that
+  the same pin gives the same bytes, not in that anyone compiled them. It
+  carries its headers too, which nothing uses.
 - **No Homebrew cask.** Homebrew's own cask repository is dropping apps that
   do not pass Gatekeeper, so it would need the Developer ID first.
-- **The bundled licenses cover Ghostty, libghostty-spm and DisplayLink only.**
+- **The bundled licenses cover Ghostty, libghostty-spm, DisplayLink and Sparkle only.**
   The libraries and fonts Ghostty itself builds in are not covered by the
   notices the terminal package ships (its README says so); theirs are not in
   `Contents/Resources/Licenses`. A fix would start from
@@ -538,6 +552,57 @@ screens. What follows from this:
 - **`--install` only looks for a running copy at the path it installs to.** A
   copy of the app started from somewhere else is not noticed.
 
+### Updates
+
+Sparkle, set up in `Sources/Manija/Updates.swift`, `Resources/Info.plist` and
+`scripts/release.sh`. The reasons are under [Decisions](#decisions).
+
+- **An update has been seen on screen once, with a test copy.** In a macOS
+  27.2 virtual machine, a copy of the production app in /Applications,
+  changed only to read a feed from a server in the same machine and to trust
+  a throwaway key, showed Sparkle's question at the second launch, was
+  offered a build one higher from Check for Updates…, installed it with
+  Install and Relaunch and came back as the new version, with the switch in
+  Settings following the answer. Before that, a copy outside /Applications
+  installed an update when it quit and refused the same zip with one byte
+  changed. Not seen: an update signed with the real key, and one with agents
+  or programs running, where the quit warning should come first.
+- **The feed has never been read from GitHub.** There is no release yet.
+  `releases/latest/download/appcast.xml` redirects twice before the file
+  comes, which Sparkle is expected to follow and has not been seen to. The
+  test feed was plain http on the same machine.
+- **Whether macOS asks before an update replaces the copy in /Applications
+  was not noted.** It guards the apps there (App Management in Privacy &
+  Security). The test update went through; if it asked on the way, nobody
+  wrote it down.
+- **macOS asks again for the privacy permissions after each update**, as
+  after any new copy of an app signed ad hoc (see Production build). With
+  updates a click away, that is now each time.
+- **Losing the signing key cannot be undone.** It is in the maintainer's
+  keychain, in one backup, exported on 2026-12-02, and in the repository's
+  secrets, which cannot be read back. If both go, so do every
+  installed copy's updates: [releasing.md](releasing.md#the-feed-and-the-signing-key)
+  says what follows. There is no way to change keys without a Developer ID.
+- **Every release goes to everyone.** There are no channels: a copy of
+  `0.1.0` is offered `0.2.0-alpha` when that is the latest release. Sparkle
+  has channels (`sparkle:channel` in the appcast and a delegate in the app)
+  if alphas should become opt-in.
+- **Nothing checks that version names go up.** The updater orders releases
+  by build number, the count of commits, and `scripts/release.sh` checks only
+  that every earlier release is behind the new commit. A lower name on a
+  later commit is offered as an update. A release from a branch that does not
+  contain the earlier tags is refused by the script, so there is no way to
+  patch an old version on the side.
+- **The update window shows no release notes.** The appcast has a link to
+  the release's page and no notes of its own; with a signed feed, notes
+  would have to be signed too.
+- **The whole zip is downloaded each time**, about 11 MB. Sparkle can make
+  delta updates; nothing here does.
+- **The appcast names the latest release only.** A copy on a macOS too old
+  for the latest release is offered nothing, not the last one it could run.
+- **The Intel half of the updater has never run**, like the rest of the Intel
+  slice.
+
 ### Distribution
 
 The README, the website in `site/` and the workflow that publishes it.
@@ -545,7 +610,7 @@ The README, the website in `site/` and the workflow that publishes it.
 - **No release is published.** The Download buttons on the website and the
   link in the README go to `releases/latest`, which shows an empty page, and
   the install command stops with "has no release yet". The website says
-  "First release coming soon". `scripts/release.sh --publish` closes this.
+  "First release coming soon". The first release closes this.
 - **The website's download link is the release page, not the zip.** A few
   lines in `site/script.js` ask GitHub's API for the latest release and, when
   there is one, show its version and point the buttons at its
@@ -703,9 +768,90 @@ The README, the website in `site/` and the workflow that publishes it.
   yet tried, see Production build), `notarytool` and `stapler` in
   `scripts/release.sh`, and a way to compare a signed download with a local
   build that sets the signature aside.
-- **Releases are built on the maintainer's Mac by `scripts/release.sh`**, not
-  by GitHub Actions. The Xcode that decides the binary stays known, and
-  nothing that signs or publishes is kept in the repository's settings.
+- **Updates are Sparkle's work.** It is what Mac apps outside the App Store
+  use, it brings the checking, the downloading, the window and the swap of
+  the bundle, and it is MIT licensed. It is the first dependency that ships
+  as a framework beside the binary, so the binary has one search path again,
+  into its own bundle. Its framework goes in as Sparkle ships it and is not
+  signed again: every program in it comes signed ad hoc, which is what this
+  app is, and untouched bytes can be compared with Sparkle's release.
+- **An update is trusted for its EdDSA signature and nothing else.** With no
+  Developer ID the code signature says only that the bundle is whole. So the
+  app checks the zip against `SUPublicEDKey` before unpacking it
+  (`SUVerifyUpdateBeforeExtraction`) and takes no feed the key did not sign
+  (`SURequireSignedFeed`): GitHub, or whoever got into the account, can
+  withhold an update but cannot give installed copies another one, nor point
+  them elsewhere. That held while the private key was only in the maintainer's
+  keychain. It is now also a secret of the repository, for the workflow to
+  sign with, so whoever can change a workflow there can sign: the signature
+  still guards against a changed download and a changed feed, and no longer
+  against the GitHub account itself. `scripts/release.sh` stops before
+  building when the key it was given is not the one in `Info.plist`.
+- **The appcast is a file of each release**, read at
+  `releases/latest/download/appcast.xml`. It needs no other place to publish
+  to, no branch and no website deploy, and it goes up in the same step as the
+  zip it names. The script writes it by hand instead of running Sparkle's
+  `generate_appcast`: one item, the same bytes whenever it is made.
+- **No release is marked as a pre-release on GitHub**, the ones named
+  `-alpha` and `-beta` included, and each is published as the latest.
+  `releases/latest` skips pre-releases, so the feed, `scripts/install.sh` and
+  the website's download link would all stay on an older release, or find
+  none while the first release is `0.1.0-alpha`. The name says what it is.
+- **Versions are semantic versions with a `v` tag; the build number puts
+  them in order.** `CFBundleShortVersionString` is `0.1.0-alpha`, then
+  `0.1.0`, and so on, and is what people see. Sparkle compares
+  `CFBundleVersion`, which has to be a number, so a suffix cannot go there:
+  it stays the count of commits, which goes up with every commit and so with
+  every release made from a later one. Apple describes the short version as
+  three numbers; a suffix there is fine outside the App Store.
+- **The app updates itself only where its `Info.plist` names a feed.** The
+  production app's does. `scripts/build-app.sh` takes the feed out, so the
+  development app starts no updater and shows no menu item; a bare binary has
+  no `Info.plist`. It is not tied to the bundle identifier, so a copy with
+  another identifier and its own feed can be used to test updates.
+- **Looking for updates is asked, not assumed.** Sparkle asks at the second
+  launch, and the answer is the switch in Settings. Nothing is sent but the
+  request for the feed: system profiling is off.
+- **The installer script stays.** It is still the way to a first copy that
+  macOS does not hold back; after that the app updates itself.
+- **A release is made by pushing a tag, and GitHub Actions builds it.** Its
+  Mac runners cost nothing for a public repository. Every published version
+  then has its tag on GitHub, since the tag is what starts it, and no release
+  depends on one Mac being at hand. The workflow runs the same
+  `scripts/release.sh` a Mac would, names its Xcode, and at the end compares
+  what GitHub serves as the latest release with what it made. The price is
+  the signing key in the repository's secrets, plain, with no approval
+  between the tag and the release; an environment that asks for one can be
+  added in the workflow if more people get to write.
+- **Only the maintainer releases**, for now. A tag ruleset on GitHub,
+  "Release tags", lets only the repository's admins create, move or delete a
+  `v*` tag, and `sergiokas` is the only admin; the workflow also stops a run
+  that `sergiokas` did not start. The ruleset is a setting of the repository,
+  not a file here: Settings > Rules > Rulesets. Being an admin gets around
+  it, so it guards against others and against nothing the maintainer does.
+- **A release is taken back by making it a draft**, not by deleting it or its
+  tag. The files and the notes stay for the maintainers, it can be put back,
+  and the tag keeps saying the version was published. Installed copies are
+  not taken back with it: the updater never goes to a lower build, so the
+  cure is always a later release.
+- **Commits go straight to `main`, and only the maintainer's do.** The
+  repository is public and nobody else can write to it: the organization's
+  members get read access, and there are no other collaborators. Anyone else
+  forks and opens a pull request. `main` has no branch protection, which is
+  what lets the maintainer commit directly; it is due when someone else gets
+  write access.
+- **A pull request does not decide a version.** The version changes only in
+  the commit that starts a release, and nothing is released by merging.
+  [releasing.md](releasing.md#reviewing-pull-requests) lists what a pull
+  request from someone else leaves alone: the version, the updater's
+  settings, the workflows and scripts, the dependencies, the download links
+  and the license. Reviews are done by the maintainer and by AI reviewers,
+  and the list is written for both. Nothing enforces it: no check fails a
+  pull request that touches those files, and no file tells an AI reviewer to
+  read the list before it starts.
+- **Versions are `-alpha` for now, then `-beta`, and plain from `1.0.0`.** A
+  number is used once, also when its release failed or was taken back.
+  [releasing.md](releasing.md) has the rules.
 - **The release zip has a versioned name**, `Manija-<version>.zip`, so two
   downloads do not get mixed up. `scripts/install.sh` finds the version from
   where `releases/latest` redirects to, so it needs neither the GitHub API nor

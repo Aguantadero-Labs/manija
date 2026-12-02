@@ -5,7 +5,8 @@ These say how it works.
 
 - [features.md](features.md): what the app does, everything that is in the code today.
 - [installing.md](installing.md): the three ways to get it, and opening it the first time.
-- [building.md](building.md): the development app, the production app and how a release is made.
+- [building.md](building.md): the development app and the production app.
+- [releasing.md](releasing.md): releasing the next version, version numbers, taking a release back and the signing key.
 - [agent-support.md](agent-support.md): what Manija can do with each agent, and where each thing is read from.
 - [agent-resume.md](agent-resume.md): how an agent's conversation comes back after a restart.
 - [licensing.md](licensing.md): the license, the notice file and what to do when a dependency or a contribution comes in.

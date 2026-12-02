@@ -23,7 +23,8 @@ ask for it, and `LICENSE` at the root covers the whole repository.
 
 - **A new year**: nothing. The year in `NOTICE` is the year of first
   publication and stays.
-- **A new dependency compiled into the app**: add its license to the loop in
+- **A new dependency compiled into the app, or shipped in its bundle** as
+  Sparkle's framework is: add its license to the loop in
   `scripts/build-prod.sh` that fills `Contents/Resources/Licenses`. If it is
   under Apache 2.0 and ships a `NOTICE` of its own, copy that into the bundle
   beside its license as well; the license requires it. Its text does not go
