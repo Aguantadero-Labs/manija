@@ -19,6 +19,10 @@ final class MainWindow: NSWindow {
         minSize = NSSize(width: 640, height: 400)
         applyTheme()
         contentView = NSHostingView(rootView: RootView(store: store))
+        store.onTabHover = { [weak self] over in
+            guard let self, self.tabPress == nil else { return }
+            self.isMovable = !over
+        }
     }
 
     let state: WindowState
@@ -123,7 +127,8 @@ final class MainWindow: NSWindow {
         case .leftMouseUp:
             guard tabPress != nil else { return false }
             tabPress = nil
-            isMovable = true
+            // Movable again, unless the pointer is still on a tab.
+            isMovable = state.tab(at: CGPoint(x: point.x, y: frame.height - point.y)) == nil
             if state.draggingTab != nil { state.draggingTab = nil }
             return false
         default:

@@ -229,6 +229,10 @@ struct Sidebar: View {
                                     close: { space.askToClose(terminal.id) }
                                 )
                                 .opacity(draggingTerminal == terminal.id ? 0.5 : 1)
+                                .onDrop(of: [DragItem.terminal], delegate: SpaceDrop(
+                                    target: space.id, store: store, dragging: $dragging,
+                                    terminal: $draggingTerminal, terminalTarget: $terminalTarget, row: tab.id
+                                ))
                                 // Dragged onto another space, it moves there.
                                 .onDrag {
                                     let id = terminal.id
@@ -308,6 +312,10 @@ struct SpaceDrop: DropDelegate {
     @Binding var dragging: Space.ID?
     @Binding var terminal: TerminalSession.ID?
     @Binding var terminalTarget: Space.ID?
+    /// The tab whose row this is, when it is a terminal's row and not the
+    /// space as a whole: a terminal of the same space dragged over it takes
+    /// that tab's place.
+    var row: Tab.ID?
 
     /// Whether the terminal being dragged is one of another space.
     private var takesTerminal: Bool {
@@ -317,6 +325,11 @@ struct SpaceDrop: DropDelegate {
 
     func dropEntered(info _: DropInfo) {
         if takesTerminal { terminalTarget = target }
+        if let terminal, let row, let space = store.spaces.first(where: { $0.id == target }),
+           let own = space.tabs.first(where: { $0.terminals.contains { $0.id == terminal } }), own.id != row
+        {
+            withAnimation(.easeInOut(duration: 0.15)) { space.moveTab(own.id, onto: row) }
+        }
         guard let dragging, dragging != target else { return }
         withAnimation(.easeInOut(duration: 0.15)) { store.moveSpace(dragging, onto: target) }
     }
@@ -326,7 +339,7 @@ struct SpaceDrop: DropDelegate {
     }
 
     func dropUpdated(info _: DropInfo) -> DropProposal? {
-        DropProposal(operation: terminal != nil && !takesTerminal ? .cancel : .move)
+        DropProposal(operation: terminal != nil && !takesTerminal && row == nil ? .cancel : .move)
     }
 
     func performDrop(info _: DropInfo) -> Bool {
@@ -592,6 +605,7 @@ struct TabBar: View {
                                 close: { space.askToCloseTab(tab.id) }
                             )
                             .opacity(store.draggingTab == tab.id ? 0.6 : 1)
+                            .onHover { store.onTabHover?($0) }
                             .background(GeometryReader { item in
                                 Color.clear
                                     .onChange(of: item.frame(in: .global), initial: true) { _, frame in store.tabFrames[tab.id] = frame }

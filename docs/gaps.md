@@ -90,19 +90,20 @@ was on screen, and any other program that was running, are gone.
 
 The window stays open with nothing in it. Cmd+W then closes it.
 
-#### Dragging tabs and terminals was compiled, not used
+#### Dragging tabs and terminals: what was tried, and its limits
 
-Reordering tabs (`MainWindow.dragsTab` in `Sources/Manija/main.swift`,
-`WindowState.dragTab` in `Sources/Manija/Model.swift`) and dragging a terminal
-from the sidebar onto another space (`SpaceDrop` in
-`Sources/Manija/Views.swift`, `WindowState.moveTerminal`) compile and have not
-been tried in a running app. What to look at first if one misbehaves:
+Reordering tabs along the bar (`MainWindow.dragsTab` in
+`Sources/Manija/main.swift`, `WindowState.dragTab` in
+`Sources/Manija/Model.swift`) was used by hand once, on macOS 27. Reordering
+them from the sidebar and dragging a terminal onto another space (`SpaceDrop`
+in `Sources/Manija/Views.swift`, `WindowState.moveTerminal`) compile and were
+not confirmed. What to look at first if one misbehaves:
 
 - A tab's drag is followed by the window, from the frames each tab reports
-  (`WindowState.tabFrames`). The window is made unmovable while a tab is
-  pressed, because the top of a tab is inside AppKit's title bar; if a press
-  were ever left without its release, the window would stay unmovable until
-  the next press on a tab.
+  (`WindowState.tabFrames`). The top of a tab is inside AppKit's title bar,
+  which drags the window before the app hears of the press, so the window is
+  made unmovable while the pointer is over a tab (`WindowState.onTabHover`).
+  If that hover were missed, a press on a tab would move the window instead.
 - A moved terminal keeps its view because the work area lists every terminal
   by its own id (`WorkArea`); were it rebuilt, its screen would come back blank.
 
@@ -111,8 +112,9 @@ Known limits:
 - A tab only moves within its bar: it cannot be dragged to another space or
   out into a window of its own, and the bar does not scroll while dragging.
 - A terminal dragged in the sidebar always lands as a new last tab of the
-  space, whatever row it is let go on. It cannot be dropped into a split, onto
-  a space of another window, or within its own space to reorder it.
+  space, whatever row it is let go on. It cannot be dropped into a split or
+  onto a space of another window. Within its own space, dragging it over
+  another row reorders the tabs.
 - A terminal dragged out of a split leaves the split; its neighbors take the
   room.
 

@@ -16,7 +16,8 @@ What is in the code today:
   can be reordered by dragging, renamed, and given an emoji. A terminal
   dragged from the sidebar onto another space of the window moves there as a
   new tab, its shell and screen as they were.
-- Tabs are reordered by dragging them along the tab bar.
+- Tabs are reordered by dragging them along the tab bar, or by dragging a
+  terminal over another row of its space in the sidebar.
 - A window comes back on the desktop (the Space of Mission Control) it was on
   at the last quit, if that desktop is still there, and on the one in front
   otherwise.

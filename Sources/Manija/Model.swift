@@ -630,6 +630,9 @@ final class WindowState: Identifiable {
     /// tell a press on a tab, which may go on to move it, from one on the bar.
     @ObservationIgnored var tabFrames: [Tab.ID: CGRect] = [:]
     @ObservationIgnored var tabStrip: CGRect = .zero
+    /// Told when the pointer goes over a tab and when it leaves: the window
+    /// must not be draggable from there, or a press on a tab moves the window.
+    @ObservationIgnored var onTabHover: ((Bool) -> Void)?
     /// The tab being dragged to a new place in the bar.
     var draggingTab: Tab.ID?
 
