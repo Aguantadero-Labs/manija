@@ -164,6 +164,53 @@ video { max-width: 100%; height: auto; }
 .feature .film { margin-bottom: 0; }
 .feature.stack pre { display: inline-block; max-width: 100%; text-align: left; }
 
+/* Themes: a carousel of windows. The script places each one by how far it
+   is from the front, so this sets only what holds still; the deck's height
+   and the slides' width come from it too. Without the script, the first
+   window alone. The shots are 1072 by 712 points with a transparent margin. */
+
+.carousel {
+  --bleed: calc(100vw - 2 * var(--gutter));
+  position: relative;
+  width: var(--bleed);
+  margin-inline: calc((100% - var(--bleed)) / 2);
+}
+.deck { position: relative; }
+.deck > img { display: block; max-width: 1072px; width: 100%; margin: 0 auto; filter: drop-shadow(var(--shadow)); }
+.deck > img ~ img { display: none; }
+.carousel.live .deck { height: var(--deck-height); overflow-x: clip; isolation: isolate; }
+.carousel.live .deck > img {
+  display: block;
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: var(--slide);
+  margin-left: calc(var(--slide) / -2);
+  will-change: transform, opacity;
+}
+/* The scroller lies over the deck and is all but invisible: its stops are
+   where the windows snap to, and it moves them by being scrolled. */
+.track {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--deck-height);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  cursor: grab;
+}
+.track::-webkit-scrollbar { display: none; }
+.track.dragging { cursor: grabbing; scroll-snap-type: none; }
+.track-row > span { flex: none; }
+.track-row > .stop { scroll-snap-align: center; }
+.track-row { display: flex; height: 100%; }
+.track:focus-visible { outline-offset: -2px; border-radius: 16px; }
+/* Up into the window's transparent margin, under the window itself. */
+.carousel-name { position: relative; z-index: 1; margin: calc(var(--deck-height, 0px) * -0.07) 0 0; font-weight: 600; }
+.carousel-name[hidden] { display: none; }
+
 /* The name */
 
 .name { padding: 40px 0 56px; text-align: center; }
