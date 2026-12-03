@@ -228,7 +228,35 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   <div class="wrap">
     <h2 id="themes-title" class="section-title">Themes switch on the fly</h2>
     <p class="section-lead">Dark, light, and a dark and light version of nine colors. Pick one from the palette at the top of the sidebar, or the View menu, and the window switches instantly, terminals included. Each window has its own theme, so you can tell projects apart at a glance.</p>
-    <img class="shot full" src="img/themes.png" width="1552" height="1283" loading="lazy" alt="A grid of Manija's themes: dark, light, and a dark and a light variant of Blue, Purple, Orange, Red, Green, Brown, Yellow, Pink and Cyan">
+    <!-- A carousel of windows, one per theme: the one in front, and two on
+         each side behind it, fading. The script adds a scroller over the
+         deck that swipes, drags and snaps, and goes round; without it, the Dark
+         window alone. -->
+    <div class="carousel" data-carousel role="region" aria-roledescription="carousel" aria-label="Manija's themes">
+      <div class="deck">
+        <img src="img/themes/dark.webp" width="1072" height="712" loading="lazy" alt="A Manija window in the Dark theme" data-name="Dark">
+        <img src="img/themes/light.webp" width="1072" height="712" loading="lazy" alt="A Manija window in the Light theme" data-name="Light">
+        <img src="img/themes/blue-dark.webp" width="1072" height="712" loading="lazy" alt="A Manija window in the Blue Dark theme" data-name="Blue Dark">
+        <img src="img/themes/blue-light.webp" width="1072" height="712" loading="lazy" alt="A Manija window in the Blue Light theme" data-name="Blue Light">
+        <img src="img/themes/purple-dark.webp" width="1072" height="712" loading="lazy" alt="A Manija window in the Purple Dark theme" data-name="Purple Dark">
+        <img src="img/themes/purple-light.webp" width="1072" height="712" loading="lazy" alt="A Manija window in the Purple Light theme" data-name="Purple Light">
+        <img src="img/themes/orange-dark.webp" width="1072" height="712" loading="lazy" alt="A Manija window in the Orange Dark theme" data-name="Orange Dark">
+        <img src="img/themes/orange-light.webp" width="1072" height="712" loading="lazy" alt="A Manija window in the Orange Light theme" data-name="Orange Light">
+        <img src="img/themes/red-dark.webp" width="1072" height="712" loading="lazy" alt="A Manija window in the Red Dark theme" data-name="Red Dark">
+        <img src="img/themes/red-light.webp" width="1072" height="712" loading="lazy" alt="A Manija window in the Red Light theme" data-name="Red Light">
+        <img src="img/themes/green-dark.webp" width="1072" height="712" loading="lazy" alt="A Manija window in the Green Dark theme" data-name="Green Dark">
+        <img src="img/themes/green-light.webp" width="1072" height="712" loading="lazy" alt="A Manija window in the Green Light theme" data-name="Green Light">
+        <img src="img/themes/brown-dark.webp" width="1072" height="712" loading="lazy" alt="A Manija window in the Brown Dark theme" data-name="Brown Dark">
+        <img src="img/themes/brown-light.webp" width="1072" height="712" loading="lazy" alt="A Manija window in the Brown Light theme" data-name="Brown Light">
+        <img src="img/themes/yellow-dark.webp" width="1072" height="712" loading="lazy" alt="A Manija window in the Yellow Dark theme" data-name="Yellow Dark">
+        <img src="img/themes/yellow-light.webp" width="1072" height="712" loading="lazy" alt="A Manija window in the Yellow Light theme" data-name="Yellow Light">
+        <img src="img/themes/pink-dark.webp" width="1072" height="712" loading="lazy" alt="A Manija window in the Pink Dark theme" data-name="Pink Dark">
+        <img src="img/themes/pink-light.webp" width="1072" height="712" loading="lazy" alt="A Manija window in the Pink Light theme" data-name="Pink Light">
+        <img src="img/themes/cyan-dark.webp" width="1072" height="712" loading="lazy" alt="A Manija window in the Cyan Dark theme" data-name="Cyan Dark">
+        <img src="img/themes/cyan-light.webp" width="1072" height="712" loading="lazy" alt="A Manija window in the Cyan Light theme" data-name="Cyan Light">
+      </div>
+      <p class="carousel-name" aria-live="polite" hidden>Dark</p>
+    </div>
   </div>
 </section>
 
