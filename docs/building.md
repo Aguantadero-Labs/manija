@@ -24,6 +24,18 @@ scripts/build-app.sh release
 open build/Manija.app
 ```
 
+The Makefile does the same:
+
+```sh
+make build            # debug; make build CONFIG=release for the optimized one
+make build.dev        # debug
+make build.release    # optimized; it publishes nothing
+make run              # build, then open it; also run.dev and run.release
+```
+
+`make run` opens the app with `open`, so a Manija Dev that is already running
+is only brought to the front: quit it first to try the new build.
+
 It is called Manija Dev, in its window, menus and sidebar too, and has its own bundle identifier
 (`dev.manija.app.dev`), so its settings are its own and its state is in
 `~/Library/Application Support/Manija Dev/`, which rebuilding leaves

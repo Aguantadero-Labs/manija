@@ -1105,3 +1105,8 @@ The README, the website in `site/` and the workflow that publishes it.
   fork needs its own name and logo and may say it is based on Manija, and
   section 6 of the license grants no right to either. It is an unregistered
   claim: no trademark has been filed.
+- **`make run` opens the development app and does not quit one already
+  running.** Quitting Manija Dev would close the terminals open in it, so a
+  running copy is only brought to the front and keeps the old build until it
+  is quit by hand. The Makefile's targets are aliases for
+  `scripts/build-app.sh` and `open`, nothing more.
