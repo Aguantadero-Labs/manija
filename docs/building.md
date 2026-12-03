@@ -31,6 +31,7 @@ make build            # debug; make build CONFIG=release for the optimized one
 make build.dev        # debug
 make build.release    # optimized; it publishes nothing
 make run              # build, then open it; also run.dev and run.release
+make help             # list the targets
 ```
 
 `make run` opens the app with `open`, so a Manija Dev that is already running
