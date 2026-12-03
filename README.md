@@ -67,11 +67,13 @@ one and Claude Code, Codex or OpenCode opens it in its terminal.
 
 Quit with agents running and open the app again: each one picks up its
 conversation, on the same account, however you started it.
-[How resume works](docs/agent-resume.md).
+[How resume works](docs/agent-resume.md), and
+[eight agents coming back after a restart](site/img/restart.mp4) (ten
+seconds, in real time).
 
 ## Usage
 
-<img src="site/img/usage.png" width="476" alt="The usage card: for each account, bars for the Session and Weekly limits with the percent used and the time each resets">
+<img src="site/img/usage.png" width="472" alt="The usage card with three accounts: Claude Code on a personal and on a work login, and Codex, each with bars for its Session and Weekly limits, the percent used and when each resets">
 
 A card at the bottom of the Agents tab shows how much of each account's
 session and weekly limits you've used, and when they reset. Ten agents on two
@@ -86,7 +88,7 @@ Open as many windows as you like. Windows hold spaces, spaces hold tabs, and
 a tab splits into up to four terminals. Every window keeps its own layout,
 title, theme and panels, and comes back as you left it.
 
-![A grid of Manija's themes: dark, light, and a dark and a light variant of Blue, Purple, Orange, Red, Green, Brown and Yellow](site/img/themes.png)
+![A grid of Manija's themes: dark, light, and a dark and a light variant of Blue, Purple, Orange, Red, Green, Brown, Yellow, Pink and Cyan](site/img/themes.png)
 
 Dark, light, and a dark and light version of nine colors. Pick one from the
 palette at the top of the sidebar, or the View menu, and the window switches
