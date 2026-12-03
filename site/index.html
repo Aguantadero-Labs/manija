@@ -190,7 +190,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
       <img class="shot" src="img/agents.png" width="478" height="460" loading="lazy" alt="The Agents tab: four Claude Code agents, one waiting for you, two done and one working, each row led by what the agent is doing, with its folder and badges for its space, the agent and its mode (manual, plan, auto), and two running sub-agents listed under the one that is working">
     </article>
 
-    <article class="feature">
+    <article class="feature stack">
       <div class="text">
         <h3>Agents come back after a restart</h3>
         <p>Quit with agents running and open the app again: each one picks up its conversation in its terminal, on the same account. However you started it works, whether an alias, a wrapper script or an exported variable.</p>
@@ -198,12 +198,19 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
         <pre class="aside"><code>env CLAUDE_CONFIG_DIR=/Users/me/.claude-work claude --model opus --resume &lt;id&gt;</code></pre>
         <p class="small">What Manija types to bring one back, for example.</p>
       </div>
+      <video class="shot film full" controls muted loop playsinline preload="metadata" width="1552" height="927" aria-label="Two Manija windows side by side, each split into four terminals with an idle Claude Code agent in each. The app quits and opens again: every terminal types the command that resumes its agent, and all eight conversations come back at once. Ten seconds, in real time.">
+        <source src="img/restart.mp4" type="video/mp4">
+        <a href="img/restart.mp4">A video of eight agents coming back after a restart.</a>
+      </video>
+    </article>
+
+    <article class="feature">
       <div class="text">
         <h3>Plan usage per account</h3>
         <p>A card at the bottom of the Agents tab shows how much of each account's session and weekly limits you've used, and when they reset. Ten agents on two logins count as two accounts.</p>
         <p>Claude Code and Codex for now. Turn it off in Settings and nothing gets read.</p>
-        <img class="shot" src="img/usage.png" width="476" height="157" loading="lazy" alt="The usage card: for each account, bars for the Session and Weekly limits with the percent used and the time each resets">
       </div>
+      <img class="shot" src="img/usage.png" width="472" height="346" loading="lazy" alt="The usage card with three accounts: Claude Code on a personal and on a work login, and Codex, each with bars for its Session and Weekly limits, the percent used and when each resets">
     </article>
 
   </div>
@@ -213,7 +220,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   <div class="wrap">
     <h2 id="windows-title" class="section-title">Many windows, one saved state</h2>
     <p class="section-lead">Open as many windows as you like. Windows hold spaces, spaces hold tabs, and a tab splits into up to four terminals. Every window keeps its own layout, title, theme and panels, and comes back as you left it.</p>
-    <img class="shot full" src="img/windows.png" width="1857" height="1028" loading="lazy" alt="Several Manija windows overlapping, each one in a different theme">
+    <img class="shot full" src="img/windows.png" width="1859" height="1030" loading="lazy" alt="Several Manija windows overlapping, each one in a different theme">
   </div>
 </section>
 
@@ -221,7 +228,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   <div class="wrap">
     <h2 id="themes-title" class="section-title">Themes switch on the fly</h2>
     <p class="section-lead">Dark, light, and a dark and light version of nine colors. Pick one from the palette at the top of the sidebar, or the View menu, and the window switches instantly, terminals included. Each window has its own theme, so you can tell projects apart at a glance.</p>
-    <img class="shot full" src="img/themes.png" width="2400" height="1588" loading="lazy" alt="A grid of Manija's themes: dark, light, and a dark and a light variant of Blue, Purple, Orange, Red, Green, Brown and Yellow">
+    <img class="shot full" src="img/themes.png" width="1552" height="1283" loading="lazy" alt="A grid of Manija's themes: dark, light, and a dark and a light variant of Blue, Purple, Orange, Red, Green, Brown, Yellow, Pink and Cyan">
   </div>
 </section>
 

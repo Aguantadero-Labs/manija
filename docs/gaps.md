@@ -656,26 +656,48 @@ The README, the website in `site/` and the workflow that publishes it.
   staged and took them are in a folder beside this one, `../manija-vm`,
   which is not published: they drive a macOS virtual machine, and its first
   setup and Claude Code's login there need a person.
-- **The screenshots are at one pixel per point**, so they are soft on a
-  Retina display. The virtual machine's display is 1920 by 1200 with no
-  HiDPI mode, and a 1440 by 900 window at two pixels per point does not fit
-  in it. The grid of themes is the exception: sixteen windows scaled down.
-- **The grid of themes is missing Pink and Cyan.** `site/img/themes.png`, in
-  the README and on the website, was taken before those two colors were
-  added; its sixteen windows are the other seven colors and the plain pair.
-  Its alt text names the colors it shows, so it was left as it is.
-- **The film is captures put together, not a recording.** Nothing could
-  record the virtual machine's screen, so `site/img/demo.mp4` is about 3.5
-  captures a second played at twice the speed: 7 frames a second, with no
-  pointer and nothing smooth in it. GitHub does not play a video from a
-  path in a README, so the README links to the file.
+- **The screenshots are taken on a display that is not there.** The virtual
+  machine's own display is 1920 by 1200 pixels, set by agent-desktop, and
+  its largest HiDPI mode is 1024 by 640 points, too small for a 1440 by 900
+  window. So the windows are drawn on a virtual display made in the guest
+  with `CGVirtualDisplay`, 1920 by 1200 points at two pixels each, which is
+  private to macOS and is what tools such as BetterDisplay use. A macOS
+  update could take it away; the shots would then be at one pixel per point
+  again, as they were before 0.1.0-alpha.
+- **The film is captures put together, not a recording.** Nothing in the
+  guest that can record the screen has the permission to, so
+  `site/img/demo.mp4` is about 14 captures a second, eight taken at once,
+  played at twice the speed: some 25 different frames a second, unevenly
+  spaced, with no pointer. A recorder in the guest given Screen Recording by a person would
+  make it smooth. GitHub does not play a video from a path in a README, so
+  the README links to the file.
 - **The usage card in the pictures has real numbers under a placeholder
-  name.** The percentages and reset times are those of the account that was
-  logged in when they were taken; the label is `you@example.com`.
+  name, and two accounts that are made up.** The first account's
+  percentages and reset times are those of the account that was logged in
+  when they were taken; its label is `you@example.com`. The virtual machine
+  has that one login, so the card's other two are invented: a Claude Code
+  login at work, `you@work.example`, and a Codex login. The Codex one is
+  only files, a login and a session note with its limits, which Manija
+  reads as it would real ones. The work login's limits come from a hook
+  that `../manija-vm` puts into a copy of the source for the virtual
+  machine's build only, never this repository: an account whose folder
+  holds `mock-usage.json` is shown what is in it. The agents of that scene
+  are stand-ins named `claude` and `codex` that only wait.
+- **The film of a restart is of the whole display, not of each window.** A
+  capture of one window fails while the app is quitting or starting, which
+  is the moment the film is for. So the virtual machine's display is
+  captured whole, with a black window behind everything instead of the
+  desktop and the Dock hidden, and cut to the two windows. One capture came
+  back after a later one and was left out: captures taken side by side can
+  finish out of order. Every frame used is read for the real email and
+  name with Vision's text recognition before the film is made.
 - **The website was looked at in Chrome only.** From 320 to 1920 pixels
   wide, in both schemes, with the real screenshots: nothing scrolls sideways,
   and a picture of a whole window grows past the text up to its own width,
-  1552 pixels, so its text can be read. Safari, Firefox and a real phone are
+  1552 pixels, so its text can be read. Chrome's own window goes no narrower
+  than 500 pixels, so phone widths are measured with the page in frames of
+  those widths; checked only at a window's width, the page scrolled sideways
+  on phones for a while, unseen. Safari, Firefox and a real phone are
   unchecked.
 - **The website says some things a second time.** The list of agents, what
   each gets, the install steps and the requirements are written out in
@@ -700,10 +722,12 @@ The README, the website in `site/` and the workflow that publishes it.
   is developed on.** Staging windows there got in the way of the work going
   on, and a real desktop has real paths and account names in it. The guest
   has an account called `user`, demo projects in `~/code`, and Claude Code's
-  profile is given a placeholder email before each shot. An agent that
-  starts puts the real email back, so every picture with the usage card in
-  it is looked at before it is kept, and the film has the label painted
-  over in each frame.
+  profile is given a placeholder email before each shot. Claude Code puts
+  the real email back each time it saves its settings, so while a scene
+  runs the placeholder is put back within a tenth of a second of every
+  save. That is not never: every picture with the usage card in it is
+  looked at before it is kept, and each frame of the film is checked
+  against the card's known labels before the film is made.
 - **A press on a tab that moves reorders the tab; anywhere else on the bar it
   still drags the window.** The window follows the press itself rather than
   using drag and drop: the bar is inside the title bar, where AppKit and
