@@ -324,6 +324,7 @@ td { color: var(--muted); }
 .ways > li { counter-increment: way; }
 .ways h3::before { content: counter(way) ". "; color: var(--brass-text); }
 .ways .small { margin: 12px 0 0; }
+.ways .small + .code { margin-top: 8px; }
 .code { position: relative; }
 .copy {
   position: absolute; top: 6px; right: 6px;

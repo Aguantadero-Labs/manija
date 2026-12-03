@@ -150,6 +150,12 @@ macOS blocks it the first time until you allow it:
 curl -fsSL https://raw.githubusercontent.com/Aguantadero-Labs/manija/main/scripts/install.sh | sh
 ```
 
+**Or with [Homebrew](https://brew.sh)**, which skips them too:
+
+```sh
+brew install aguantadero-labs/tap/manija
+```
+
 **Or build it yourself** with Xcode: `scripts/build-prod.sh --install`.
 Every release is built by GitHub Actions from its tag and lists every file of
 the app with its digest.
@@ -158,7 +164,7 @@ the app with its digest.
 ## Documentation
 
 - [What Manija does](docs/features.md): everything it does today.
-- [Installing](docs/installing.md): the three ways, and opening it the first time.
+- [Installing](docs/installing.md): the ways to get it, and opening it the first time.
 - [Building](docs/building.md): the development app and the production app.
 - [Releasing](docs/releasing.md): how a version is released, numbered and taken back.
 - [Agent support](docs/agent-support.md): what each agent gets, and where it is read from.

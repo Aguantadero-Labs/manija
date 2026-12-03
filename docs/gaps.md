@@ -722,6 +722,20 @@ The README, the website in `site/` and the workflow that publishes it.
   `site/img/social.png` is `site/img/hero-dark.png` under the logo and the
   tagline. `scripts/social-card.html` makes it again in headless Chrome, with
   the command in its first lines, but nothing runs it when the hero changes.
+- **The Homebrew cask can lag a release by up to an hour**, and longer if
+  GitHub has turned its workflow off. The workflow in
+  [Aguantadero-Labs/homebrew-tap](https://github.com/Aguantadero-Labs/homebrew-tap)
+  runs hourly, and GitHub turns a scheduled workflow off after 60 days
+  without activity in its repository, which a quiet stretch between releases
+  can reach. [releasing.md](releasing.md#releasing-the-next-version) says how
+  to run it, and turn it back on, by hand. In the meantime `brew install`
+  gives the previous release, which then updates itself.
+- **The Homebrew cask leans on Homebrew 7.** It uses `postflight_steps` and
+  Homebrew's reading of the installed app's version for `auto_updates` casks,
+  both checked with Homebrew 7.0.19 on 2026-12-03: a fresh install opens
+  without being held back, a copy Sparkle has already updated is not listed
+  by `brew outdated` and is only noted by `brew upgrade`, and an older copy is
+  upgraded. Older Homebrew is not checked.
 - **Whether search engines have been told about the site isn't recorded
   here.** It has a sitemap and `robots.txt`, but Google Search Console and
   Bing Webmaster Tools, which say how the site is indexed and what goes
@@ -936,6 +950,25 @@ The README, the website in `site/` and the workflow that publishes it.
   request for the feed: system profiling is off.
 - **The installer script stays.** It is still the way to a first copy that
   macOS does not hold back; after that the app updates itself.
+- **Homebrew installs from a tap of the project's own**,
+  `Aguantadero-Labs/homebrew-tap` (kept beside this clone as `../manija-tap`),
+  not from Homebrew's main cask list, which wants notarized apps. Named
+  `homebrew-tap` so that the install is one line,
+  `brew install aguantadero-labs/tap/manija`, and so other casks could join.
+- **The cask takes the quarantine off, as the script does.** Without it, the
+  app Homebrew installs would need the System Settings steps of a browser
+  download. The trust is the same as the script's: the release on GitHub.
+- **Updates stay Sparkle's; Homebrew is told so.** The cask says
+  `auto_updates true` and reads the app's own signed feed for `livecheck`, so
+  Homebrew does not reinstall a copy Sparkle has updated. It has no
+  `uninstall quit:`: brew is often run inside Manija, and quitting it would
+  close the terminal doing the upgrade.
+- **The tap follows releases by looking, not by being told.** An hourly
+  workflow there reads the latest release and its `SHA256SUMS`. Being told by
+  this repository's release workflow would need a token able to write to the
+  tap among the secrets that sign releases; looking needs none. It follows
+  the latest release down as well as up, so a release taken back takes the
+  cask back too.
 - **A release is made by pushing a tag, and GitHub Actions builds it.** Its
   Mac runners cost nothing for a public repository. Every published version
   then has its tag on GitHub, since the tag is what starts it, and no release

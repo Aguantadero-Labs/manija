@@ -1,6 +1,6 @@
 # Installing Manija
 
-Manija needs macOS 14 or later, on Apple silicon or Intel. There are three
+Manija needs macOS 14 or later, on Apple silicon or Intel. There are four
 ways to get it. The app is not notarized by Apple (there is no paid developer
 account behind it), which is why the first one takes extra steps.
 
@@ -25,7 +25,22 @@ macOS does not hold it back; that also means macOS checks nothing, and you are
 trusting this repository. The script is
 [short](../scripts/install.sh). Run it again to update.
 
-Installed either way, Manija then updates itself. It asks at its second
+**Or with Homebrew:**
+
+```sh
+brew install aguantadero-labs/tap/manija
+```
+
+The cask is in [Aguantadero-Labs/homebrew-tap](https://github.com/Aguantadero-Labs/homebrew-tap).
+It installs the same zip, checked against the digest in the cask, and takes
+off the mark that makes macOS hold the app back, so it opens straight away;
+as with the script, macOS then checks nothing. The cask follows the latest
+release within the hour. Homebrew knows the app updates itself: when it
+already has, `brew upgrade` only notes the new version, and it replaces the
+app only when the app is older than the cask. `brew uninstall manija` removes
+the app, and `brew uninstall --zap manija` its settings and saved windows too.
+
+Installed any of these ways, Manija then updates itself. It asks at its second
 launch whether to look for new versions by itself, and **Manija > Check for
 Updates…** looks at once. It installs only an update signed with the
 project's key. Settings (⌘,) turns the looking off.

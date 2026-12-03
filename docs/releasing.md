@@ -38,6 +38,14 @@ app, sign it and publish it; nothing is uploaded by hand.
 9. **Look once**: the [release](https://github.com/Aguantadero-Labs/manija/releases/latest)
    has four files, and an installed copy is offered the version by **Manija >
    Check for Updates…**.
+10. **Homebrew follows by itself.** The cask in
+    [Aguantadero-Labs/homebrew-tap](https://github.com/Aguantadero-Labs/homebrew-tap)
+    is brought to the latest release by a workflow there that runs every hour.
+    To not wait:
+    `gh workflow run bump.yml -R Aguantadero-Labs/homebrew-tap`. If it says the
+    workflow is disabled, GitHub turned it off after 60 days without activity
+    in that repository: `gh workflow enable bump.yml -R Aguantadero-Labs/homebrew-tap`
+    first.
 
 If the run fails before it publishes, nothing was released. Fix what it says
 on `main`, and release the fix as the next version: the tag that failed stays
@@ -131,7 +139,10 @@ does is not merged as it is: the reviewer says so, and the maintainer decides.
 - **What is compiled in**: `Package.swift` and `Package.resolved`. A changed
   address or pin of a dependency changes the app as surely as its own code.
 - **Where people are sent to download**: the links and the script in `site/`,
-  the install command in the README and `scripts/install.sh`.
+  the install commands in the README and `docs/installing.md`, and
+  `scripts/install.sh`. The Homebrew cask lives in its own repository,
+  [Aguantadero-Labs/homebrew-tap](https://github.com/Aguantadero-Labs/homebrew-tap),
+  and a change to it is read the same way.
 - **The license**: `LICENSE` and `NOTICE` (see [licensing.md](licensing.md)).
 
 For the rest of a pull request, with a release in mind:
@@ -164,7 +175,8 @@ scripts/yank.sh 0.1.2-alpha "loses tabs at launch"
 The release becomes a draft, which only the maintainers see, with the date
 and the reason at the top of its notes, and the newest release that is left
 becomes the latest again. From then on the updater's feed, the installer and
-the website give that one. The tag stays.
+the website give that one, and the Homebrew cask goes back to it within the
+hour. The tag stays.
 
 What it cannot do:
 
