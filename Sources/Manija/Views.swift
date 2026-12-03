@@ -674,7 +674,13 @@ struct TabBar: View {
                         }
                     }
                 }
+                .frame(maxHeight: .infinity)
             }
+            // The bar is in the title bar, which macOS counts as unsafe: a
+            // scroll view there makes its content taller by the part of the bar
+            // above it, and a trackpad scrolls the tabs up into that. As tall
+            // as the bar and with no safe area, it has nothing to scroll.
+            .ignoresSafeArea()
             .background(GeometryReader { strip in
                 Color.clear.onChange(of: strip.frame(in: .global), initial: true) { _, frame in store.tabStrip = frame }
             })
@@ -844,7 +850,10 @@ struct RightPanel: View {
                     }
                 }
                 .padding(.horizontal, 10)
+                .frame(maxHeight: .infinity)
             }
+            // Nothing to scroll up and down, as in the tab bar.
+            .ignoresSafeArea()
             .frame(height: Theme.tabBarHeight)
             theme.border.frame(height: 1)
             switch store.panelTab {
@@ -969,7 +978,8 @@ struct ProcessRow: View {
                 .foregroundStyle(theme.dim)
                 .frame(width: 13, height: 13)
                 .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 3) {
+            // Spaced as an agent's row is.
+            VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 6) {
                     Text(process.name)
                         .font(.system(size: 13, weight: .medium))
@@ -988,11 +998,8 @@ struct ProcessRow: View {
                     .foregroundStyle(theme.muted)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                Text(shortPath(terminal.cwd))
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(theme.muted)
-                    .lineLimit(1)
-                    .truncationMode(.head)
+                // Selectable to be copied, as an agent's path is.
+                SelectableLabel(text: shortPath(terminal.cwd), color: theme.muted, click: select)
                 Text("\(space.emoji) \(space.name)")
                     .font(.system(size: 11.5))
                     .foregroundStyle(theme.dim)
@@ -1000,7 +1007,7 @@ struct ProcessRow: View {
             }
         }
         .padding(.horizontal, 9)
-        .padding(.vertical, 8)
+        .padding(.vertical, 11)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(active ? theme.selected : hovered ? theme.hover : .clear, in: RoundedRectangle(cornerRadius: 8))
         .contentShape(Rectangle())
@@ -1281,7 +1288,7 @@ struct AgentRow: View {
                 }
                 // In a narrow panel the space's name is cut first, then the
                 // agent's; the mode is the shortest and is never cut.
-                HStack(spacing: 5) {
+                HStack(spacing: 12) {
                     AgentBadge(emoji: space.emoji, symbol: "square.stack", text: space.name)
                         .help("Space: \(space.name)")
                     if let agent = terminal.agent {

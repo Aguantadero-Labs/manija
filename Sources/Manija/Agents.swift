@@ -366,9 +366,9 @@ extension ThemeColors {
     }
 }
 
-/// One thing about an agent, as a small capsule in the theme's own muted
-/// tone: an icon and a word. The word says what it is, and colour is left to
-/// the status. The icon is the emoji when there is one, else the agent's
+/// One thing about an agent, in the theme's own muted tone: an icon and a
+/// word, with no box around them, as a process row shows its space. The
+/// word says what it is, and colour is left to the status. The icon is the emoji when there is one, else the agent's
 /// mark when it has one (`AgentLogo`), else the symbol.
 struct AgentBadge: View {
     @Environment(\.theme) private var theme
@@ -378,26 +378,23 @@ struct AgentBadge: View {
     let text: String
 
     var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 4) {
             if !emoji.isEmpty {
-                Text(emoji).font(.system(size: 10))
+                Text(emoji).font(.system(size: 11))
             } else if let agent, AgentLogo.mark(for: agent) != nil {
-                AgentIcon(agent: agent, size: 10)
+                AgentIcon(agent: agent, size: 11)
                     .foregroundStyle(theme.muted)
             } else {
                 Image(systemName: symbol)
-                    .font(.system(size: 9, weight: .medium))
+                    .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(theme.dim)
             }
             Text(text)
-                .font(.system(size: 10.5, weight: .medium))
+                .font(.system(size: 11.5))
                 .foregroundStyle(theme.muted)
                 .lineLimit(1)
                 .truncationMode(.tail)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .background(theme.muted.opacity(0.14), in: Capsule())
     }
 }
 

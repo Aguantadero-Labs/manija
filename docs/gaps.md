@@ -503,6 +503,17 @@ screens. What follows from this:
   with programs or agents running: the two alerts, Cancel being the default on
   the agents' one, and quitting going through after "Quit" are untried. An
   agent's status is the one last read off its screen, up to a timer tick old.
+- **The tab bar and the panel's tabs were swiped by a program, not a
+  trackpad.** In the title bar a horizontal scroll view made its content
+  6.5 points taller than itself, the part of the bar above it, and a
+  trackpad scrolled the tabs up into that and left them there. Each strip is
+  now as tall as the bar and ignores the safe area (`TabBar` and
+  `RightPanel` in `Sources/Manija/Views.swift`). A throwaway build in the VM
+  fed trackpad-style scroll events, with phases, to the scroll view under
+  each strip: before the change the content moved and stayed, after it
+  stayed put, and the bar looked the same. A real trackpad on a real
+  desktop was not tried, and neither was a bar with more tabs than fit,
+  which still has to scroll sideways.
 - **Renaming a window was compiled, not used.** Not tried in a running app:
   the double click on the brand row (it sits in the part of the window that
   drags it and that AppKit treats as the title bar), the field taking the
@@ -753,6 +764,11 @@ The README, the website in `site/` and the workflow that publishes it.
   repositories, since no icon set has them. Crush has no published mark and
   keeps the symbol, as would any agent added without one. The mode's badge
   keeps its SF Symbol (`AgentMode.Kind.symbol`) and the space's its emoji.
+- **The Git tab has no count beside its name**, where Agents and Processes
+  have one. Those two count what the app reads anyway, twice a second; a
+  count of changed files would have git run every few seconds whenever the
+  panel is open, rather than only while the Git tab is showing, and with it
+  any filter driver the repository names (see Gaps, Right panel).
 - **A worktree is told from a folder by its `.git` file, not by running
   git.** A linked worktree has a `.git` file naming `<repository>/worktrees/
   <name>`, where a repository's main folder has a `.git` folder

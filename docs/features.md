@@ -43,8 +43,9 @@ What is in the code today:
   it in its terminal (Pi has no view of them, so its terminal is shown), and
   a click on the agent brings its main conversation back. Its Processes tab
   lists every other program running in the foreground of one of the window's
-  terminals (not a shell at its prompt), with its command line and how long it
-  has run. A click on either goes to the terminal. Its Git tab shows
+  terminals (not a shell at its prompt), with its command line, how long it
+  has run, and its folder, selectable to be copied as an agent's is. A click
+  on either goes to the terminal. Its Git tab shows
   the repository of the terminal in front: branch, ahead and behind, and the
   staged and changed files with their line counts; a file opens to its diff
   in place. It reads these from the `git` command every few seconds while
