@@ -5,6 +5,12 @@ heading for the release notes and for the update window, so each item is one
 line of plain text. [docs/releasing.md](docs/releasing.md) says when it is
 written.
 
+## 0.1.1-alpha
+
+- The tabs in the title bar and in the side panel no longer scroll up and out of sight with a trackpad.
+- Rows in the Processes tab are spaced like agent rows, and a process's folder can be selected and copied.
+- An agent's space, agent and mode are shown as an icon and a word each, without a box around them.
+
 ## 0.1.0-alpha
 
 - The first public version of Manija.
