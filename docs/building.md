@@ -139,7 +139,8 @@ The tests cover what needs no window: recognizing agents and reading their
 screens, modes, resume (the command line it types, which is run through zsh,
 bash, sh and fish, whichever are installed, and what a saved record may run),
 sub-agents, usage, the Git tab's parsing and that a repository's config runs
-nothing, the paste preview, the saved state, and that the agent tables in the
+nothing, the paste preview, the saved state, the search's matching, order
+and cancelling, and that the agent tables in the
 code agree with [agent-support.md](agent-support.md) and the README:
 
 ```sh

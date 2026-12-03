@@ -938,6 +938,15 @@ final class WindowState: Identifiable {
 
     var displayTitle: String { title ?? AppIdentity.name }
 
+    /// What the window goes by in the Window menu, Mission Control and the
+    /// search: its own title, else its space showing and the app's name.
+    var listedTitle: String {
+        title ?? activeSpace.map { "\($0.name) — \(AppIdentity.name)" } ?? AppIdentity.name
+    }
+
+    /// The search (⌘P) while it is open over this window. Not saved.
+    var search: SearchModel?
+
     /// Names the window; an empty name gives it back the app's.
     func rename(_ name: String) {
         let name = name.trimmingCharacters(in: .whitespaces)
@@ -1056,5 +1065,28 @@ final class AppStore {
     func closeWindow(_ id: WindowState.ID) {
         windows.removeAll { $0.id == id }
         if activeWindowID == id { activeWindowID = windows.last?.id }
+    }
+
+    /// Brings a window to the front; set by the app, which has the windows.
+    @ObservationIgnored var onReveal: ((WindowState.ID) -> Void)?
+
+    /// Brings a window to the front as it is, its terminal showing with the keyboard.
+    func reveal(window id: WindowState.ID) {
+        guard let window = windows.first(where: { $0.id == id }) else { return }
+        activeWindowID = id
+        window.activeSpace?.activeTerminal?.state.requestFocus()
+        onReveal?(id)
+    }
+
+    /// Goes to a space, or to one of its terminals, in whichever window it
+    /// is: that window comes to the front showing it, with the keyboard.
+    func reveal(window id: WindowState.ID, space spaceID: Space.ID, terminal terminalID: TerminalSession.ID? = nil) {
+        guard let window = windows.first(where: { $0.id == id }),
+              let space = window.spaces.first(where: { $0.id == spaceID })
+        else { return }
+        if let terminalID { space.select(terminalID) }
+        window.select(space.id)
+        activeWindowID = id
+        onReveal?(id)
     }
 }

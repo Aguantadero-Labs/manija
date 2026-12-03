@@ -50,6 +50,26 @@ What is in the code today:
   staged and changed files with their line counts; a file opens to its diff
   in place. It reads these from the `git` command every few seconds while
   showing, and changes nothing. Whether it is shown, and its width, are saved with the window.
+- A search (⌘P or ⌘⇧P, View > Search…, or the magnifying glass left of the
+  palette at the top of the sidebar, which shows ⌘P while Command is held)
+  over the window, in its theme. It finds the other windows by name (the
+  one it is open in is never listed), and in every window spaces by name,
+  terminals by title, and agents by their terminal's title or the agent's
+  name (an agent shows in its terminal's place, once). It never reads an
+  agent's sessions (its conversations and history on disk), nor a
+  terminal's screen. It matches fuzzily:
+  the letters typed, in order, anywhere, the ones that start words or run
+  together counting for more. The window's own come first, under "This
+  Window"; those of other windows come under "Other Windows", each with a
+  window on its right in that window's accent (its name in a tooltip). On the left, a
+  window shows a window in its accent, a space its emoji, a terminal the
+  sidebar's symbol for it (alone in its tab or one of a split), and an
+  agent its mark in the color of its status. ↑ and ↓ (or ⌃P and ⌃N) pick,
+  Return or a click goes there, bringing its window to the front, and
+  Escape or a click outside closes it. Each kind of thing found is a source
+  (`SearchSource` in `Sources/Manija/Search.swift`), listed once when the
+  search opens; each query is matched off the main thread, one at a time,
+  and typing again cancels the one under way.
 - A title per window: double-click the name at the top of the sidebar, or
   choose Window > Rename Window, to call a window something other than the
   app's name. It is saved with the window; emptying it brings the app's name
