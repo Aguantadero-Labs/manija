@@ -33,6 +33,19 @@ to its public API where there is one (`TerminalView.foregroundPid` gives the
 foreground process); ask upstream for a public accessor for the rest, or at
 least assert when the lookup fails while `state.surface` is set.
 
+#### The search finds windows, spaces, terminals and agents only
+
+Sub-agents, folders, commands and settings are not searched yet. A
+terminal is found by its title alone, not its folder or its space's name;
+an agent by that title and its name, not its mode or its folder. Each is
+one more `SearchSource` in `SearchSources.all`
+(`Sources/Manija/Search.swift`). What the sources have is listed once, when
+the search opens: a terminal retitled, a space renamed or an agent's status
+changed while it is open shows as it was until it is opened again. A source whose results depend on
+the query itself (the contents of files, say) would need the query passed
+to it, which no source needs yet. Agent sessions are left out on purpose:
+see the decision below.
+
 #### Tab and split shortcuts cannot be typed on many keyboard layouts
 
 Next Tab and Previous Tab are bound to Cmd+} and Cmd+{, and Next Split and
@@ -748,6 +761,33 @@ The README, the website in `site/` and the workflow that publishes it.
   wrong, are set up on their side, with a DNS record that proves the domain.
 
 ## Decisions
+
+- **The search lists the window it was opened in first, whatever matches
+  better elsewhere.** A better match in another window comes after the
+  poorest one here: what is in front of the person is what they most likely
+  mean, and going to another window moves them more.
+- **The search is ⌘P, and ⌘⇧P.** ⌘K, the usual search shortcut in web
+  apps, is libghostty's clear screen, and the app's menu would take it from
+  every terminal. ⌘P is quick open in VS Code, Zed and Sublime Text, and
+  ⌘⇧P their command palette (and Ghostty's), so either finds it.
+- **The search lists once and runs one query at a time.** Listing every
+  window's spaces and terminals on each keystroke, with a task per source,
+  held up typing. Now the titles are listed and folded once when it opens
+  (`SearchIndex`), a keystroke cancels the query under way and waits for it
+  to stop, a query that extends the last one looks only among what that one
+  matched, and the list is redrawn once per query. Its field is an AppKit
+  `NSTextField` (`SearchField` in `Sources/Manija/SearchView.swift`) rather
+  than SwiftUI's, which lets the arrows, Return and Escape reach the search
+  through the field's own commands and takes the keyboard from the terminal
+  as soon as it is shown. Return is also taken when it ends the editing
+  outright, as a typed line break does.
+- **The search will not read agent sessions.** It finds an agent by its
+  terminal's title and the agent's name, which Manija already shows, and
+  never opens what the agent keeps on disk: its conversations, transcripts or
+  history (`~/.claude/projects` and the like), nor a terminal's screen or
+  scrollback. Those hold code, secrets and whatever was pasted into them,
+  and a search box is no reason to read them. A source for them is not a gap
+  to fill.
 
 - **Screenshots are taken in a virtual machine, never on the desktop the app
   is developed on.** Staging windows there got in the way of the work going

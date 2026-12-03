@@ -94,6 +94,16 @@ Dark, light, and a dark and light version of nine colors. Pick one from the
 palette at the top of the sidebar, or the View menu, and the window switches
 instantly.
 
+## Search
+
+![A Manija window with the search open over it: the query "in" matches spaces, an agent and a terminal in this window, then windows, spaces and a terminal of two other windows, each marked in its window's color](site/img/search.png)
+
+Press ⌘P and type a few letters to jump to any window, space, terminal or
+agent, in any window. The ones in front of you come first; the rest carry
+their window's color. Return takes you there. It looks only at the names and
+titles Manija already shows, never at your agents' sessions or what's on a
+terminal's screen.
+
 ## Processes and Git
 
 ![A Manija window with the Processes tab open in the right panel, listing the programs running in the window's terminals with their command lines and how long each has run](site/img/processes.png)

@@ -106,7 +106,7 @@ final class MainWindow: NSWindow {
         let point = event.locationInWindow
         switch event.type {
         case .leftMouseDown:
-            guard event.clickCount == 1, attachedSheet == nil,
+            guard event.clickCount == 1, attachedSheet == nil, state.search == nil,
                   let tab = state.tab(at: CGPoint(x: point.x, y: frame.height - point.y))
             else { return false }
             tabPress = (tab, point, false)
@@ -181,12 +181,13 @@ final class MainWindow: NSWindow {
     private var titlePress = false
 
     private func isOnTitle(_ point: NSPoint) -> Bool {
-        guard state.sidebarShown, !state.renamingTitle, attachedSheet == nil else { return false }
+        guard state.sidebarShown, !state.renamingTitle, attachedSheet == nil, state.search == nil else { return false }
         return state.titleFrame.contains(CGPoint(x: point.x, y: frame.height - point.y))
     }
 
     private func isInTopBars(_ point: NSPoint) -> Bool {
-        guard !styleMask.contains(.fullScreen), attachedSheet == nil else { return false }
+        // Under the search, a press is the search's: it closes it.
+        guard !styleMask.contains(.fullScreen), attachedSheet == nil, state.search == nil else { return false }
         // The sidebar's edge is dragged to resize it, all the way up.
         if state.sidebarShown, abs(point.x - state.sidebarWidth) <= 5 { return false }
         if state.panelShown, abs(point.x - (frame.width - state.panelWidth)) <= 5 { return false }
@@ -208,6 +209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func applicationDidFinishLaunching(_: Notification) {
         NSApp.mainMenu = makeMenu()
+        app.onReveal = { [weak self] id in self?.reveal(id) }
         ConfigFiles.removeStale()
         restore()
         NSApp.activate(ignoringOtherApps: true)
@@ -312,6 +314,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func windowDidBecomeKey(_ note: Notification) {
         guard let window = note.object as? MainWindow else { return }
         app.activeWindowID = window.state.id
+        // With the search open, its field keeps the keyboard.
+        guard window.state.search == nil else { return }
         window.state.activeSpace?.activeTerminal?.state.requestFocus()
     }
 
@@ -399,6 +403,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc func renameWindow() { store?.renamingTitle = true }
 
+    /// Opens the search over the key window, or closes it there.
+    @objc func toggleSearch() {
+        guard let store else { return }
+        if let search = store.search { return search.close() }
+        store.renamingTitle = false
+        let search = SearchModel(context: SearchContext(app: app, window: store.id))
+        search.onClose = { [weak store] in store?.search = nil }
+        store.search = search
+    }
+
+    /// A result in another window brings that window to the front.
+    private func reveal(_ id: WindowState.ID) {
+        guard let window = windows[id] else { return }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     @objc func showSettings() { SettingsWindow.show() }
 
     @objc func toggleResumeAgents() { AgentResume.isEnabled.toggle() }
@@ -438,6 +460,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             item.title = store?.panelShown == true ? "Hide Right Panel" : "Show Right Panel"
             return store != nil
         case #selector(renameWindow): return store != nil
+        case #selector(toggleSearch): return store != nil
         case #selector(toggleResumeAgents):
             item.state = AgentResume.isEnabled ? .on : .off
             return true
@@ -498,6 +521,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             add(m, "Select All", #selector(NSText.selectAll(_:)), "a")
         }
         menu("View") { m in
+            // ⌘P, as quick open is elsewhere; ⌘⇧P, the command palette's
+            // shortcut, opens it too, from an item the menu does not show.
+            add(m, "Search…", #selector(toggleSearch), "p")
+            add(m, "Search…", #selector(toggleSearch), "P")
+            m.items.last?.isHidden = true
+            m.items.last?.allowsKeyEquivalentWhenHidden = true
+            m.addItem(.separator())
             m.addItem(withTitle: "Theme", action: nil, keyEquivalent: "").submenu = Palette.menu()
             add(m, "Hide Sidebar", #selector(toggleSidebar), "s", [.command, .control])
             add(m, "Show Right Panel", #selector(toggleRightPanel), "b", [.command, .option])

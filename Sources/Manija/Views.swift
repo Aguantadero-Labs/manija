@@ -8,6 +8,9 @@ struct RootView: View {
 
     var body: some View {
         WindowContent(store: store)
+            .overlay {
+                if let search = store.search { SearchOverlay(model: search) }
+            }
             .environment(\.theme, ThemeColors(palette: store.palette))
             .preferredColorScheme(store.palette.isDark ? .dark : .light)
     }
@@ -47,7 +50,7 @@ struct WindowContent: View {
         .ignoresSafeArea()
         // Names the window in the Window menu and Mission Control.
         // A window named by hand goes by that name alone.
-        .navigationTitle(store.title ?? store.activeSpace.map { "\($0.name) — \(AppIdentity.name)" } ?? AppIdentity.name)
+        .navigationTitle(store.listedTitle)
     }
 }
 
@@ -160,8 +163,8 @@ struct BrandRow: View {
         .help("Double-click to rename the window")
         .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
         .padding(.leading, Self.side - 8)
-        // A title too long to centre stops short of the palette.
-        .padding(.trailing, centered ? Self.side - 8 : 10 + ThemeButton.width + 4)
+        // A title too long to centre stops short of the search and the palette.
+        .padding(.trailing, centered ? Self.side - 8 : 10 + 2 * ThemeButton.width + 2 + 4)
         .frame(height: Theme.brandHeight)
         .contentShape(Rectangle())
         .contextMenu {
@@ -173,9 +176,12 @@ struct BrandRow: View {
         // Over the Spaces row's +, and level with the icons of the tab bar and
         // the right panel, which are centred in a bar 4pt shorter than this row.
         .overlay(alignment: .topTrailing) {
-            ThemeButton()
-                .frame(height: Theme.tabBarHeight)
-                .padding(.trailing, 10)
+            HStack(spacing: 2) {
+                SearchButton(store: store)
+                ThemeButton()
+            }
+            .frame(height: Theme.tabBarHeight)
+            .padding(.trailing, 10)
         }
     }
 }
