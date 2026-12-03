@@ -666,7 +666,10 @@ The README, the website in `site/` and the workflow that publishes it.
   website, and they go stale as the interface changes. The scripts that
   staged and took them are in a folder beside this one, `../manija-vm`,
   which is not published: they drive a macOS virtual machine, and its first
-  setup and Claude Code's login there need a person.
+  setup and Claude Code's login there need a person. The pictures of a
+  whole window come out 3104 pixels wide and are made 2144 wide by hand,
+  so the website shows each of their pixels as one of a Retina display's
+  (`.shot.full` in `site/style.css`); the films are left as they come.
 - **The screenshots are taken on a display that is not there.** The virtual
   machine's own display is 1920 by 1200 pixels, set by agent-desktop, and
   its largest HiDPI mode is 1024 by 640 points, too small for a 1440 by 900
@@ -680,8 +683,10 @@ The README, the website in `site/` and the workflow that publishes it.
   `site/img/demo.mp4` is about 14 captures a second, eight taken at once,
   played at twice the speed: some 25 different frames a second, unevenly
   spaced, with no pointer. A recorder in the guest given Screen Recording by a person would
-  make it smooth. GitHub does not play a video from a path in a README, so
-  the README links to the file.
+  make it smooth. GitHub does not play a video from a path in a README: a
+  link to the file opens a page that offers it as a download. So the README
+  links to the copy on the website, which a browser plays, and the link
+  shows the film the website was last published with.
 - **The usage card in the pictures has real numbers under a placeholder
   name, and two accounts that are made up.** The first account's
   percentages and reset times are those of the account that was logged in
@@ -704,8 +709,9 @@ The README, the website in `site/` and the workflow that publishes it.
   name with Vision's text recognition before the film is made.
 - **The website was looked at in Chrome only.** From 320 to 1920 pixels
   wide, in both schemes, with the real screenshots: nothing scrolls sideways,
-  and a picture of a whole window grows past the text up to its own width,
-  1552 pixels, so its text can be read. Chrome's own window goes no narrower
+  and a picture of a whole window is as wide as the text column, 1072
+  pixels, and no wider. It used to grow past the text, up to 1552 pixels;
+  at most widths that stretched it by an odd amount, which blurred its text. Chrome's own window goes no narrower
   than 500 pixels, so phone widths are measured with the page in frames of
   those widths; checked only at a window's width, the page scrolled sideways
   on phones for a while, unseen. Safari, Firefox and a real phone are

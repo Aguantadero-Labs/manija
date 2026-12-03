@@ -103,15 +103,18 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     <img class="hero-logo" src="img/logo.svg" width="112" height="112" alt="Manija's logo: a round brass door knob">
     <h1>Manija</h1>
     <p class="tagline">A terminal and agent manager for the software gunslinger.</p>
-    <p class="actions">
+    <div class="actions">
       <!-- TBD: download link -->
       <a class="button primary" data-download href="https://github.com/Aguantadero-Labs/manija/releases/latest">Download for macOS</a>
       <a class="button" href="https://github.com/Aguantadero-Labs/manija">View on GitHub</a>
-    </p>
+      <div class="code brew">
+        <pre tabindex="0" data-copy="the Homebrew command"><code>brew install <span class="whole">aguantadero-labs/tap/manija</span></code></pre>
+      </div>
+    </div>
     <p class="note"><span data-release-status>First release coming soon.</span> macOS 14 or later, Apple silicon or Intel. Free and open source.</p>
     <picture>
       <source media="(prefers-color-scheme: light)" srcset="img/hero-light.png">
-      <img class="shot full" src="img/hero-dark.png" width="1552" height="1012" fetchpriority="high" alt="A Manija window: three spaces in the sidebar, split terminals in the middle, and the Agents panel on the right listing Claude Code agents that are working, waiting and done, with their sub-agents and a usage card at the bottom">
+      <img class="shot full" src="img/hero-dark.png" width="1072" height="699" fetchpriority="high" alt="A Manija window: three spaces in the sidebar, split terminals in the middle, and the Agents panel on the right listing Claude Code agents that are working, waiting and done, with their sub-agents and a usage card at the bottom">
     </picture>
   </div>
 </section>
@@ -198,7 +201,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
         <pre class="aside"><code>env CLAUDE_CONFIG_DIR=/Users/me/.claude-work claude --model opus --resume &lt;id&gt;</code></pre>
         <p class="small">What Manija types to bring one back, for example.</p>
       </div>
-      <video class="shot film full" controls muted loop playsinline preload="metadata" width="1552" height="927" aria-label="Two Manija windows side by side, each split into four terminals with an idle Claude Code agent in each. The app quits and opens again: every terminal types the command that resumes its agent, and all eight conversations come back at once. Ten seconds, in real time.">
+      <video class="shot film" controls muted loop playsinline preload="metadata" width="1552" height="927" aria-label="Two Manija windows side by side, each split into four terminals with an idle Claude Code agent in each. The app quits and opens again: every terminal types the command that resumes its agent, and all eight conversations come back at once. Ten seconds, in real time.">
         <source src="img/restart.mp4" type="video/mp4">
         <a href="img/restart.mp4">A video of eight agents coming back after a restart.</a>
       </video>
@@ -220,7 +223,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   <div class="wrap">
     <h2 id="windows-title" class="section-title">Many windows, one saved state</h2>
     <p class="section-lead">Open as many windows as you like. Windows hold spaces, spaces hold tabs, and a tab splits into up to four terminals. Every window keeps its own layout, title, theme and panels, and comes back as you left it.</p>
-    <img class="shot full" src="img/windows.png" width="1859" height="1030" loading="lazy" alt="Several Manija windows overlapping, each one in a different theme">
+    <img class="shot full" src="img/windows.png" width="1072" height="594" loading="lazy" alt="Several Manija windows overlapping, each one in a different theme">
   </div>
 </section>
 
@@ -268,7 +271,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
         <h3>Processes</h3>
         <p>Everything else running in the window's terminals, with its command line and how long it's been going. Click one to jump to its terminal.</p>
       </div>
-      <img class="shot full" src="img/processes.png" width="1552" height="1012" loading="lazy" alt="A Manija window with the Processes tab open in the right panel, listing the programs running in the window's terminals with their command lines and how long each has run">
+      <img class="shot full" src="img/processes.png" width="1072" height="699" loading="lazy" alt="A Manija window with the Processes tab open in the right panel, listing the programs running in the window's terminals with their command lines and how long each has run">
     </article>
 
     <article class="feature stack">
@@ -277,7 +280,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
         <p>The repo of the terminal you're in: branch, ahead and behind, staged and changed files with line counts. Click a file to see its diff.</p>
         <p>It's read-only: it asks <code>git</code> and never changes a thing.</p>
       </div>
-      <img class="shot full" src="img/git.png" width="1552" height="1012" loading="lazy" alt="A Manija window with the Git tab open in the right panel: the branch, and the staged and changed files with the lines added and removed in each">
+      <img class="shot full" src="img/git.png" width="1072" height="699" loading="lazy" alt="A Manija window with the Git tab open in the right panel: the branch, and the staged and changed files with the lines added and removed in each">
     </article>
   </div>
 </section>
@@ -332,37 +335,47 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 <section id="install" class="install" aria-labelledby="install-title">
   <div class="wrap">
     <h2 id="install-title" class="section-title">Install</h2>
-    <p class="section-lead">Manija runs on macOS 14 or later, on Apple silicon or Intel. Three ways to get it:</p>
+    <p class="section-lead">Manija runs on macOS 14 or later, on Apple silicon or Intel. Four ways to get it:</p>
     <ol class="ways">
       <li>
-        <h3>Download it</h3>
-        <p>Grab the zip from the latest release, unzip it and drag Manija to Applications.</p>
-        <p>
+        <div class="text">
+          <h3>Download it</h3>
+          <p class="small">Grab the zip from the latest release, unzip it and drag Manija to Applications. <span data-release-status>First release coming soon.</span></p>
+          <p class="small">Manija isn't notarized (there's no paid Apple developer account behind it), so macOS blocks it the first time. Allow it in System Settings &gt; Privacy &amp; Security &gt; Open Anyway. <a href="https://github.com/Aguantadero-Labs/manija/blob/main/docs/installing.md">The steps</a>.</p>
+        </div>
+        <p class="how">
           <!-- TBD: download link -->
           <a class="button primary" data-download href="https://github.com/Aguantadero-Labs/manija/releases/latest">Download for macOS</a>
         </p>
-        <p class="small"><span data-release-status>First release coming soon.</span></p>
-        <p class="small">Manija isn't notarized (there's no paid Apple developer account behind it), so macOS blocks it the first time. Allow it in System Settings &gt; Privacy &amp; Security &gt; Open Anyway. <a href="https://github.com/Aguantadero-Labs/manija/blob/main/docs/installing.md">The steps</a>.</p>
       </li>
       <li>
-        <h3>Or install it from a terminal</h3>
-        <div class="code">
-          <pre tabindex="0" data-copy="the install command"><code>curl -fsSL https://raw.githubusercontent.com/Aguantadero-Labs/manija/main/scripts/install.sh | sh</code></pre>
+        <div class="text">
+          <h3>Or with Homebrew</h3>
+          <p class="small">From the project's own <a href="https://github.com/Aguantadero-Labs/homebrew-tap">tap</a>. It installs the same zip, checked against the digest in the cask, and the app opens straight away: macOS holds nothing back, which also means it checks nothing.</p>
         </div>
-        <p class="small">It downloads the same zip, checks it and puts the app in /Applications. macOS doesn't hold back what <code>curl</code> downloads, which also means it checks nothing: you're trusting this repository. The <a href="https://github.com/Aguantadero-Labs/manija/blob/main/scripts/install.sh">script</a> is short. Run it again to update.</p>
-        <p class="small">Or with <a href="https://brew.sh">Homebrew</a>, which does the same:</p>
-        <div class="code">
+        <div class="code how">
           <pre tabindex="0" data-copy="the Homebrew command"><code>brew install aguantadero-labs/tap/manija</code></pre>
         </div>
       </li>
       <li>
-        <h3>Or build it yourself</h3>
-        <div class="code">
-          <pre tabindex="0"><code>git clone https://github.com/Aguantadero-Labs/manija.git
+        <div class="text">
+          <h3>Or install it from a terminal</h3>
+          <p class="small">It downloads the same zip, checks it and puts the app in /Applications. macOS doesn't hold back what <code>curl</code> downloads, which also means it checks nothing: you're trusting this repository. The <a href="https://github.com/Aguantadero-Labs/manija/blob/main/scripts/install.sh">script</a> is short. Run it again to update.</p>
+        </div>
+        <div class="code how">
+          <pre tabindex="0" data-copy="the install command"><code>curl -fsSL https://raw.githubusercontent.com/Aguantadero-Labs/manija/main/scripts/install.sh | sh</code></pre>
+        </div>
+      </li>
+      <li>
+        <div class="text">
+          <h3>Or build it yourself</h3>
+          <p class="small">You'll need Xcode 26 or later. Every release is built in the open by GitHub Actions from its tag, and lists every file of the app with its digest. <a href="https://github.com/Aguantadero-Labs/manija/blob/main/docs/building.md">Building</a>.</p>
+        </div>
+        <div class="code how">
+          <pre tabindex="0" data-copy="the build commands"><code>git clone https://github.com/Aguantadero-Labs/manija.git
 cd manija
 scripts/build-prod.sh --install</code></pre>
         </div>
-        <p class="small">You'll need Xcode 26 or later. Every release is built in the open by GitHub Actions from its tag, and lists every file of the app with its digest. <a href="https://github.com/Aguantadero-Labs/manija/blob/main/docs/building.md">Building</a>.</p>
       </li>
     </ol>
   </div>
