@@ -21,7 +21,7 @@
   <img src="site/img/hero-dark.png" alt="A Manija window: three spaces in the sidebar, split terminals in the middle, and the Agents panel on the right listing Claude Code agents that are working, waiting and done, with their sub-agents and a usage card at the bottom">
 </picture>
 
-<p align="center"><a href="site/img/demo.mp4">Watch four agents at work in one window</a> (half a minute, at twice the speed)</p>
+<p align="center"><a href="https://manija.sh/img/demo.mp4">Watch four agents at work in one window</a> (half a minute, at twice the speed)</p>
 
 *Manija* is Spanish for "handle". In Argentinian slang it means two more things:
 
@@ -68,7 +68,7 @@ one and Claude Code, Codex or OpenCode opens it in its terminal.
 Quit with agents running and open the app again: each one picks up its
 conversation, on the same account, however you started it.
 [How resume works](docs/agent-resume.md), and
-[eight agents coming back after a restart](site/img/restart.mp4) (ten
+[eight agents coming back after a restart](https://manija.sh/img/restart.mp4) (ten
 seconds, in real time).
 
 ## Usage
