@@ -124,7 +124,7 @@ Manija recognizes thirteen agents and shows each one's status on its
 terminal: Claude Code, Codex, Gemini CLI, OpenCode, Amp, Cursor Agent,
 Copilot CLI, Aider, Droid, Qwen Code, Goose, Crush and Pi.
 
-| | |
+| Feature | Agents |
 | --- | --- |
 | Mode | Claude Code, Codex, OpenCode, Pi |
 | Sub-agents | Claude Code, Codex, OpenCode, Pi |
