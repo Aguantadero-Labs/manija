@@ -5,6 +5,10 @@ heading for the release notes and for the update window, so each item is one
 line of plain text. [docs/releasing.md](docs/releasing.md) says when it is
 written.
 
+## 0.1.2-alpha
+
+- Search with Command-P: type a few letters to jump to any window, space, terminal or agent, in any window, those of the window in front first.
+
 ## 0.1.1-alpha
 
 - The tabs in the title bar and in the side panel no longer scroll up and out of sight with a trackpad.
