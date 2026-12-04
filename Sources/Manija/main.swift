@@ -208,7 +208,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var store: WindowState? { app.activeWindow }
 
     func applicationDidFinishLaunching(_: Notification) {
-        Settings.migrate()
         NSApp.mainMenu = makeMenu()
         app.onReveal = { [weak self] id in self?.reveal(id) }
         ConfigFiles.removeStale()
@@ -557,6 +556,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 MainActor.assumeIsolated {
     AgentResume.forgetLaunchingAgent()
     let app = NSApplication.shared
+    // Before anything reads a setting.
+    Settings.migrate()
     let delegate = AppDelegate()
     app.delegate = delegate
     app.setActivationPolicy(.regular)

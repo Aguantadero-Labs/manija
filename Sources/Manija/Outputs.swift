@@ -189,11 +189,21 @@ struct OutputsSpec {
     /// of one file, for what a line means only with an earlier one: which
     /// tool a result is of, say.
     var outputs: (_ line: [String: Any], _ memory: inout [String: String]) -> [AgentOutput]
+    /// Text a line can hold to be parsed after all, by what `memory` says
+    /// is awaited: the ids of tool calls whose results matter, results with
+    /// none of the markers in them.
+    var awaited: (_ memory: [String: String]) -> [String] = { _ in [] }
+    /// Keys `memory` can do without first, when it grows too big: what is
+    /// known about pages, before the tool calls it waits on.
+    var expendable: [String] = []
     /// Text of a record the agent writes again on later turns, so the
-    /// latest one is near the end of the file, and what `outputs` makes of
+    /// latest one is near the end of the file, and what `latest` makes of
     /// it can be had without reading the rest (`LatestLog`): Claude Code's
     /// `pr-link`, its pull request. Nil when it keeps none.
     var recurring: String?
+    /// The outputs in one such record. Taken on trust, as a first look: the
+    /// whole reading, by `outputs`, may not find them.
+    var latest: (_ line: [String: Any]) -> [AgentOutput] = { _ in [] }
     /// Folders of the agent's own in its configuration folder `root`, or
     /// beside its session `file`, that its files there are shown by, as
     /// they are by a workspace: Claude Code's memory and plans.
@@ -201,7 +211,9 @@ struct OutputsSpec {
 
     static let all: [Agent: OutputsSpec] = [
         .claudeCode: OutputsSpec(more: ClaudeOutputs.subAgents, markers: ClaudeOutputs.markers,
-                                 outputs: { ClaudeOutputs.outputs($0, memory: &$1) }, recurring: #""type":"pr-link""#,
+                                 outputs: { ClaudeOutputs.outputs($0, memory: &$1) }, awaited: ClaudeOutputs.awaited,
+                                 expendable: [ClaudeOutputs.knownTitle, ClaudeOutputs.quoted], recurring: #""type":"pr-link""#,
+                                 latest: ClaudeOutputs.latest,
                                  folders: ClaudeOutputs.folders),
     ]
 }
@@ -412,16 +424,20 @@ final class OutputLog: @unchecked Sendable {
             var data = state.carry
             data.append(chunk)
             let markers = spec.markers.map { Data($0.utf8) }
+            var awaited = spec.awaited(state.memory).map { Data($0.utf8) }
             var start = data.startIndex
             while let end = data[start...].firstIndex(of: UInt8(ascii: "\n")) {
                 let line = data[start ..< end]
                 start = end + 1
-                guard markers.contains(where: { line.range(of: $0) != nil }),
+                guard (markers + awaited).contains(where: { line.range(of: $0) != nil }),
                       let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
                 for output in spec.outputs(object, &state.memory) { Self.keep(output, in: &state.found) }
-                // Bounded: page titles go first, then the rest.
-                if state.memory.count > 1024 { state.memory = state.memory.filter { !$0.key.hasPrefix(ClaudeOutputs.searchTitle) } }
+                // Bounded: what it can do without goes first, then the rest.
+                if state.memory.count > 1024 {
+                    state.memory = state.memory.filter { key, _ in !spec.expendable.contains { key.hasPrefix($0) } }
+                }
                 if state.memory.count > 1024 { state.memory.removeAll() }
+                awaited = spec.awaited(state.memory).map { Data($0.utf8) }
             }
             state.carry = Data(data[start...])
         }
@@ -504,14 +520,13 @@ final class LatestLog: @unchecked Sendable {
             state = Progress(offset: size)
         }
         guard var state else { return [] }
-        var memory: [String: String] = [:]
         var start = data.startIndex
         while let end = data[start...].firstIndex(of: UInt8(ascii: "\n")) {
             let line = data[start ..< end]
             start = end + 1
             guard line.range(of: marker) != nil,
                   let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
-            for output in spec.outputs(object, &memory) {
+            for output in spec.latest(object) {
                 state.found[output.id] = state.found[output.id].map { $0.merged(with: output) } ?? output
             }
         }
@@ -549,7 +564,7 @@ enum ClaudeOutputs {
     }
 
     static let markers = [
-        #""type":"pr-link""#, #""type":"assistant""#, #""structuredPatch""#, #""searchCount""#,
+        #""type":"assistant""#, #""structuredPatch""#, #""searchCount""#,
         #""bashEditDiff""#, #""gitOperation":{"pr""#, "claude.ai/artifact/", #""scratchpadDirectory""#,
     ]
 
@@ -572,16 +587,74 @@ enum ClaudeOutputs {
         return making(name)
     }
 
-    /// What a page's title is kept under in `memory`, before its address;
-    /// a tool call is kept under its id.
-    static let searchTitle = "title "
+    /// What a page's title is kept under in `memory`, before its address:
+    /// the latest the agent gave it, else a web search's. A tool call is
+    /// kept under its id.
+    static let knownTitle = "title "
+    /// The ids of tool calls that read other conversations, a line each.
+    static let quoting = "quoting"
+    /// A link read in another conversation, before its address: one the
+    /// agent then writes is that conversation's, not its own.
+    static let quoted = "quoted "
+
+    /// The pull request a `pr-link` record names: the first look at the
+    /// latest, from the end of the file.
+    static func latest(_ line: [String: Any]) -> [AgentOutput] {
+        guard line["type"] as? String == "pr-link", let url = line["prUrl"] as? String else { return [] }
+        let at = (line["timestamp"] as? String).flatMap(dates.date(from:))
+        return AgentOutput.link(url, at: at).map { [$0] } ?? []
+    }
+
+    /// The pull request a command made, merged or changed, as Claude Code
+    /// read it off the command's output (`gitOperation`). One it says was
+    /// made is believed only when it is the one pull request whose address
+    /// that output holds, as `gh pr create` prints it: Claude Code also
+    /// takes one from a command that only mentions `gh pr create` and prints
+    /// other pull requests' addresses, such as one reading conversations.
+    static func pullRequest(_ result: [String: Any], at: Date?) -> AgentOutput? {
+        guard let operation = (result["gitOperation"] as? [String: Any])?["pr"] as? [String: Any],
+              let url = operation["url"] as? String, let pull = AgentOutput.link(url, at: at), pull.kind == .pullRequest
+        else { return nil }
+        if operation["action"] as? String == "created" {
+            let printed = Set(AgentOutput.links(in: result["stdout"] as? String ?? "", at: nil).filter { $0.kind == .pullRequest }.map(\.target))
+            guard printed == [pull.target] else { return nil }
+        }
+        return pull
+    }
+
+    /// The results `outputs` waits for that may hold none of the markers.
+    static func awaited(_ memory: [String: String]) -> [String] {
+        memory[quoting].map { $0.split(separator: "\n").map { #""tool_use_id":""# + $0 } } ?? []
+    }
+
+    /// Whether a tool call reads the conversations an agent keeps, its own
+    /// earlier ones or another session's: a command, a path or a pattern
+    /// that names Claude Code's folder for them (`.claude.../projects` or
+    /// `/sessions`, with any suffix a second account's folder has) or its
+    /// files (`.jsonl` there). What it reads there was said elsewhere. Not
+    /// what it writes (a file's or a page's text is not looked in), nor
+    /// what it keeps there of its own: a long result saved aside
+    /// (`tool-results`), its memory, a worktree of a repository's own
+    /// `.claude` folder.
+    static func readsConversations(_ input: [String: Any]) -> Bool {
+        ["command", "file_path", "path", "pattern", "glob"].contains { key in
+            guard let text = input[key] as? String else { return false }
+            return text.components(separatedBy: "/.claude").dropFirst().contains { rest in
+                !["/tool-results", "/memory/", "/worktrees/"].contains(where: rest.contains)
+                    && (rest.contains("/projects") || rest.contains("/sessions") || rest.contains(".jsonl"))
+            }
+        }
+    }
 
     static func outputs(_ line: [String: Any], memory: inout [String: String]) -> [AgentOutput] {
         let at = (line["timestamp"] as? String).flatMap(dates.date(from:))
         let folder = line["cwd"] as? String
         switch line["type"] as? String {
         case "pr-link":
-            return (line["prUrl"] as? String).flatMap { AgentOutput.link($0, at: at) }.map { [$0] } ?? []
+            // Claude Code writes it from what it made of a command's output
+            // (`gitOperation`, below), and keeps writing it every turn, a
+            // wrong one included. That result is the one believed here.
+            return []
         case "attachment":
             // The folder it was given for its own files.
             guard let attachment = line["attachment"] as? [String: Any], attachment["type"] as? String == "environment",
@@ -594,11 +667,19 @@ enum ClaudeOutputs {
             return content.flatMap { part -> [AgentOutput] in
                 switch part["type"] as? String {
                 case "text":
-                    return AgentOutput.links(in: part["text"] as? String ?? "", at: at) { memory[searchTitle + $0] }
+                    // Not those it only repeats from another conversation. A
+                    // title it gives is kept for its later bare mentions.
+                    let links = AgentOutput.links(in: part["text"] as? String ?? "", at: at) { memory[knownTitle + $0] }
+                        .filter { memory[quoted + $0.target] == nil }
+                    for link in links { if let title = link.title { memory[knownTitle + link.target] = title } }
+                    return links
                 case "tool_use":
                     let input = part["input"] as? [String: Any] ?? [:]
                     if let id = part["id"] as? String, let name = part["name"] as? String, publishes(name, action: input["action"] as? String) {
                         memory[id] = name
+                    }
+                    if let id = part["id"] as? String, memory[id] == nil, readsConversations(input) {
+                        memory[quoting] = (memory[quoting].map { $0 + "\n" } ?? "") + id
                     }
                     switch part["name"] as? String {
                     case "Read": return (input["file_path"] as? String).flatMap { AgentOutput.file(.read, $0, in: folder, at: at) }.map { [$0] } ?? []
@@ -613,7 +694,12 @@ enum ClaudeOutputs {
             // What its tools did: files written, a pull request made, a page
             // published. Taken from results, so a refused write is not one.
             var found: [AgentOutput] = []
-            if let result = line["toolUseResult"] as? [String: Any] {
+            // A result of reading other conversations: what is in it is
+            // theirs, a pull request Claude Code took from it included.
+            let results = (line["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
+            let waiting = memory[quoting]?.split(separator: "\n").map(String.init) ?? []
+            let quotes = results.contains { ($0["tool_use_id"] as? String).map(waiting.contains) ?? false }
+            if !quotes, let result = line["toolUseResult"] as? [String: Any] {
                 if result["structuredPatch"] != nil, let path = result["filePath"] as? String,
                    let file = AgentOutput.file(.changed, path, in: folder, at: at) { found.append(file) }
                 for changed in (result["bashEditDiff"] as? [String: Any])?["files"] as? [[String: Any]] ?? [] {
@@ -621,8 +707,7 @@ enum ClaudeOutputs {
                         found.append(file)
                     }
                 }
-                if let url = ((result["gitOperation"] as? [String: Any])?["pr"] as? [String: Any])?["url"] as? String,
-                   let pull = AgentOutput.link(url, at: at) { found.append(pull) }
+                if let pull = pullRequest(result, at: at) { found.append(pull) }
                 // A web search's hits, each with the page's title: kept for
                 // when the agent gives one of them without words of its own.
                 if result["searchCount"] != nil {
@@ -630,15 +715,23 @@ enum ClaudeOutputs {
                         for case let hit as [String: Any] in group["content"] as? [Any] ?? [] {
                             guard let url = hit["url"] as? String, let target = AgentOutput.link(url, at: nil)?.target,
                                   let title = (hit["title"] as? String).flatMap(AgentOutput.title) else { continue }
-                            memory[searchTitle + target] = title
+                            if memory[knownTitle + target] == nil { memory[knownTitle + target] = title }
                         }
                     }
                 }
             }
-            for part in (line["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
-            where part["type"] as? String == "tool_result" {
-                guard let id = part["tool_use_id"] as? String, memory.removeValue(forKey: id) != nil else { continue }
-                let texts = (part["content"] as? String).map { [$0] } ?? ((part["content"] as? [[String: Any]])?.compactMap { $0["text"] as? String } ?? [])
+            for part in results where part["type"] as? String == "tool_result" {
+                guard let id = part["tool_use_id"] as? String else { continue }
+                let textsOf = { (part["content"] as? String).map { [$0] } ?? ((part["content"] as? [[String: Any]])?.compactMap { $0["text"] as? String } ?? []) }
+                // Read from other conversations: its links are theirs.
+                if let waiting = memory[quoting]?.split(separator: "\n").map(String.init), waiting.contains(id) {
+                    let rest = waiting.filter { $0 != id }
+                    memory[quoting] = rest.isEmpty ? nil : rest.joined(separator: "\n")
+                    for link in AgentOutput.links(in: textsOf().joined(separator: "\n"), at: nil) { memory[quoted + link.target] = "" }
+                    continue
+                }
+                guard memory.removeValue(forKey: id) != nil else { continue }
+                let texts = textsOf()
                 let text = texts.joined(separator: "\n")
                 // What it published, with its title, as the conversation has
                 // it (nothing is asked of the network): Claude Code's tool

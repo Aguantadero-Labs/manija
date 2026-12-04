@@ -265,19 +265,19 @@ import Testing
             Scratch.run(git, ["init", "-q", "-b", "main", folder])
             Scratch.run(git, ["remote", "add", "origin", "git@github.com:Owner/App.git"], in: folder)
             commit("Start")
-            #expect(Git.mergedPullRequests(in: folder) == [])
+            #expect(Git.mergedPullRequests(in: folder, fresh: true) == [])
             commit("Add a thing (#3)")
             commit("Merge pull request #4 from owner/other")
             // As a fetch would leave it, then a commit it has not seen.
             Scratch.run(git, ["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
             commit("Merge pull request #5 from owner/later")
-            #expect(Git.mergedPullRequests(in: folder) == [
+            #expect(Git.mergedPullRequests(in: folder, fresh: true) == [
                 "https://github.com/owner/app/pull/3", "https://github.com/owner/app/pull/4",
             ])
             // Read again once the fetch moves it, and from where its HEAD says.
             Scratch.run(git, ["update-ref", "refs/remotes/origin/trunk", "HEAD"], in: folder)
             Scratch.run(git, ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"], in: folder)
-            #expect(Git.mergedPullRequests(in: folder).contains("https://github.com/owner/app/pull/5"))
+            #expect(Git.mergedPullRequests(in: folder, fresh: true).contains("https://github.com/owner/app/pull/5"))
         }
     }
 }

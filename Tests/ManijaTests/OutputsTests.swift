@@ -130,7 +130,7 @@ import Testing
             ]),
             user(["type": "update", "filePath": "/work/app/src/main.swift", "structuredPatch": [], "originalFile": "x"]),
             user(["stdout": "", "bashEditDiff": ["files": [["filePath": "/work/app/gen.txt", "hunks": []]], "moreFiles": 0]]),
-            user(["stdout": "", "gitOperation": ["pr": ["number": 4, "url": "https://github.com/acme/app/pull/4", "action": "created"]]]),
+            user(["stdout": "https://github.com/acme/app/pull/4\n", "gitOperation": ["pr": ["number": 4, "url": "https://github.com/acme/app/pull/4", "action": "created"]]]),
             user(["stdout": "a link in output: https://not-an-output.example.com"],
                  content: [["type": "tool_result", "tool_use_id": "t9", "content": "Published https://claude.ai/artifact/Xyz789 for you."]]),
             user(["stdout": "https://claude.ai/artifact/Grepped1"],
@@ -172,6 +172,70 @@ import Testing
             let link = try #require(Outputs.read([file], spec: spec).outputs.first)
             #expect(link.title == "Cover, Clutch Release")
             #expect(OutputRow.describe(link) == ("Cover, Clutch Release", "parts.example.com"))
+        }
+    }
+
+    @Test func notFromOtherConversations() throws {
+        try Scratch.folder { folder in
+            let file = folder + "/s.jsonl"
+            let lines = [
+                // It reads another session's conversation, which has a link
+                // and a pull request, and repeats the link; Claude Code takes
+                // the pull request as one the command made. Then it gives a
+                // link of its own.
+                assistant([["type": "tool_use", "id": "q1", "name": "Bash",
+                            "input": ["command": "cd ~/.claude-personal/projects && grep -h 'gh pr create' */*.jsonl"]]]),
+                line(["type": "user", "timestamp": "2026-12-01T10:01:00.000Z",
+                      "toolUseResult": ["stdout": "https://github.com/acme/app/pull/1",
+                                        "gitOperation": ["pr": ["number": 1, "url": "https://github.com/acme/app/pull/1", "action": "created"]]],
+                      "message": ["role": "user", "content": [
+                          ["type": "tool_result", "tool_use_id": "q1",
+                           "content": "[eBay listing](https://www.ebay.com/itm/186398273026)\nhttps://github.com/acme/app/pull/1"],
+                      ]]]),
+                assistant([["type": "text", "text": "That session found https://www.ebay.com/itm/186398273026; see also https://docs.example.com/x."]],
+                          at: "2026-12-01T10:02:00.000Z"),
+                // A command that only mentions `gh pr create` and prints
+                // other pull requests: Claude Code takes the last as made.
+                user(["stdout": "# not gh pr create\nhttps://github.com/acme/app/pull/7\nhttps://github.com/acme/app/pull/8",
+                      "gitOperation": ["pr": ["number": 8, "url": "https://github.com/acme/app/pull/8", "action": "created"]]]),
+                line(["type": "pr-link", "prUrl": "https://github.com/acme/app/pull/8", "prNumber": 8, "timestamp": "2026-12-01T10:03:00.000Z"]),
+                // One it made, printed with words around it, and one it merged.
+                user(["stdout": "PR: https://github.com/acme/app/pull/9\nreviewers-ok",
+                      "gitOperation": ["pr": ["number": 9, "url": "https://github.com/acme/app/pull/9", "action": "created"]]]),
+                user(["stdout": "Merged", "gitOperation": ["pr": ["number": 2, "url": "https://github.com/acme/app/pull/2", "action": "merged"]]]),
+            ]
+            Scratch.write(lines.joined(separator: "\n") + "\n", to: file)
+            let found = Set(Outputs.read([file], spec: spec).outputs.map(\.target))
+            #expect(found == ["https://docs.example.com/x", "https://github.com/acme/app/pull/9", "https://github.com/acme/app/pull/2"])
+        }
+    }
+
+    @Test func readsConversations() {
+        #expect(ClaudeOutputs.readsConversations(["command": "cd ~/.claude-personal/projects && ls"]))
+        #expect(ClaudeOutputs.readsConversations(["file_path": "/Users/u/.claude/projects/-x/abc.jsonl"]))
+        #expect(ClaudeOutputs.readsConversations(["pattern": "ebay", "path": "/Users/u/.claude/sessions"]))
+        #expect(!ClaudeOutputs.readsConversations(["command": "ls ~/.claude/settings.json"]))
+        #expect(!ClaudeOutputs.readsConversations(["command": "cat projects/notes.jsonl"]))
+        #expect(!ClaudeOutputs.readsConversations(["file_path": "/Users/u/.claude/projects/-x/abc/tool-results/b1.txt"]),
+                "a long result of its own, saved aside")
+        #expect(!ClaudeOutputs.readsConversations(["file_path": "/Users/u/.claude/projects/-x/memory/a-fact.md"]))
+        #expect(!ClaudeOutputs.readsConversations(["file_path": "/work/app/.claude/worktrees/w/src/projects/a.swift"]))
+        #expect(!ClaudeOutputs.readsConversations(["file_path": "/work/app/explainer.html",
+                                                    "content": "Conversations are in ~/.claude/projects/<folder>/<id>.jsonl"]),
+                "what it writes is not read")
+    }
+
+    @Test func publishingIsNotQuoting() throws {
+        try Scratch.folder { folder in
+            let file = folder + "/s.jsonl"
+            let lines = [
+                assistant([["type": "tool_use", "id": "p1", "name": "mcp__claude-artifacts__publish_files",
+                            "input": ["files": [["as": "index.html", "path": "/tmp/x/index.html"]], "command": "see ~/.claude/projects"]]]),
+                user(["url": "https://claude.ai/artifact/Pub1", "title": "How it reads ~/.claude/projects"],
+                     content: [["type": "tool_result", "tool_use_id": "p1", "content": "Published https://claude.ai/artifact/Pub1"]]),
+            ]
+            Scratch.write(lines.joined(separator: "\n") + "\n", to: file)
+            #expect(Outputs.read([file], spec: spec).outputs.map(\.target) == ["https://claude.ai/artifact/Pub1"])
         }
     }
 

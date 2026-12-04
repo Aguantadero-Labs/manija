@@ -198,3 +198,14 @@ import Testing
         #expect(Agent.processDetails(-1).isEmpty)
     }
 }
+
+/// Claude Code's `procStart`, which tells a stale `sessions/<pid>.json` from
+/// the live one.
+@Suite struct ClaudeProcessStart {
+    @Test func parsed() {
+        let date = Stores.processStart("Fri Dec  4 23:08:59 2026")
+        #expect(date == ISO8601DateFormatter().date(from: "2026-12-04T23:08:59Z"))
+        #expect(Stores.processStart("Sat Nov 7 03:11:05 2026") == ISO8601DateFormatter().date(from: "2026-11-07T03:11:05Z"))
+        #expect(Stores.processStart("yesterday") == nil)
+    }
+}

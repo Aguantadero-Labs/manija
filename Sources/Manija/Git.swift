@@ -125,7 +125,9 @@ enum Git {
     /// it lands (`pullRequestNumbers(inSubjects:)`). Nothing is asked of
     /// GitHub, so one merged since the last fetch is not among them, and
     /// neither is one merged by rebasing (docs/gaps.md).
-    static func mergedPullRequests(in root: String) -> Set<String> {
+    static func mergedPullRequests(in root: String, fresh: Bool = false) -> Set<String> {
+        // Looked at again every ten seconds at most: the tabs ask every few.
+        if !fresh, let kept = recentlyMerged.withLockUnchecked({ $0[root] }), kept.at.timeIntervalSinceNow > -10 { return kept.merged }
         var merged: Set<String> = []
         for (remote, repository) in gitHubRemotes(in: root) {
             guard let branch = defaultBranch(of: remote, in: root),
@@ -139,15 +141,24 @@ enum Git {
             } else {
                 // The branch's own line of commits, the newest few thousand:
                 // what landed on it, not what was on the branches merged in.
-                guard let log = run(["log", "--first-parent", "--max-count=5000", "--format=%s", commit], in: root),
-                      log.status == 0 else { continue }
-                numbers = pullRequestNumbers(inSubjects: log.output)
+                // Signatures unchecked: GitHub signs each merge it makes, and
+                // a config that shows them would check thousands. One that
+                // fails is not tried again until the branch moves.
+                let log = run(["log", "--no-show-signature", "--first-parent", "--max-count=5000", "--format=%s", commit], in: root)
+                numbers = log.map { $0.status == 0 ? pullRequestNumbers(inSubjects: $0.output) : [] } ?? []
                 landed.withLockUnchecked { $0[key] = (commit, numbers) }
             }
             merged.formUnion(numbers.map { "https://github.com/\(repository)/pull/\($0)" })
         }
+        recentlyMerged.withLockUnchecked { all in
+            if all.count > 64 { all.removeAll() }
+            all[root] = (Date(), merged)
+        }
         return merged
     }
+
+    /// What `mergedPullRequests(in:)` last gave for each work tree, and when.
+    private static let recentlyMerged = OSAllocatedUnfairLock(initialState: [String: (at: Date, merged: Set<String>)]())
 
     /// What `mergedPullRequests(in:)` read from each default branch, by
     /// work tree and branch, with the commit it was at: read again only
@@ -380,6 +391,10 @@ struct GitPanel: View {
     /// repositories' last fetch tells (`Git.mergedPullRequests(in:)`): not
     /// listed, as there is nothing left to do with them.
     @State private var merged: Set<String> = []
+    /// Whether the Outputs reading has read all of the conversation: the
+    /// latest pull requests, taken on trust from its end, then show only
+    /// if the reading has them too.
+    @State private var caughtUp = false
 
     var body: some View {
         Group {
@@ -409,6 +424,7 @@ struct GitPanel: View {
         // Follows the terminal in front, and looks again every few seconds
         // while the tab is showing.
         .task(id: store.activeSpace?.activeTerminalID) {
+            caughtUp = false
             while !Task.isCancelled {
                 await refresh()
                 try? await Task.sleep(for: .seconds(3))
@@ -433,7 +449,9 @@ struct GitPanel: View {
     /// but for those merged.
     private func pullRequests(of state: GitState) -> [AgentOutput] {
         var seen: Set<String> = []
-        return (latestPullRequests + pullRequests)
+        let read = Set(pullRequests.map(\.id))
+        let latest = caughtUp ? latestPullRequests.filter { read.contains($0.id) } : latestPullRequests
+        return (latest + pullRequests)
             .filter { $0.gitHubRepository.map(state.gitHub.contains) ?? false }
             .filter { !merged.contains($0.target.lowercased()) }
             .filter { seen.insert($0.id).inserted }
@@ -514,7 +532,7 @@ struct GitPanel: View {
         let folder = terminal.workingFolder
         let process = terminal.agentProcess
         let wanted = open
-        let (next, shown, requests, landed) = await Task.detached { () -> ([GitState], [String: [String]], [AgentOutput], Set<String>) in
+        let (next, shown, requests, landed, done) = await Task.detached { () -> ([GitState], [String: [String]], [AgentOutput], Set<String>, Bool) in
             let reading = process.flatMap { Outputs.read(agent: $0.agent, pid: $0.pid) }
             let states = Self.repositories(of: folder, involved: reading?.repositories ?? [])
             var shown: [String: [String]] = [:]
@@ -529,7 +547,7 @@ struct GitPanel: View {
             // moment. Cheap once read: the log only when a fetch moved it.
             var landed: Set<String> = []
             for state in states where !state.gitHub.isEmpty { landed.formUnion(Git.mergedPullRequests(in: state.root)) }
-            return (states, shown, requests, landed)
+            return (states, shown, requests, landed, reading.map { !$0.catchingUp } ?? false)
         }.value
         guard !Task.isCancelled else { return }
         loaded = true
@@ -539,6 +557,7 @@ struct GitPanel: View {
         if shown != diffs { diffs = shown }
         if requests != pullRequests { pullRequests = requests }
         if landed != merged { merged = landed }
+        if done != caughtUp { caughtUp = done }
     }
 
     /// The repository `folder` is in, then the others among `involved`
