@@ -72,7 +72,9 @@ What is in the code today:
   comes first and is shown until another is picked, and a terminal in no
   repository says so and shows the agent's. The folder button on hover over
   the header, or over a repository in the list, opens its folder in Finder,
-  and their menu also copies its path. It reads these from the `git`
+  and their menu also copies its path. Under the header are the pull
+  requests the agent's conversation opened or named for that repository,
+  by its remotes on GitHub, a click opening each in the browser. It reads these from the `git`
   command every few seconds while showing, and changes nothing. Whether it is shown, and its width, are saved with the window.
 - A search (⌘P or ⌘⇧P, View > Search…, or the magnifying glass left of the
   palette at the top of the sidebar, which shows ⌘P while Command is held)

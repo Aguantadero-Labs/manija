@@ -124,7 +124,9 @@ Claude Code for now.
 The Git tab shows the repo of the terminal you're in: branch, ahead and
 behind, staged and changed files with line counts. Click a file to see its
 diff. If the agent there changed other repos too, pick them from the
-header. The folder button on hover opens the repo in Finder. It's read-only.
+header. The folder button on hover opens the repo in Finder. Pull requests
+the agent opened or mentioned for that repo show under the header. It's
+read-only.
 
 ## And the terminal itself
 

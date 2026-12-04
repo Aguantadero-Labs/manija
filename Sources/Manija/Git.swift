@@ -23,6 +23,9 @@ struct GitState: Equatable {
     var behind = 0
     var staged: [GitFile] = []
     var changes: [GitFile] = []
+    /// The GitHub repositories its remotes point at, `owner/name` in lower
+    /// case: what its agent's pull requests are matched by.
+    var gitHub: Set<String> = []
 }
 
 /// Git, by way of the `git` command: it is the one implementation that
@@ -83,7 +86,39 @@ enum Git {
         var state = parseStatus(status.output, root: root)
         count(&state.staged, in: root, staged: true)
         count(&state.changes, in: root, staged: false)
+        state.gitHub = gitHubRepositories(in: root)
         return state
+    }
+
+    /// The GitHub repositories a work tree's remotes point at, by
+    /// `gitHubRepository(ofRemote:)`. From its config: nothing is asked of
+    /// GitHub.
+    static func gitHubRepositories(in root: String) -> Set<String> {
+        // 1 when it has no remote.
+        guard let urls = run(["config", "--get-regexp", "^remote\\..*\\.url$"], in: root), urls.status == 0 else { return [] }
+        return Set(urls.output.split(separator: "\n").compactMap { line in
+            line.split(separator: " ", maxSplits: 1).last.flatMap { gitHubRepository(ofRemote: String($0)) }
+        })
+    }
+
+    /// `owner/name` in lower case for a remote on github.com, in any of the
+    /// forms git takes: `https://github.com/owner/name.git`,
+    /// `git@github.com:owner/name.git`, `ssh://git@github.com/owner/name`.
+    static func gitHubRepository(ofRemote remote: String) -> String? {
+        var rest = remote.trimmingCharacters(in: .whitespaces)
+        if let scheme = rest.range(of: "://") { rest = String(rest[scheme.upperBound...]) }
+        if let at = rest.firstIndex(of: "@"), rest[..<at].allSatisfy({ $0 != "/" && $0 != ":" }) {
+            rest = String(rest[rest.index(after: at)...])
+        }
+        guard rest.lowercased().hasPrefix("github.com") else { return nil }
+        rest = String(rest.dropFirst("github.com".count))
+        guard rest.first == "/" || rest.first == ":" else { return nil }
+        let parts = rest.dropFirst().split(separator: "/")
+        guard parts.count == 2 else { return nil }
+        var name = String(parts[1])
+        if name.hasSuffix(".git") { name = String(name.dropLast(4)) }
+        guard !parts[0].isEmpty, !name.isEmpty else { return nil }
+        return "\(parts[0])/\(name)".lowercased()
     }
 
     /// `git status --porcelain=v1 --branch -z`, read.
@@ -249,6 +284,13 @@ struct GitPanel: View {
     @State private var diffs: [String: [String]] = [:]
     @State private var choosing = false
     @State private var headerHovered = false
+    /// The pull requests the terminal's agent made or named, as the
+    /// Outputs reading has them so far: all of them, once it has caught up.
+    @State private var pullRequests: [AgentOutput] = []
+    /// Its latest, from the end of its conversation (`LatestLog`): shown
+    /// at once, however long the conversation, and looked for on its own so
+    /// the rest of the tab does not wait for it.
+    @State private var latestPullRequests: [AgentOutput] = []
 
     var body: some View {
         Group {
@@ -283,6 +325,28 @@ struct GitPanel: View {
                 try? await Task.sleep(for: .seconds(3))
             }
         }
+        .task(id: store.activeSpace?.activeTerminalID) {
+            latestPullRequests = []
+            while !Task.isCancelled {
+                let process = store.activeSpace?.activeTerminal?.agentProcess
+                let found = await Task.detached {
+                    process.map { Outputs.latestPullRequests(agent: $0.agent, pid: $0.pid) } ?? []
+                }.value
+                guard !Task.isCancelled else { return }
+                if found != latestPullRequests { latestPullRequests = found }
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
+    }
+
+    /// The agent's pull requests on a repository, by its remotes on GitHub,
+    /// newest first: the latest ones and those the reading has, once each.
+    private func pullRequests(of state: GitState) -> [AgentOutput] {
+        var seen: Set<String> = []
+        return (latestPullRequests + pullRequests)
+            .filter { $0.gitHubRepository.map(state.gitHub.contains) ?? false }
+            .filter { seen.insert($0.id).inserted }
+            .sorted { ($0.at ?? .distantPast, $1.id) > ($1.at ?? .distantPast, $0.id) }
     }
 
     @ViewBuilder
@@ -291,7 +355,7 @@ struct GitPanel: View {
             if states.count > 1 {
                 selector(state)
             } else {
-                header(state)
+                GitHeader(state: state)
             }
         }
         // The folder mark over the header, not in it: in the selector it
@@ -308,6 +372,10 @@ struct GitPanel: View {
             Button("Open in Finder") { openFolder(state.root) }
             Button("Copy Path") { copyText(state.root) }
         }
+        // Those of its agent's pull requests that are this repository's.
+        ForEach(pullRequests(of: state)) { request in
+            OutputRow(output: request, missing: false)
+        }
         if state.staged.isEmpty, state.changes.isEmpty {
             Text("Nothing changed")
                 .font(.system(size: 12))
@@ -323,7 +391,7 @@ struct GitPanel: View {
     private func selector(_ state: GitState) -> some View {
         Button { choosing.toggle() } label: {
             HStack(alignment: .top, spacing: 4) {
-                header(state)
+                GitHeader(state: state)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(theme.dim)
@@ -355,16 +423,16 @@ struct GitPanel: View {
         let folder = terminal.workingFolder
         let process = terminal.agentProcess
         let wanted = open
-        let (next, shown) = await Task.detached { () -> ([GitState], [String: [String]]) in
-            let involved = process.flatMap { Outputs.read(agent: $0.agent, pid: $0.pid) }?.repositories ?? []
-            let states = Self.repositories(of: folder, involved: involved)
+        let (next, shown, requests) = await Task.detached { () -> ([GitState], [String: [String]], [AgentOutput]) in
+            let reading = process.flatMap { Outputs.read(agent: $0.agent, pid: $0.pid) }
+            let states = Self.repositories(of: folder, involved: reading?.repositories ?? [])
             var shown: [String: [String]] = [:]
             for state in states {
                 for file in state.staged + state.changes where wanted.contains(Self.key(file, in: state)) {
                     shown[Self.key(file, in: state)] = Git.diff(of: file, in: state.root)
                 }
             }
-            return (states, shown)
+            return (states, shown, reading?.outputs.filter { $0.kind == .pullRequest } ?? [])
         }.value
         guard !Task.isCancelled else { return }
         loaded = true
@@ -372,6 +440,7 @@ struct GitPanel: View {
         if outside != (isOutside ? folder : nil) { outside = isOutside ? folder : nil }
         if next != states { states = next }
         if shown != diffs { diffs = shown }
+        if requests != pullRequests { pullRequests = requests }
     }
 
     /// The repository `folder` is in, then the others among `involved`
@@ -397,39 +466,6 @@ struct GitPanel: View {
             let lines = await Task.detached { Git.diff(of: file, in: state.root) }.value
             if open.contains(key) { diffs[key] = lines }
         }
-    }
-
-    private func header(_ state: GitState) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                Image(systemName: "arrow.triangle.branch")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(theme.muted)
-                Text(state.branch)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(theme.foreground)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                if state.ahead > 0 { count("arrow.up", state.ahead) }
-                if state.behind > 0 { count("arrow.down", state.behind) }
-                Spacer(minLength: 0)
-            }
-            Text(shortPath(state.root))
-                .font(.system(size: 11.5))
-                .foregroundStyle(theme.dim)
-                .lineLimit(1)
-                .truncationMode(.head)
-        }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 6)
-    }
-
-    private func count(_ symbol: String, _ value: Int) -> some View {
-        HStack(spacing: 1) {
-            Image(systemName: symbol).font(.system(size: 9, weight: .semibold))
-            Text("\(value)").font(.system(size: 11.5).monospacedDigit())
-        }
-        .foregroundStyle(theme.muted)
     }
 
     @ViewBuilder
@@ -464,6 +500,50 @@ struct GitHeaderStyle: ButtonStyle {
         configuration.label
             .background(hovered || configuration.isPressed ? theme.hover : .clear, in: RoundedRectangle(cornerRadius: 8))
             .onHover { hovered = $0 }
+    }
+}
+
+/// A repository's branch, how far it is ahead and behind, and its folder.
+struct GitHeader: View {
+    @Environment(\.theme) private var theme
+    let state: GitState
+
+    var body: some View {
+        // An icon column, then the branch over the folder, as the pull
+        // request rows under it are laid out, so the two line up.
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "arrow.triangle.branch")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(theme.muted)
+                .frame(width: 13)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(state.branch)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(theme.foreground)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if state.ahead > 0 { count("arrow.up", state.ahead) }
+                    if state.behind > 0 { count("arrow.down", state.behind) }
+                    Spacer(minLength: 0)
+                }
+                Text(shortPath(state.root))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(theme.dim)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+    }
+
+    private func count(_ symbol: String, _ value: Int) -> some View {
+        HStack(spacing: 1) {
+            Image(systemName: symbol).font(.system(size: 9, weight: .semibold))
+            Text("\(value)").font(.system(size: 11.5).monospacedDigit())
+        }
+        .foregroundStyle(theme.muted)
     }
 }
 

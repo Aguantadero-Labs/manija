@@ -138,7 +138,12 @@ counted under a "Code" heading, a line per repository it worked in
 has the Git tab show that repository; two of one name show the folder
 above). The Git tab lists every repository the agent changed a file in that
 git does not ignore, code or not (`OutputsReading.repositories`), after the
-terminal's own, to pick from its header. Code is a file
+terminal's own, to pick from its header. Under the header it lists the pull
+requests the conversation named for that repository: those whose GitHub
+`owner/name` is one of its remotes (`Git.gitHubRepositories(in:)`). The
+latest is read from the end of the conversation at once
+(`OutputsSpec.recurring`, Claude Code's `pr-link`), the others as the
+reading catches up. Code is a file
 in a work tree that git does not ignore, of a type that is not content
 (`CodeChanges` in `Sources/Manija/Outputs.swift`): one whose extension has
 a source-code type, or a type the system does not know or that is not text
@@ -149,9 +154,12 @@ that is in no repository.
 
 Then the files it read of anyone else's, and last the
 agent's own files, under "Agent": what it changed or read in its
-configuration folder (Claude Code's plans and memory) or in a folder its
-conversation names as its own (Claude Code's scratchpad, from the
-`scratchpadDirectory` of its `environment` record). Every section folds under its
+configuration folder, or in a folder its conversation names as its own
+(Claude Code's scratchpad, from the `scratchpadDirectory` of its
+`environment` record). Each goes by its folder: Claude Code's read
+"scratchpad", "memory" (`projects/<folder>/memory`, beside the session's
+file) and "plans" (`plans` in the configuration folder),
+`OutputsSpec.folders`. Every section folds under its
 heading; these two start closed, the rest open.
 
 | Agent | Read from | What is taken |

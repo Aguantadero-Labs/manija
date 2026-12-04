@@ -136,17 +136,31 @@ import Testing
                                     "attachment": ["type": "environment", "snapshot": ["scratchpadDirectory": "/private/tmp/claude-501/s/1/scratchpad"]]])
             func wrote(_ path: String) -> String { user(["type": "create", "filePath": path, "structuredPatch": []]) }
             let file = folder + "/s.jsonl"
+            func read(_ path: String, _ id: String) -> String {
+                assistant([["type": "tool_use", "id": id, "name": "Read", "input": ["file_path": path]]])
+            }
+            let memory = "/home/u/.claude/projects/-work-app/memory"
             Scratch.write([environment, wrote("/tmp/claude-501/s/1/scratchpad/probe.sh"), wrote("/home/u/.claude/plans/plan.md"),
-                           wrote("/work/app/NOTES.md"), assistant([["type": "tool_use", "id": "r", "name": "Read",
-                                                                     "input": ["file_path": "/private/tmp/claude-501/s/1/scratchpad/out.png"]]])]
+                           wrote("/work/app/NOTES.md"), read("/private/tmp/claude-501/s/1/scratchpad/out.png", "r"),
+                           wrote(memory + "/MEMORY.md"), read(memory + "/a-fact.md", "m"), read("/home/u/.claude/plans/old.md", "p"),
+                           wrote("/home/u/.claude/settings.json")]
                 .joined(separator: "\n") + "\n", to: file)
-            let reading = Outputs.read([file], spec: spec, own: ["/home/u/.claude"])
+            let own = ClaudeOutputs.folders("/home/u/.claude/projects/-work-app/s.jsonl", root: "/home/u/.claude")
+            #expect(own == [memory, "/home/u/.claude/plans"])
+            let reading = Outputs.read([file], spec: spec, own: own + ["/home/u/.claude"])
             #expect(!reading.outputs.contains { $0.kind == .workspace }, "the workspace itself is not listed")
             #expect(reading.own == [
                 "/tmp/claude-501/s/1/scratchpad/probe.sh": "/private/tmp/claude-501/s/1/scratchpad",
                 "/private/tmp/claude-501/s/1/scratchpad/out.png": "/private/tmp/claude-501/s/1/scratchpad",
-                "/home/u/.claude/plans/plan.md": "/home/u/.claude",
+                // Changed or read, by the deepest of its own folders it is in.
+                "/home/u/.claude/plans/plan.md": "/home/u/.claude/plans",
+                "/home/u/.claude/plans/old.md": "/home/u/.claude/plans",
+                memory + "/MEMORY.md": memory,
+                memory + "/a-fact.md": memory,
+                "/home/u/.claude/settings.json": "/home/u/.claude",
             ])
+            #expect(OutputRow.describe(AgentOutput(kind: .read, target: memory + "/a-fact.md"), in: memory).detail == "memory")
+            #expect(OutputRow.describe(AgentOutput(kind: .changed, target: "/home/u/.claude/plans/plan.md"), in: "/home/u/.claude/plans").detail == "plans")
             #expect(reading.own["/work/app/NOTES.md"] == nil)
             #expect(reading.code.isEmpty)
         }
@@ -314,6 +328,75 @@ import Testing
             let reading = Outputs.read([file], spec: OutputsSpec.all[.claudeCode]!)
             #expect(reading.repositories == [docs], "a doc's repository is involved; one where only an ignored file changed is not")
             #expect(reading.code.isEmpty)
+        }
+    }
+}
+
+/// The Git tab's pull requests from the end of a conversation, without
+/// reading the rest of it.
+@Suite struct LatestPullRequests {
+    private let spec = OutputsSpec.all[.claudeCode]!
+
+    private func prLink(_ number: Int, at time: String = "2026-12-01T10:02:00.000Z") -> String {
+        #"{"type":"pr-link","prNumber":\#(number),"prUrl":"https://github.com/acme/app/pull/\#(number)","prRepository":"acme/app","timestamp":"\#(time)"}"# + "\n"
+    }
+
+    /// A line of tool output, as most of a conversation is.
+    private func filler(_ bytes: Int) -> String {
+        #"{"type":"user","toolUseResult":{"stdout":""# + String(repeating: "x", count: max(0, bytes - 50)) + "\"}}\n"
+    }
+
+    @Test func fromTheEnd() throws {
+        try Scratch.folder { folder in
+            let file = folder + "/s.jsonl"
+            // One far back, past what is read from the end, and the latest
+            // with a few megabytes of tool output after it.
+            var text = prLink(3) + String(repeating: filler(100_000), count: 50) + prLink(4, at: "2026-12-01T11:00:00.000Z")
+            text += String(repeating: filler(100_000), count: 20)
+            Scratch.write(text, to: file)
+            #expect(LatestLog.shared.read(file, spec: spec).map(\.target) == ["https://github.com/acme/app/pull/4"])
+
+            // What is added after is read, and only that.
+            let handle = try #require(FileHandle(forWritingAtPath: file))
+            handle.seekToEndOfFile()
+            handle.write(Data(prLink(5, at: "2026-12-01T12:00:00.000Z").utf8))
+            try handle.close()
+            #expect(Set(LatestLog.shared.read(file, spec: spec).map(\.target))
+                == ["https://github.com/acme/app/pull/4", "https://github.com/acme/app/pull/5"])
+        }
+    }
+
+    /// A record across where one step back from the end begins is read
+    /// whole, from the next step, not taken as found and left out.
+    @Test func cutByAStep() throws {
+        try Scratch.folder { folder in
+            let file = folder + "/s.jsonl"
+            // The first step begins one byte into the record, after its `{`:
+            // its marker is in the step, but not its line's start.
+            let record = prLink(7)
+            let head = #"{"type":"user","toolUseResult":{"stdout":""#, tail = "\"}}\n"
+            let room = Int(LatestLog.step) + 1 - record.utf8.count - head.utf8.count - tail.utf8.count
+            let text = record + head + String(repeating: "x", count: room) + tail
+            #expect(text.utf8.count == Int(LatestLog.step) + 1)
+            Scratch.write(text, to: file)
+            #expect(LatestLog.shared.read(file, spec: spec).map(\.target) == ["https://github.com/acme/app/pull/7"])
+        }
+    }
+
+    @Test func noneWithin() throws {
+        try Scratch.folder { folder in
+            let file = folder + "/s.jsonl"
+            Scratch.write(String(repeating: filler(100_000), count: 3), to: file)
+            #expect(LatestLog.shared.read(file, spec: spec).isEmpty)
+            // A line not ended yet is kept for the next look.
+            let handle = try #require(FileHandle(forWritingAtPath: file))
+            handle.seekToEndOfFile()
+            let record = prLink(8)
+            handle.write(Data(record.dropLast(40).utf8))
+            #expect(LatestLog.shared.read(file, spec: spec).isEmpty)
+            handle.write(Data(record.suffix(40).utf8))
+            try handle.close()
+            #expect(LatestLog.shared.read(file, spec: spec).map(\.target) == ["https://github.com/acme/app/pull/8"])
         }
     }
 }

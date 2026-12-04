@@ -439,10 +439,15 @@ screens. What follows from this:
   git cannot be run in has none of its files taken for code. The work tree a
   file is in is found by looking for `.git` up from it, as `Worktree` does,
   without running git.
-- **The agent's own folders are two**: its configuration folder, as
-  resuming finds it (`LiveSession.root`), and a workspace its conversation
-  names (`AgentOutput.Kind.workspace`; for Claude Code the scratchpad of its
-  `environment` record). Files elsewhere that are still the agent's, such
+- **The agent's own folders**: its configuration folder, as resuming finds
+  it (`LiveSession.root`); folders in there its files are shown by
+  (`OutputsSpec.folders`: Claude Code's `plans`, and the `memory` beside the
+  session's file); and a workspace its conversation names
+  (`AgentOutput.Kind.workspace`; for Claude Code the scratchpad of its
+  `environment` record). A file in two goes by the deeper, so a memory file
+  reads "memory", not the configuration folder's path. Memory and plans
+  are where Claude Code keeps them by default: settings that move them
+  elsewhere are not read, and files there are listed with everyone else's. Files elsewhere that are still the agent's, such
   as Claude Code's background task output under `/tmp/claude-<uid>` outside
   the scratchpad, are listed with everyone else's. `/tmp` and
   `/private/tmp` are taken for one place; other links are not followed.
@@ -456,6 +461,22 @@ screens. What follows from this:
 - **A repository picked in the Git tab is kept for its terminal only**, in
   the window and not saved: another terminal starts at its own, and coming
   back to the first shows the one picked.
+- **The Git tab's pull requests are matched by repository, not branch.**
+  It shows those the agent's conversation named whose GitHub repository is
+  one of the shown repository's remotes (from its config, nothing asked of
+  GitHub). Claude Code's `pr-link` record names no branch, and the branch
+  its lines carry is the session folder's, which was wrong for a pull
+  request opened from a worktree. So one opened for another branch of the
+  same repository shows too, and whether it is open, merged or closed is
+  not known.
+- **The Git tab's latest pull request comes from the end of the
+  conversation.** Claude Code writes its `pr-link` record again on later
+  turns, so the tab reads back from the end of the file until it finds one
+  (at most 4 MB), then only what is added (`LatestLog`): a few milliseconds
+  once, however long the conversation, and apart from the rest of the tab.
+  Its earlier pull requests, and those only named in the conversation,
+  join as the Outputs reading catches up, which takes a few looks for a
+  conversation of tens of megabytes.
 - **Sections folded in the Outputs tab are not kept.** They start as they
   always do (Read and Agent closed, the rest open) whenever the terminal in
   front changes, the same as "Show all".

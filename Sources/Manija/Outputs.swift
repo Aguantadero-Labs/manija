@@ -61,6 +61,14 @@ struct AgentOutput: Identifiable, Hashable, Sendable {
     // differs, so a new time or title is drawn.
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 
+    /// A pull request's repository on GitHub, `owner/name` in lower case,
+    /// as `Git.gitHubRepositories(in:)` gives a work tree's.
+    var gitHubRepository: String? {
+        guard kind == .pullRequest, let url = URL(string: target) else { return nil }
+        let parts = url.path.split(separator: "/")
+        return parts.count >= 2 ? "\(parts[0])/\(parts[1])".lowercased() : nil
+    }
+
     /// A file, by its full path: one given relative to `folder` is made
     /// whole, and `~` is the home folder.
     static func file(_ kind: Kind, _ path: String, in folder: String?, at: Date?) -> AgentOutput? {
@@ -131,9 +139,20 @@ struct OutputsSpec {
     /// of one file, for what a line means only with an earlier one: which
     /// tool a result is of, say.
     var outputs: (_ line: [String: Any], _ memory: inout [String: String]) -> [AgentOutput]
+    /// Text of a record the agent writes again on later turns, so the
+    /// latest one is near the end of the file, and what `outputs` makes of
+    /// it can be had without reading the rest (`LatestLog`): Claude Code's
+    /// `pr-link`, its pull request. Nil when it keeps none.
+    var recurring: String?
+    /// Folders of the agent's own in its configuration folder `root`, or
+    /// beside its session `file`, that its files there are shown by, as
+    /// they are by a workspace: Claude Code's memory and plans.
+    var folders: (_ file: String, _ root: String) -> [String] = { _, _ in [] }
 
     static let all: [Agent: OutputsSpec] = [
-        .claudeCode: OutputsSpec(more: ClaudeOutputs.subAgents, markers: ClaudeOutputs.markers, outputs: { ClaudeOutputs.outputs($0, memory: &$1) }),
+        .claudeCode: OutputsSpec(more: ClaudeOutputs.subAgents, markers: ClaudeOutputs.markers,
+                                 outputs: { ClaudeOutputs.outputs($0, memory: &$1) }, recurring: #""type":"pr-link""#,
+                                 folders: ClaudeOutputs.folders),
     ]
 }
 
@@ -168,11 +187,24 @@ enum Outputs {
     static func read(agent: Agent, pid: pid_t) -> OutputsReading? {
         guard let spec = OutputsSpec.all[agent] else { return nil }
         guard let session = AgentResume.current(agent: agent, pid: pid), let file = session.file else { return OutputsReading() }
-        return read([file] + spec.more(file), spec: spec, own: [session.root])
+        return read([file] + spec.more(file), spec: spec, own: spec.folders(file, session.root) + [session.root])
+    }
+
+    /// The pull requests of the agent running as `pid` that its
+    /// conversation keeps writing again, its latest among them, newest
+    /// first: from the end of its file, without reading the rest
+    /// (`LatestLog`). Empty when it keeps none, or its outputs are not read.
+    static func latestPullRequests(agent: Agent, pid: pid_t) -> [AgentOutput] {
+        guard let spec = OutputsSpec.all[agent], spec.recurring != nil,
+              let file = AgentResume.current(agent: agent, pid: pid)?.file else { return [] }
+        return LatestLog.shared.read(file, spec: spec)
+            .filter { $0.kind == .pullRequest }
+            .sorted { ($0.at ?? .distantPast, $1.id) > ($1.at ?? .distantPast, $0.id) }
     }
 
     /// The outputs in a conversation's files, newest first. `own`: folders
-    /// that are the agent's, besides the workspaces its conversation names.
+    /// that are the agent's, besides the workspaces its conversation names;
+    /// a file in two of them goes by the deeper.
     static func read(_ files: [String], spec: OutputsSpec, own: [String] = []) -> OutputsReading {
         var reading = OutputsReading()
         var budget = OutputLog.budget
@@ -185,10 +217,13 @@ enum Outputs {
                 found[output.id] = (old.at ?? .distantPast) <= (output.at ?? .distantPast) ? old.merged(with: output) : output.merged(with: old)
             }
         }
-        // The agent's own: in its configuration folder, or in a workspace.
+        // The agent's own: in its configuration folder, or in a workspace;
+        // by the deepest it is in, its memory before the folder that holds it.
         let folders = own + found.values.filter { $0.kind == .workspace }.map(\.target)
         for output in found.values where output.kind.isFile {
-            if let folder = folders.first(where: { Self.path(output.target, isIn: $0) }) { reading.own[output.target] = folder }
+            if let folder = folders.filter({ Self.path(output.target, isIn: $0) }).max(by: { plain($0).count < plain($1).count }) {
+                reading.own[output.target] = folder
+            }
         }
         // A file both changed and read is listed once, as changed.
         let changed = Set(found.values.filter { $0.kind == .changed }.map(\.target))
@@ -362,11 +397,98 @@ final class OutputLog: @unchecked Sendable {
     func reset() { progress.withLockUnchecked { $0.removeAll() } }
 }
 
+/// The records a conversation writes again and again (`OutputsSpec.recurring`),
+/// read from the end of its file: the first time back from the end until
+/// one is found, at most `reach`, and after that only what was added. So
+/// the Git tab has the latest pull request at once, however long the
+/// conversation, without the reading the Outputs tab does.
+final class LatestLog: @unchecked Sendable {
+    static let shared = LatestLog()
+    /// The most read back from the end, the first time.
+    static let reach = 4 << 20
+    /// Read back this much at a time, until a record is in it.
+    static let step = 256 << 10
+
+    private struct Progress {
+        var offset: UInt64 = 0
+        /// A line not yet ended when the file was last read.
+        var carry = Data()
+        var found: [String: AgentOutput] = [:]
+    }
+
+    private let progress = OSAllocatedUnfairLock(initialState: [String: Progress]())
+
+    func read(_ path: String, spec: OutputsSpec) -> [AgentOutput] {
+        guard let recurring = spec.recurring, let handle = FileHandle(forReadingAtPath: path) else { return [] }
+        defer { try? handle.close() }
+        let marker = Data(recurring.utf8)
+        let size = (try? handle.seekToEnd()) ?? 0
+        var state = progress.withLockUnchecked { $0[path] }
+        // Smaller than where it stopped: written again from the start.
+        if let known = state, size < known.offset { state = nil }
+        var data: Data
+        if var known = state {
+            guard size > known.offset else { return Array(known.found.values) }
+            try? handle.seek(toOffset: known.offset)
+            data = known.carry
+            data.append((try? handle.read(upToCount: Int(size - known.offset))) ?? Data())
+            known.offset = size
+            state = known
+        } else {
+            // Back from the end a step at a time, until a whole line read
+            // holds a record. Begun inside a line, that part is not one.
+            var start = size
+            var read = Data()
+            data = Data()
+            while start > 0, size - start < UInt64(Self.reach), data.range(of: marker) == nil {
+                let from = start - min(UInt64(Self.step), start)
+                try? handle.seek(toOffset: from)
+                var chunk = (try? handle.read(upToCount: Int(start - from))) ?? Data()
+                chunk.append(read)
+                read = chunk
+                start = from
+                data = start == 0 ? read : read.firstIndex(of: UInt8(ascii: "\n")).map { Data(read[($0 + 1)...]) } ?? Data()
+            }
+            state = Progress(offset: size)
+        }
+        guard var state else { return [] }
+        var memory: [String: String] = [:]
+        var start = data.startIndex
+        while let end = data[start...].firstIndex(of: UInt8(ascii: "\n")) {
+            let line = data[start ..< end]
+            start = end + 1
+            guard line.range(of: marker) != nil,
+                  let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
+            for output in spec.outputs(object, &memory) {
+                state.found[output.id] = state.found[output.id].map { $0.merged(with: output) } ?? output
+            }
+        }
+        state.carry = Data(data[start...])
+        let found = Array(state.found.values)
+        progress.withLockUnchecked { all in
+            if all.count > 64 { all.removeAll() }
+            all[path] = state
+        }
+        return found
+    }
+
+    /// Forgets every file, for the tests.
+    func reset() { progress.withLockUnchecked { $0.removeAll() } }
+}
+
 /// Claude Code's conversation, `projects/<folder>/<session>.jsonl`, and its
 /// sub-agents', `<session>/subagents/agent-<id>.jsonl`. Every line is an
 /// object with a `type`, the folder it was said in (`cwd`) and when
 /// (`timestamp`).
 enum ClaudeOutputs {
+    /// Its memory, beside the session's file in the project's folder
+    /// (`projects/<folder>/memory`), and its plans (`plans`). Not named in
+    /// the conversation, as its scratchpad is: these are where Claude Code
+    /// keeps them unless its settings move them.
+    static func folders(_ file: String, root: String) -> [String] {
+        [(file as NSString).deletingLastPathComponent + "/memory", root + "/plans"]
+    }
+
     /// `<session>.jsonl`'s sub-agents, in `<session>/subagents`.
     static func subAgents(of file: String) -> [String] {
         let folder = String(file.dropLast(6)) + "/subagents"
