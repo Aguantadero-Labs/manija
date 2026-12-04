@@ -506,12 +506,13 @@ struct RunningProcess: Equatable {
 
 /// What the right panel lists.
 enum PanelTab: String, CaseIterable {
-    case agents, processes, git
+    case agents, processes, outputs, git
 
     var title: String {
         switch self {
         case .agents: "Agents"
         case .processes: "Processes"
+        case .outputs: "Outputs"
         case .git: "Git"
         }
     }
@@ -520,6 +521,7 @@ enum PanelTab: String, CaseIterable {
         switch self {
         case .agents: "sparkles"
         case .processes: "gearshape"
+        case .outputs: "tray.full"
         case .git: "arrow.triangle.branch"
         }
     }
@@ -912,16 +914,31 @@ final class WindowState: Identifiable {
         tabFrames[id] = own.offsetBy(dx: to > index ? frame.maxX - own.maxX : frame.minX - own.minX, dy: 0)
         space.moveTab(id, onto: target.id)
     }
-    /// Set by dragging the sidebar's edge.
+    /// Set by dragging the sidebar's edge. Shown no wider than the window
+    /// allows (`sidebarShownWidth`), so it comes back when the window grows.
     var sidebarWidth = Theme.sidebarWidth
     /// The sidebar can be hidden; it shows unless it was.
     var sidebarShown = true
     /// How much of the window's left the sidebar takes now.
-    var sidebarEdge: CGFloat { sidebarShown ? sidebarWidth : 0 }
+    var sidebarEdge: CGFloat { sidebarShown ? sidebarShownWidth : 0 }
     /// The right panel: hidden until asked for, and as wide as it was dragged.
     var panelShown = false
     var panelWidth = Theme.panelWidth
+    /// The window's width as last laid out, which the sides take a share of;
+    /// 0 before it is.
+    var windowWidth: CGFloat = 0
+    /// The widest a side can be: its share of the window, and never less
+    /// than its least width.
+    func sideLimit(least: CGFloat) -> CGFloat {
+        windowWidth > 0 ? max(least, windowWidth * Theme.sideMaxShare) : .infinity
+    }
+    var sidebarShownWidth: CGFloat { min(sidebarWidth, sideLimit(least: Theme.sidebarMinWidth)) }
+    var panelShownWidth: CGFloat { min(panelWidth, sideLimit(least: Theme.panelMinWidth)) }
     var panelTab = PanelTab.agents
+    /// The repository the Git tab shows, by its root, when one other than
+    /// the terminal's was picked there or from the Outputs tab, and the
+    /// terminal it was picked for: any other starts at its own. Not saved.
+    var gitRepository: (terminal: UUID, root: String)?
     /// Whether Command is being held in this window: the spaces then show
     /// the number that goes with it. Not saved.
     var shortcutHints = false
@@ -962,13 +979,13 @@ final class WindowState: Identifiable {
         if let saved = saved?.title { rename(saved) }
         for space in saved?.spaces ?? [] { add(Space(restoring: space, controller: controller)) }
         if let width = saved?.sidebarWidth {
-            sidebarWidth = min(max(width, Theme.sidebarMinWidth), Theme.sidebarMaxWidth)
+            sidebarWidth = max(width, Theme.sidebarMinWidth)
         }
         sidebarShown = saved?.sidebarShown ?? true
         panelShown = saved?.panelShown ?? false
         panelTab = saved?.panelTab.flatMap(PanelTab.init(rawValue:)) ?? .agents
         if let width = saved?.panelWidth {
-            panelWidth = min(max(width, Theme.panelMinWidth), Theme.panelMaxWidth)
+            panelWidth = max(width, Theme.panelMinWidth)
         }
         if let active = spaces[safe: saved?.activeSpace ?? -1] ?? spaces.first {
             select(active.id)

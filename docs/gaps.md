@@ -407,6 +407,100 @@ screens. What follows from this:
 - **Git is read-only.** No staging, committing or discarding. A diff is plain
   unified text, cut off after 400 lines.
 - **Agents and Processes cover the window only**, not the other windows.
+- **Outputs are read for Claude Code only.** The reading is the same for any
+  agent that writes its conversation as JSON lines (`OutputLog` in
+  `Sources/Manija/Outputs.swift`); another agent is one more `OutputsSpec`.
+  Codex's rollouts were looked at: files it changes are in `item_completed`
+  items of type `FileChange`, images it viewed in `ImageView`, the files its
+  commands read in `CommandExecution.parsed_cmd`, and each turn's answer in
+  `task_complete`; it writes no pull request record, so those would come
+  from its messages' text.
+- **Outputs see only what the agent's records say.** A file written by a
+  command (`cp`, `curl -o`, a script's output) is listed only when Claude
+  Code puts it in Bash's `bashEditDiff`. A link counts when Claude fetched
+  it or wrote it in a reply; links in a tool's output, and in what the person
+  typed, are left out. An artifact counts when its link is in the result of a
+  call that publishes or edits one. A file that was read and then changed is
+  listed once, as changed.
+- **Code or content is told by the file's type alone.** The system's types
+  decide (`CodeChanges.isCode`), with a source-code type asked for first,
+  so `.ts` is TypeScript rather than a video. A type the system does not
+  know is code, which takes in Go, Rust, Kotlin and the like, and any prose
+  format outside the short list kept for those it lacks (`mdx`, `rst`,
+  `adoc`, `asciidoc`, `org`, `textile`, `rdoc`, `pod`). HTML, JSON, YAML,
+  CSS and other text that is not plain are code: an HTML report checked into
+  a repository is left to the Git tab. A repository's own say
+  (`.gitattributes`' `linguist-documentation`) is not read.
+- **Whether git ignores a file is asked once per file**, with `git
+  check-ignore` through `Git.run`, a hundred files a call, and kept until the
+  app quits. A file that comes to be ignored, or stops being, keeps its
+  place until then. A name with a quote, a backslash or a control character
+  in it comes back from git quoted and is taken as not ignored. A repository
+  git cannot be run in has none of its files taken for code. The work tree a
+  file is in is found by looking for `.git` up from it, as `Worktree` does,
+  without running git.
+- **The agent's own folders**: its configuration folder, as resuming finds
+  it (`LiveSession.root`); folders in there its files are shown by
+  (`OutputsSpec.folders`: Claude Code's `plans`, and the `memory` beside the
+  session's file); and a workspace its conversation names
+  (`AgentOutput.Kind.workspace`; for Claude Code the scratchpad of its
+  `environment` record). A file in two goes by the deeper, so a memory file
+  reads "memory", not the configuration folder's path. Memory and plans
+  are where Claude Code keeps them by default: settings that move them
+  elsewhere are not read, and files there are listed with everyone else's. Files elsewhere that are still the agent's, such
+  as Claude Code's background task output under `/tmp/claude-<uid>` outside
+  the scratchpad, are listed with everyone else's. `/tmp` and
+  `/private/tmp` are taken for one place; other links are not followed.
+- **The Git tab finds the agent's other repositories by reading its
+  conversation**, as the Outputs tab does and with the same cache, every 3
+  seconds while it is showing, for agents whose outputs are read (Claude
+  Code). One it changed a file in only from a shell command that Claude Code
+  did not record in `bashEditDiff` is not found. Each one listed is read
+  with `git status` on every look, so an agent that worked in many
+  repositories makes each look that much longer.
+- **A repository picked in the Git tab is kept for its terminal only**, in
+  the window and not saved: another terminal starts at its own, and coming
+  back to the first shows the one picked.
+- **The Git tab's pull requests are matched by repository, not branch.**
+  It shows those the agent's conversation named whose GitHub repository is
+  one of the shown repository's remotes (from its config, nothing asked of
+  GitHub). Claude Code's `pr-link` record names no branch, and the branch
+  its lines carry is the session folder's, which was wrong for a pull
+  request opened from a worktree. So one opened for another branch of the
+  same repository shows too, and whether it is open, merged or closed is
+  not known.
+- **The Git tab's latest pull request comes from the end of the
+  conversation.** Claude Code writes its `pr-link` record again on later
+  turns, so the tab reads back from the end of the file until it finds one
+  (at most 4 MB), then only what is added (`LatestLog`): a few milliseconds
+  once, however long the conversation, and apart from the rest of the tab.
+  Its earlier pull requests, and those only named in the conversation,
+  join as the Outputs reading catches up, which takes a few looks for a
+  conversation of tens of megabytes.
+- **Sections folded in the Outputs tab are not kept.** They start as they
+  always do (Read and Agent closed, the rest open) whenever the terminal in
+  front changes, the same as "Show all".
+- **An artifact's title is the one its conversation was told.** Read from
+  the publishing call's result on disk, never asked of claude.ai: a page
+  renamed later keeps its old title here, and one published with no title
+  in its result shows "Artifact" and the start of its id. Outputs make no
+  network requests at all.
+- **Outputs leave secret-looking links out**: sign-in pages (`oauth`,
+  `/authorize`, `/login`, `/callback`) and any link whose query has a name
+  with token, code, key, secret, signature, sig, password, auth, credential
+  or session in it (`AgentOutput.isSecret`). A link that carries one some
+  other way is listed.
+- **Outputs are the current conversation's only.** After `/clear` or
+  `/resume` the tab follows the new one; the old one's are not kept. At most
+  400 of each kind are kept per file, the oldest dropped.
+- **A long conversation is read a piece at a time**: at most 8 MB a look,
+  every 2 seconds while the tab is showing, so a 70 MB one takes about 18
+  seconds to list in full, with a spinner until then. What was read is kept
+  in memory until the app quits; once caught up a look reads only what was
+  added since.
+- **The record names are Claude Code 2.1.334's** (`pr-link`, `gitOperation`,
+  `bashEditDiff`, `structuredPatch`). They are not documented and can change
+  in any release; one renamed lists nothing of its kind, with no error.
 - **The agent row was seen in two themes and two widths only.** The row
   (`AgentRow` in `Sources/Manija/Views.swift`) is the terminal's title and
   the status, the folder, and badges for space, agent and mode
@@ -787,7 +881,9 @@ The README, the website in `site/` and the workflow that publishes it.
   history (`~/.claude/projects` and the like), nor a terminal's screen or
   scrollback. Those hold code, secrets and whatever was pasted into them,
   and a search box is no reason to read them. A source for them is not a gap
-  to fill.
+  to fill. The Outputs and Git tabs do read the conversation, for the one
+  agent in front and only while one of them is showing, and keep only
+  names: paths and links, never what was said or written. The search does not list those either.
 
 - **Screenshots are taken in a virtual machine, never on the desktop the app
   is developed on.** Staging windows there got in the way of the work going

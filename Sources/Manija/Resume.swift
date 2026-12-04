@@ -79,7 +79,7 @@ struct ResumeSpec {
     /// that moves into a git worktree leaves its process's folder behind.
     var folder: (_ pid: pid_t, _ root: String) -> String? = { _, _ in nil }
     /// The file a session is kept in, for the agents that keep one per
-    /// session: where its mode and its sub-agents are read.
+    /// session: where its mode, its sub-agents and its outputs are read.
     var file: (_ root: String, _ session: String) -> String? = { _, _ in nil }
     /// The words that resume a session: some go before the kept options
     /// (`codex resume <id>`), some after (`claude --resume <id>`).
@@ -92,6 +92,7 @@ struct ResumeSpec {
             running: { pid, root, _ in Stores.claudeSession(pid: pid, root: root)?.id },
             saved: { root, session, folder in Stores.claudeProject(of: session, root: root, near: [folder], fresh: true) != nil },
             folder: { pid, root in Stores.claudeSession(pid: pid, root: root)?.folder },
+            file: { root, session in Stores.claudeProject(of: session, root: root).map { "\($0)/\(session).jsonl" } },
             resume: { ([], ["--resume", $0]) }
         ),
         .codex: ResumeSpec(

@@ -189,8 +189,8 @@ final class MainWindow: NSWindow {
         // Under the search, a press is the search's: it closes it.
         guard !styleMask.contains(.fullScreen), attachedSheet == nil, state.search == nil else { return false }
         // The sidebar's edge is dragged to resize it, all the way up.
-        if state.sidebarShown, abs(point.x - state.sidebarWidth) <= 5 { return false }
-        if state.panelShown, abs(point.x - (frame.width - state.panelWidth)) <= 5 { return false }
+        if state.sidebarShown, abs(point.x - state.sidebarShownWidth) <= 5 { return false }
+        if state.panelShown, abs(point.x - (frame.width - state.panelShownWidth)) <= 5 { return false }
         let fromTop = frame.height - point.y
         // While the title is being typed, a drag there selects its text.
         if state.renamingTitle, point.x < state.sidebarEdge { return false }

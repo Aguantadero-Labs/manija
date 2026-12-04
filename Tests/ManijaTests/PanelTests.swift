@@ -184,3 +184,48 @@ import Testing
         #expect(space.savedTabs.map(\.layout.cwd) == ["/tmp", "/var"])
     }
 }
+
+/// The Git tab shows the agent's pull requests on the repository they are
+/// for, matched by its remotes on GitHub.
+@Suite struct GitHubRemotes {
+    @Test(arguments: [
+        ("https://github.com/Aguantadero-Labs/manija.git", "aguantadero-labs/manija"),
+        ("https://github.com/owner/name", "owner/name"),
+        ("https://user@github.com/owner/name.git", "owner/name"),
+        ("git@github.com:Owner/Name.git", "owner/name"),
+        ("ssh://git@github.com/owner/name.git", "owner/name"),
+        ("git://github.com/owner/name", "owner/name"),
+    ])
+    func onGitHub(remote: String, repository: String) {
+        #expect(Git.gitHubRepository(ofRemote: remote) == repository)
+    }
+
+    @Test(arguments: [
+        "https://gitlab.com/owner/name.git",
+        "git@github.company.com:owner/name.git",
+        "https://github.com/owner",
+        "/Users/user/code/name",
+        "../name",
+    ])
+    func elsewhere(remote: String) {
+        #expect(Git.gitHubRepository(ofRemote: remote) == nil)
+    }
+
+    @Test func pullRequests() {
+        let request = AgentOutput.link("https://github.com/Aguantadero-Labs/manija/pull/12", at: nil)
+        #expect(request?.gitHubRepository == "aguantadero-labs/manija")
+        #expect(AgentOutput.link("https://github.com/owner/name", at: nil)?.gitHubRepository == nil)
+    }
+
+    @Test func fromTheConfig() throws {
+        let git = try #require(Scratch.find("git"))
+        try Scratch.folder { folder in
+            Scratch.run(git, ["init", "-q", folder])
+            #expect(Git.state(of: folder)?.gitHub == [])
+            Scratch.run(git, ["remote", "add", "origin", "git@github.com:Owner/App.git"], in: folder)
+            Scratch.run(git, ["remote", "add", "fork", "https://github.com/someone/app.git"], in: folder)
+            Scratch.run(git, ["remote", "add", "mirror", "https://gitlab.com/owner/app.git"], in: folder)
+            #expect(Git.state(of: folder)?.gitHub == ["owner/app", "someone/app"])
+        }
+    }
+}

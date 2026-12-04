@@ -12,7 +12,10 @@ once down. The terminals are libghostty surfaces, through the
 What is in the code today:
 
 - A resizable sidebar that lists each space and its terminals, shown unless
-  hidden (the button at the start of the tab bar, or View > Hide Sidebar, ⌃⌘S). Spaces
+  hidden (the button at the start of the tab bar, or View > Hide Sidebar, ⌃⌘S).
+  It, and the right panel, can be dragged to as much as 40% of the window's
+  width; a window made narrower narrows them to that, and gives back the
+  width they were dragged to when it grows again. Spaces
   can be reordered by dragging, renamed, and given an emoji. A terminal
   dragged from the sidebar onto another space of the window moves there as a
   new tab, its shell and screen as they were.
@@ -45,11 +48,34 @@ What is in the code today:
   lists every other program running in the foreground of one of the window's
   terminals (not a shell at its prompt), with its command line, how long it
   has run, and its folder, selectable to be copied as an agent's is. A click
-  on either goes to the terminal. Its Git tab shows
+  on either goes to the terminal. Its Outputs tab lists what the agent in
+  the terminal in front made and pointed at in its current conversation,
+  newest first and five of each kind until "Show all": pull requests,
+  published artifacts, files changed and links, each a name over its folder,
+  repository or site, with how long ago. A link opens in the browser; a file
+  opens, and the folder button on hover (or the row's menu) shows it in
+  Finder; a file no longer there is struck through and opens its folder.
+  Code it changed in a repository is left out, being the Git tab's, and
+  counted under a "Code" heading, a line per repository: a click, or the
+  branch button on hover, has the Git tab show that repository. A Markdown file, a picture or a PDF in a repository is not
+  code and stays. The files it read of anyone else's come next, and last the
+  agent's own, its plans, memory and scratchpad, under "Agent". A click on
+  any heading closes or opens its section: Read and Agent start closed, the
+  others open, and each terminal starts over that way. Claude Code only so far
+  ([agent-support.md](agent-support.md#outputs)).
+  Its Git tab shows
   the repository of the terminal in front: branch, ahead and behind, and the
   staged and changed files with their line counts; a file opens to its diff
-  in place. It reads these from the `git` command every few seconds while
-  showing, and changes nothing. Whether it is shown, and its width, are saved with the window.
+  in place. When the agent there changed files in other repositories too
+  (as the Outputs tab reads them), its header picks among them all, each
+  with its branch, folder and how many files changed; the terminal's own
+  comes first and is shown until another is picked, and a terminal in no
+  repository says so and shows the agent's. The folder button on hover over
+  the header, or over a repository in the list, opens its folder in Finder,
+  and their menu also copies its path. Under the header are the pull
+  requests the agent's conversation opened or named for that repository,
+  by its remotes on GitHub, a click opening each in the browser. It reads these from the `git`
+  command every few seconds while showing, and changes nothing. Whether it is shown, and its width, are saved with the window.
 - A search (⌘P or ⌘⇧P, View > Search…, or the magnifying glass left of the
   palette at the top of the sidebar, which shows ⌘P while Command is held)
   over the window, in its theme. It finds the other windows by name (the
