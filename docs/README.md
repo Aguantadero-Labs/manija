@@ -12,5 +12,6 @@ These say how it works.
 - [licensing.md](licensing.md): the license, the notice file and what to do when a dependency or a contribution comes in.
 - [gaps.md](gaps.md): what is known to be missing, wrong or unverified, and the decisions behind how things work.
 
-The website is in [`site/`](../site), plain HTML that
-`.github/workflows/pages.yml` puts on GitHub Pages.
+The website, [manija.sh](https://manija.sh/), is in a repository of its own,
+[Aguantadero-Labs/manija-web](https://github.com/Aguantadero-Labs/manija-web),
+with the screenshots and films the README shows and how they are made.

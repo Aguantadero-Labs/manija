@@ -17,8 +17,8 @@
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="site/img/hero-light.png">
-  <img src="site/img/hero-dark.png" alt="A Manija window: three spaces in the sidebar, split terminals in the middle, and the Agents panel on the right listing Claude Code agents that are working, waiting and done, with their sub-agents and a usage card at the bottom">
+  <source media="(prefers-color-scheme: light)" srcset="https://manija.sh/img/hero-light.png">
+  <img src="https://manija.sh/img/hero-dark.png" alt="A Manija window: three spaces in the sidebar, split terminals in the middle, and the Agents panel on the right listing Claude Code agents that are working, waiting and done, with their sub-agents and a usage card at the bottom">
 </picture>
 
 <p align="center"><a href="https://manija.sh/img/demo.mp4">Watch four agents at work in one window</a> (half a minute, at twice the speed)</p>
@@ -57,7 +57,7 @@ want to know at a glance which one needs them.
 
 ## Agents
 
-<img src="site/img/agents.png" width="478" alt="The Agents tab: four Claude Code agents, one waiting for you, one done and two working, each row led by what the agent is doing, with its folder and badges for its space, the agent and its mode (plan, manual, auto), and two running sub-agents listed under one of them">
+<img src="https://manija.sh/img/agents.png" width="478" alt="The Agents tab: four Claude Code agents, one waiting for you, one done and two working, each row led by what the agent is doing, with its folder and badges for its space, the agent and its mode (plan, manual, auto), and two running sub-agents listed under one of them">
 
 The Agents tab lists every coding agent in the window, sorted by who needs
 you most: failed, asking, done, working, idle. Each row shows what the agent
@@ -73,7 +73,7 @@ seconds, in real time but for a second of the app starting).
 
 ## Usage
 
-<img src="site/img/usage.png" width="472" alt="The usage card with three accounts: Claude Code on a personal and on a work login, and Codex, each with bars for its Session and Weekly limits, the percent used and when each resets">
+<img src="https://manija.sh/img/usage.png" width="472" alt="The usage card with three accounts: Claude Code on a personal and on a work login, and Codex, each with bars for its Session and Weekly limits, the percent used and when each resets">
 
 A card at the bottom of the Agents tab shows how much of each account's
 session and weekly limits you've used, and when they reset. Ten agents on two
@@ -82,13 +82,13 @@ off in Settings.
 
 ## Windows and themes
 
-![Several Manija windows overlapping, each one in a different theme](site/img/windows.png)
+![Several Manija windows overlapping, each one in a different theme](https://manija.sh/img/windows.png)
 
 Open as many windows as you like. Windows hold spaces, spaces hold tabs, and
 a tab splits into up to four terminals. Every window keeps its own layout,
 title, theme and panels, and comes back as you left it.
 
-![A grid of Manija's themes: dark, light, and a dark and a light variant of Blue, Purple, Orange, Red, Green, Brown, Yellow, Pink and Cyan](site/img/themes.png)
+![A grid of Manija's themes: dark, light, and a dark and a light variant of Blue, Purple, Orange, Red, Green, Brown, Yellow, Pink and Cyan](https://manija.sh/img/themes.png)
 
 Dark, light, and a dark and light version of nine colors. Pick one from the
 palette at the top of the sidebar, or the View menu, and the window switches
@@ -96,7 +96,7 @@ instantly.
 
 ## Search
 
-![A Manija window with the search open over it: the query "in" matches spaces, an agent and a terminal in this window, then windows, spaces and a terminal of two other windows, each marked in its window's color](site/img/search.png)
+![A Manija window with the search open over it: the query "in" matches spaces, an agent and a terminal in this window, then windows, spaces and a terminal of two other windows, each marked in its window's color](https://manija.sh/img/search.png)
 
 Press ⌘P and type a few letters to jump to any window, space, terminal or
 agent, in any window. The ones in front of you come first; the rest carry
@@ -106,13 +106,13 @@ terminal's screen.
 
 ## Processes, Outputs and Git
 
-![A Manija window with the Processes tab open in the right panel, listing the programs running in the window's terminals with their command lines and how long each has run](site/img/processes.png)
+![A Manija window with the Processes tab open in the right panel, listing the programs running in the window's terminals with their command lines and how long each has run](https://manija.sh/img/processes.png)
 
 The Processes tab lists everything else running in the window's terminals,
 with its command line and how long it's been going. Click one to jump to its
 terminal.
 
-![A Manija window with the Outputs tab open in the right panel: two pull requests, an artifact, a Markdown file the agent wrote, three links it fetched or named, and a Code line saying it changed three files in the storefront repository](site/img/outputs.png)
+![A Manija window with the Outputs tab open in the right panel: two pull requests, an artifact, a Markdown file the agent wrote, three links it fetched or named, and a Code line saying it changed three files in the storefront repository](https://manija.sh/img/outputs.png)
 
 The Outputs tab shows what the agent in the terminal you're in has made and
 pointed at: pull requests, published artifacts, changed files, links, and
@@ -121,7 +121,7 @@ images and reports stay. Click a link to open it, a file to open it, or the
 folder button to show it in Finder. Click a heading to fold its section.
 Claude Code for now.
 
-![A Manija window with the Git tab open in the right panel: the branch discount-codes, two pull requests on GitHub, a staged file and six changed files, one of them opened to its diff](site/img/git.png)
+![A Manija window with the Git tab open in the right panel: the branch discount-codes, two pull requests on GitHub, a staged file and six changed files, one of them opened to its diff](https://manija.sh/img/git.png)
 
 The Git tab shows the repo of the terminal you're in: branch, ahead and
 behind, staged and changed files with line counts. Click a file to see its
