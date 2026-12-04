@@ -12,7 +12,10 @@ once down. The terminals are libghostty surfaces, through the
 What is in the code today:
 
 - A resizable sidebar that lists each space and its terminals, shown unless
-  hidden (the button at the start of the tab bar, or View > Hide Sidebar, ⌃⌘S). Spaces
+  hidden (the button at the start of the tab bar, or View > Hide Sidebar, ⌃⌘S).
+  It, and the right panel, can be dragged to as much as 40% of the window's
+  width; a window made narrower narrows them to that, and gives back the
+  width they were dragged to when it grows again. Spaces
   can be reordered by dragging, renamed, and given an emoji. A terminal
   dragged from the sidebar onto another space of the window moves there as a
   new tab, its shell and screen as they were.

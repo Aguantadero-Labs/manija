@@ -24,10 +24,11 @@ struct WindowContent: View {
         HStack(spacing: 0) {
             if store.sidebarShown {
                 Sidebar(store: store)
-                    .frame(width: store.sidebarWidth)
+                    .frame(width: store.sidebarShownWidth)
                 theme.border.frame(width: 1)
                     .overlay {
-                        EdgeResizer(length: store.sidebarWidth, grows: 1, range: Theme.sidebarMinWidth ... Theme.sidebarMaxWidth) {
+                        EdgeResizer(length: store.sidebarShownWidth, grows: 1,
+                                    range: Theme.sidebarMinWidth ... store.sideLimit(least: Theme.sidebarMinWidth)) {
                             store.sidebarWidth = $0
                         }
                     }
@@ -37,15 +38,18 @@ struct WindowContent: View {
             if store.panelShown {
                 theme.border.frame(width: 1)
                     .overlay {
-                        EdgeResizer(length: store.panelWidth, grows: -1, range: Theme.panelMinWidth ... Theme.panelMaxWidth) {
+                        EdgeResizer(length: store.panelShownWidth, grows: -1,
+                                    range: Theme.panelMinWidth ... store.sideLimit(least: Theme.panelMinWidth)) {
                             store.panelWidth = $0
                         }
                     }
                     .zIndex(1)
                 RightPanel(store: store)
-                    .frame(width: store.panelWidth)
+                    .frame(width: store.panelShownWidth)
             }
         }
+        // What the sides' widths are a share of.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { store.windowWidth = $0 }
         .background(theme.canvas)
         .ignoresSafeArea()
         // Names the window in the Window menu and Mission Control.
@@ -119,7 +123,7 @@ struct BrandRow: View {
     /// its right as the window buttons take on its left. One too long for
     /// that starts after the buttons instead and runs to the edge.
     private var centered: Bool {
-        let room = store.sidebarWidth - 2 * Self.side
+        let room = store.sidebarShownWidth - 2 * Self.side
         if store.renamingTitle { return room >= 96 }
         let width = (store.displayTitle as NSString).size(withAttributes: [.font: Self.font]).width
         return width + 16 <= room
