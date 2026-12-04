@@ -57,7 +57,7 @@ want to know at a glance which one needs them.
 
 ## Agents
 
-<img src="site/img/agents.png" width="478" alt="The Agents tab: four Claude Code agents, one waiting for you, two done and one working, each row led by what the agent is doing, with its folder and badges for its space, the agent and its mode (manual, plan, auto), and two running sub-agents listed under the one that is working">
+<img src="site/img/agents.png" width="478" alt="The Agents tab: four Claude Code agents, one waiting for you, one done and two working, each row led by what the agent is doing, with its folder and badges for its space, the agent and its mode (plan, manual, auto), and two running sub-agents listed under one of them">
 
 The Agents tab lists every coding agent in the window, sorted by who needs
 you most: failed, asking, done, working, idle. Each row shows what the agent
@@ -68,8 +68,8 @@ one and Claude Code, Codex or OpenCode opens it in its terminal.
 Quit with agents running and open the app again: each one picks up its
 conversation, on the same account, however you started it.
 [How resume works](docs/agent-resume.md), and
-[eight agents coming back after a restart](https://manija.sh/img/restart.mp4) (ten
-seconds, in real time).
+[eight agents coming back after a restart](https://manija.sh/img/restart.mp4) (nine
+seconds, in real time but for a second of the app starting).
 
 ## Usage
 
@@ -112,7 +112,7 @@ The Processes tab lists everything else running in the window's terminals,
 with its command line and how long it's been going. Click one to jump to its
 terminal.
 
-![A Manija window with the Git tab open in the right panel: the branch, and the staged and changed files with the lines added and removed in each](site/img/git.png)
+![A Manija window with the Outputs tab open in the right panel: two pull requests, an artifact, a Markdown file the agent wrote, three links it fetched or named, and a Code line saying it changed three files in the storefront repository](site/img/outputs.png)
 
 The Outputs tab shows what the agent in the terminal you're in has made and
 pointed at: pull requests, published artifacts, changed files, links, and
@@ -120,6 +120,8 @@ files it read. Code it changed in your repo is left to the Git tab, but docs,
 images and reports stay. Click a link to open it, a file to open it, or the
 folder button to show it in Finder. Click a heading to fold its section.
 Claude Code for now.
+
+![A Manija window with the Git tab open in the right panel: the branch discount-codes, two pull requests on GitHub, a staged file and six changed files, one of them opened to its diff](site/img/git.png)
 
 The Git tab shows the repo of the terminal you're in: branch, ahead and
 behind, staged and changed files with line counts. Click a file to see its
