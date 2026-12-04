@@ -53,5 +53,7 @@ ask for it, and `LICENSE` at the root covers the whole repository.
   if either is missing. The source archive GitHub attaches has both at its
   root.
 - **Where the license is named**: the README's License section, the website
-  (`site/index.html`, under the download button and in the footer), and the
+  (`site/index.html` in the
+  [website's repository](https://github.com/Aguantadero-Labs/manija-web),
+  under the download button and in the footer), and the
   decision in [gaps.md](gaps.md). Change all of them together.

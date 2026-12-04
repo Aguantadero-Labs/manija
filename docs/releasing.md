@@ -138,11 +138,12 @@ does is not merged as it is: the reviewer says so, and the maintainer decides.
   hand, so a line added to either can read it.
 - **What is compiled in**: `Package.swift` and `Package.resolved`. A changed
   address or pin of a dependency changes the app as surely as its own code.
-- **Where people are sent to download**: the links and the script in `site/`,
-  the install commands in the README and `docs/installing.md`, and
-  `scripts/install.sh`. The Homebrew cask lives in its own repository,
+- **Where people are sent to download**: the install commands in the README
+  and `docs/installing.md`, and `scripts/install.sh`. The Homebrew cask lives in its own repository,
   [Aguantadero-Labs/homebrew-tap](https://github.com/Aguantadero-Labs/homebrew-tap),
-  and a change to it is read the same way.
+  and a change to it is read the same way, as is one to the website's download
+  links and script, in
+  [Aguantadero-Labs/manija-web](https://github.com/Aguantadero-Labs/manija-web).
 - **The license**: `LICENSE` and `NOTICE` (see [licensing.md](licensing.md)).
 
 For the rest of a pull request, with a release in mind:
