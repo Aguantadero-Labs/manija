@@ -112,14 +112,64 @@ struct AgentOutput: Identifiable, Hashable, Sendable {
     }
 
     private static let urls = try! NSRegularExpression(pattern: #"https?://[^\s<>"'`()\[\]{}|\\^]+"#)
+    /// A link with the words it is given in Markdown: `[words](url)`.
+    private static let titled = try! NSRegularExpression(pattern: #"\[([^\[\]\n]+)\]\((https?://[^\s()]+)\)"#)
 
-    /// Every web address in a piece of text.
-    static func links(in text: String, at: Date?) -> [AgentOutput] {
+    /// Every web address in a piece of text. A link other than a pull
+    /// request or an artifact takes as its title the words the text gives it
+    /// in Markdown, else the one `known` has for its target.
+    static func links(in text: String, at: Date?, known: (String) -> String? = { _ in nil }) -> [AgentOutput] {
         guard text.contains("http") else { return [] }
         let range = NSRange(text.startIndex..., in: text)
-        return urls.matches(in: text, range: range).compactMap { match in
-            Range(match.range, in: text).flatMap { link(String(text[$0]), at: at) }
+        var named: [String: String] = [:]
+        if text.contains("](") {
+            for match in titled.matches(in: text, range: range) {
+                guard let words = Range(match.range(at: 1), in: text), let url = Range(match.range(at: 2), in: text),
+                      let target = link(String(text[url]), at: at)?.target, let title = title(String(text[words]))
+                else { continue }
+                named[target] = title
+            }
         }
+        return urls.matches(in: text, range: range).compactMap { match in
+            guard var output = Range(match.range, in: text).flatMap({ link(String(text[$0]), at: at) }) else { return nil }
+            if output.kind == .link { output.title = named[output.target] ?? known(output.target) }
+            return output
+        }
+    }
+
+    /// Words given to a link, as a title: without Markdown's marks around
+    /// them. Nil for words that say nothing about it: no letter in them, a
+    /// web address, or only that it is a link ("here", "this link").
+    static func title(_ words: String) -> String? {
+        let title = words.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "*_`~")))
+        guard title.contains(where: \.isLetter), !title.contains("://"), !vague.contains(title.lowercased()) else { return nil }
+        return title
+    }
+
+    private static let vague: Set<String> = ["here", "link", "this", "this link", "the link", "click here", "source", "page", "url"]
+
+    /// Whether a link's path and query read as words to a person, not as
+    /// ids a machine made: `/docs/en/setup`, not `/itm/186398273026` or
+    /// `/12398798asf-ashfkaskhjf`. A link that does not is shown by its title.
+    static func isReadable(_ url: URL) -> Bool {
+        let split = { (text: String) in text.split { !$0.isLetter && !$0.isNumber } }
+        var words = split(url.path)
+        for item in URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? [] { words += split(item.value ?? "") }
+        return !words.contains(where: isMachineMade)
+    }
+
+    /// A word of a path that is an id: a long number (a year is not), a
+    /// mix of letters and several digits (`model35030`, `BLCK0006`; `ts185`
+    /// is short enough to be a name), letters with hardly a vowel among
+    /// them (`ashfkaskhjf`), or anything very long (a token).
+    static func isMachineMade(_ word: Substring) -> Bool {
+        let digits = word.filter(\.isNumber).count
+        let letters = word.count - digits
+        if word.count >= 24 { return true }
+        if letters == 0 { return digits >= 5 }
+        if digits >= 3, word.count >= 6 { return true }
+        let vowels = word.lowercased().filter { "aeiouy".contains($0) }.count
+        return digits == 0 && letters >= 8 && Double(vowels) < Double(letters) * 0.2
     }
 }
 
@@ -369,6 +419,8 @@ final class OutputLog: @unchecked Sendable {
                 guard markers.contains(where: { line.range(of: $0) != nil }),
                       let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
                 for output in spec.outputs(object, &state.memory) { Self.keep(output, in: &state.found) }
+                // Bounded: page titles go first, then the rest.
+                if state.memory.count > 1024 { state.memory = state.memory.filter { !$0.key.hasPrefix(ClaudeOutputs.searchTitle) } }
                 if state.memory.count > 1024 { state.memory.removeAll() }
             }
             state.carry = Data(data[start...])
@@ -497,7 +549,7 @@ enum ClaudeOutputs {
     }
 
     static let markers = [
-        #""type":"pr-link""#, #""type":"assistant""#, #""structuredPatch""#,
+        #""type":"pr-link""#, #""type":"assistant""#, #""structuredPatch""#, #""searchCount""#,
         #""bashEditDiff""#, #""gitOperation":{"pr""#, "claude.ai/artifact/", #""scratchpadDirectory""#,
     ]
 
@@ -520,6 +572,10 @@ enum ClaudeOutputs {
         return making(name)
     }
 
+    /// What a page's title is kept under in `memory`, before its address;
+    /// a tool call is kept under its id.
+    static let searchTitle = "title "
+
     static func outputs(_ line: [String: Any], memory: inout [String: String]) -> [AgentOutput] {
         let at = (line["timestamp"] as? String).flatMap(dates.date(from:))
         let folder = line["cwd"] as? String
@@ -538,7 +594,7 @@ enum ClaudeOutputs {
             return content.flatMap { part -> [AgentOutput] in
                 switch part["type"] as? String {
                 case "text":
-                    return AgentOutput.links(in: part["text"] as? String ?? "", at: at)
+                    return AgentOutput.links(in: part["text"] as? String ?? "", at: at) { memory[searchTitle + $0] }
                 case "tool_use":
                     let input = part["input"] as? [String: Any] ?? [:]
                     if let id = part["id"] as? String, let name = part["name"] as? String, publishes(name, action: input["action"] as? String) {
@@ -567,6 +623,17 @@ enum ClaudeOutputs {
                 }
                 if let url = ((result["gitOperation"] as? [String: Any])?["pr"] as? [String: Any])?["url"] as? String,
                    let pull = AgentOutput.link(url, at: at) { found.append(pull) }
+                // A web search's hits, each with the page's title: kept for
+                // when the agent gives one of them without words of its own.
+                if result["searchCount"] != nil {
+                    for case let group as [String: Any] in result["results"] as? [Any] ?? [] {
+                        for case let hit as [String: Any] in group["content"] as? [Any] ?? [] {
+                            guard let url = hit["url"] as? String, let target = AgentOutput.link(url, at: nil)?.target,
+                                  let title = (hit["title"] as? String).flatMap(AgentOutput.title) else { continue }
+                            memory[searchTitle + target] = title
+                        }
+                    }
+                }
             }
             for part in (line["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
             where part["type"] as? String == "tool_result" {
@@ -609,6 +676,9 @@ struct OutputsPanel: View {
     @State private var toggled: Set<String> = []
     /// The work tree the Git tab shows for the same terminal.
     @State private var repository: String?
+    /// The merged pull requests among the outputs, by URL in lower case:
+    /// not listed, as there is nothing left to do with them.
+    @State private var merged: Set<String> = []
 
     var body: some View {
         let folder = store.activeSpace?.activeTerminal?.workingFolder
@@ -617,7 +687,7 @@ struct OutputsPanel: View {
                 PanelEmpty(symbol: "tray", title: "Not read for \(agent.name)",
                            hint: "Outputs are read for Claude Code so far.")
             } else if let agent, let reading {
-                OutputsList(agent: agent, reading: reading, folder: folder, repository: repository,
+                OutputsList(agent: agent, reading: Self.unmerged(reading, merged), folder: folder, repository: repository,
                             expanded: $expanded, toggled: $toggled, showGit: { root in
                                 if let terminal = store.activeSpace?.activeTerminalID { store.gitRepository = (terminal, root) }
                                 store.panelTab = .git
@@ -640,15 +710,34 @@ struct OutputsPanel: View {
         }
     }
 
+    /// The reading without the pull requests among `merged`.
+    static func unmerged(_ reading: OutputsReading, _ merged: Set<String>) -> OutputsReading {
+        guard !merged.isEmpty else { return reading }
+        var shown = reading
+        shown.outputs.removeAll { $0.kind == .pullRequest && merged.contains($0.target.lowercased()) }
+        return shown
+    }
+
     private func refresh() async {
         let process = store.activeSpace?.activeTerminal?.agentProcess
         let folder = store.activeSpace?.activeTerminal?.workingFolder
-        let (next, top) = await Task.detached { () -> (OutputsReading?, String?) in
-            (process.flatMap { Outputs.read(agent: $0.agent, pid: $0.pid) }, folder.flatMap(Worktree.top(of:)))
+        let (next, top, landed) = await Task.detached { () -> (OutputsReading?, String?, Set<String>) in
+            let reading = process.flatMap { Outputs.read(agent: $0.agent, pid: $0.pid) }
+            let top = folder.flatMap(Worktree.top(of:))
+            // Which pull requests are merged, from the repositories the Git
+            // tab shows: the terminal's and those the agent changed.
+            var landed: Set<String> = []
+            if let reading, reading.outputs.contains(where: { $0.kind == .pullRequest }) {
+                for root in Set([top].compactMap { $0 }).union(reading.repositories) {
+                    landed.formUnion(Git.mergedPullRequests(in: root))
+                }
+            }
+            return (reading, top, landed)
         }.value
         guard !Task.isCancelled else { return }
         loaded = true
         if repository != top { repository = top }
+        if merged != landed { merged = landed }
         if agent != process?.agent { agent = process?.agent }
         if next != reading { reading = next }
     }
@@ -1005,6 +1094,8 @@ struct OutputRow: View {
             return (output.title ?? "Artifact \(parts[1].prefix(8))", host)
         default:
             let site = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+            // A link whose address says nothing to a person, by its title.
+            if let title = output.title, !AgentOutput.isReadable(url) { return (title, site) }
             var rest = url.path
             if let query = url.query, !query.isEmpty { rest += "?" + query }
             return (site, rest.isEmpty || rest == "/" ? output.target : rest)

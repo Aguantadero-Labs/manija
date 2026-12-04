@@ -229,3 +229,116 @@ import Testing
         }
     }
 }
+
+/// Pull requests are shown as merged from what the last fetch brought,
+/// without asking GitHub.
+@Suite struct MergedPullRequests {
+    @Test func fromSubjects() {
+        let subjects = """
+        Merge pull request #14 from Aguantadero-Labs/move-website-out
+        Add a features page (#13)
+        Version 0.1.3-alpha
+        Fix the (#7) in the middle of a line
+        Merge pull request #x from owner/branch
+        Merge pull request #9
+        Something (#12a)
+        Revert "Add a page (#11)"
+        """
+        #expect(Git.pullRequestNumbers(inSubjects: subjects) == [14, 13])
+    }
+
+    @Test func remotesByName() {
+        let output = """
+        remote.origin.url git@github.com:Owner/App.git
+        remote.My.Fork.url https://github.com/someone/app
+        remote.mirror.url https://gitlab.com/owner/app.git
+        """
+        #expect(Git.parseRemotes(output).map { "\($0.remote) \($0.repository)" } == ["origin owner/app", "My.Fork someone/app"])
+    }
+
+    @Test func fromTheDefaultBranch() throws {
+        let git = try #require(Scratch.find("git"))
+        try Scratch.folder { folder in
+            func commit(_ message: String) {
+                Scratch.run(git, ["-c", "user.name=T", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", message], in: folder)
+            }
+            Scratch.run(git, ["init", "-q", "-b", "main", folder])
+            Scratch.run(git, ["remote", "add", "origin", "git@github.com:Owner/App.git"], in: folder)
+            commit("Start")
+            #expect(Git.mergedPullRequests(in: folder) == [])
+            commit("Add a thing (#3)")
+            commit("Merge pull request #4 from owner/other")
+            // As a fetch would leave it, then a commit it has not seen.
+            Scratch.run(git, ["update-ref", "refs/remotes/origin/main", "HEAD"], in: folder)
+            commit("Merge pull request #5 from owner/later")
+            #expect(Git.mergedPullRequests(in: folder) == [
+                "https://github.com/owner/app/pull/3", "https://github.com/owner/app/pull/4",
+            ])
+            // Read again once the fetch moves it, and from where its HEAD says.
+            Scratch.run(git, ["update-ref", "refs/remotes/origin/trunk", "HEAD"], in: folder)
+            Scratch.run(git, ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"], in: folder)
+            #expect(Git.mergedPullRequests(in: folder).contains("https://github.com/owner/app/pull/5"))
+        }
+    }
+}
+
+/// A new window takes another theme of the same kind as the one it was
+/// opened from.
+@Suite struct NewWindowTheme {
+    @Test(arguments: Palette.all)
+    func sameKindAndAnother(from palette: Palette) {
+        for _ in 0 ..< 20 {
+            let picked = Palette.another(like: palette)
+            #expect(picked.isDark == palette.isDark)
+            #expect(picked.id != palette.id)
+        }
+    }
+
+    @Test func unusedFirst() {
+        let lights = Palette.all.filter { !$0.isDark }
+        let free = lights[3]
+        let used = Set(lights.map(\.id)).subtracting([free.id])
+        for _ in 0 ..< 20 { #expect(Palette.another(like: lights[0], avoiding: used).id == free.id) }
+        // All taken: any other of the kind.
+        #expect(!Palette.another(like: lights[0], avoiding: Set(Palette.all.map(\.id))).isDark)
+    }
+}
+
+/// A setting under a renamed key keeps its value through the rename.
+@Suite struct RenamedSettings {
+    private func scratchDefaults(_ body: (UserDefaults) -> Void) {
+        let name = "manija-tests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        body(defaults)
+    }
+
+    @Test func movedToTheNewKey() {
+        scratchDefaults { defaults in
+            defaults.set(false, forKey: "showUsage")
+            Settings.migrate(defaults)
+            #expect(defaults.object(forKey: Settings.usageShownKey) as? Bool == false)
+            #expect(defaults.object(forKey: "showUsage") == nil)
+            // Run again at the next launch: nothing to move, nothing changes.
+            Settings.migrate(defaults)
+            #expect(defaults.object(forKey: Settings.usageShownKey) as? Bool == false)
+        }
+    }
+
+    @Test func theOldKeyWins() {
+        scratchDefaults { defaults in
+            // Turned on in a newer version, then off in an older one.
+            defaults.set(true, forKey: Settings.usageShownKey)
+            defaults.set(false, forKey: "showUsage")
+            Settings.migrate(defaults)
+            #expect(defaults.object(forKey: Settings.usageShownKey) as? Bool == false)
+        }
+    }
+
+    @Test func nothingSetStaysUnset() {
+        scratchDefaults { defaults in
+            Settings.migrate(defaults)
+            #expect(defaults.object(forKey: Settings.usageShownKey) == nil, "so the default, on, applies")
+        }
+    }
+}

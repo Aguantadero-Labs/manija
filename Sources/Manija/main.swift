@@ -208,6 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var store: WindowState? { app.activeWindow }
 
     func applicationDidFinishLaunching(_: Notification) {
+        Settings.migrate()
         NSApp.mainMenu = makeMenu()
         app.onReveal = { [weak self] id in self?.reveal(id) }
         ConfigFiles.removeStale()

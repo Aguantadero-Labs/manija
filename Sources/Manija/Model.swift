@@ -193,7 +193,7 @@ final class TerminalSession: Identifiable {
             return
         }
         let details = details(of: pid)
-        if !Settings.showUsage {
+        if !Settings.usageShown {
             accountPID = nil
             if agentAccount != nil { agentAccount = nil }
         } else if accountPID != pid {
@@ -984,7 +984,9 @@ final class WindowState: Identifiable {
         sidebarShown = saved?.sidebarShown ?? true
         panelShown = saved?.panelShown ?? false
         panelTab = saved?.panelTab.flatMap(PanelTab.init(rawValue:)) ?? .agents
-        if let width = saved?.panelWidth {
+        // 280 was the default before every tab fitted; a window saved at it
+        // was most likely never dragged, so it opens at the new one.
+        if let width = saved?.panelWidth, width != 280 {
             panelWidth = max(width, Theme.panelMinWidth)
         }
         if let active = spaces[safe: saved?.activeSpace ?? -1] ?? spaces.first {
@@ -1072,8 +1074,13 @@ final class AppStore {
 
     @discardableResult
     func newWindow(restoring saved: WindowSnapshot? = nil) -> WindowState {
-        // A new window starts in the theme of the one it was opened from.
-        let window = WindowState(restoring: saved, palette: activeWindow?.palette ?? .dark)
+        // A saved window brings its own theme; a new one starts from the
+        // one it was opened from.
+        let from = activeWindow?.palette ?? .dark
+        let palette = saved == nil && activeWindow != nil && Settings.randomTheme
+            ? Palette.another(like: from, avoiding: Set(windows.map(\.palette.id)))
+            : from
+        let window = WindowState(restoring: saved, palette: palette)
         windows.append(window)
         activeWindowID = window.id
         return window

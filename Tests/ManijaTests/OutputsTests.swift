@@ -49,6 +49,55 @@ import Testing
         #expect(OutputRow.ago(now.addingTimeInterval(-7200), now: now) == "2h")
         #expect(OutputRow.ago(now.addingTimeInterval(-3 * 86400), now: now) == "3d")
     }
+
+    @Test func titledInMarkdown() {
+        let text = """
+        See [**eBay 11451-29900 listing**](https://www.ebay.com/itm/186398273026), [here](https://x.dev/a1b2c3d4e5f6), \
+        [https://y.dev/z](https://y.dev/z), [#9](https://github.com/acme/app/pull/9) and https://plain.dev/q.
+        """
+        let found = AgentOutput.links(in: text, at: nil) { $0 == "https://plain.dev/q" ? "From a search" : nil }
+        let titles = Dictionary(found.map { ($0.target, $0.title ?? "-") }) { first, _ in first }
+        #expect(titles == [
+            "https://www.ebay.com/itm/186398273026": "eBay 11451-29900 listing",
+            "https://x.dev/a1b2c3d4e5f6": "-",
+            "https://y.dev/z": "-",
+            "https://github.com/acme/app/pull/9": "-",
+            "https://plain.dev/q": "From a search",
+        ], "\"here\" or a web address is no title, and a pull request keeps its own way of being shown")
+    }
+
+    @Test(arguments: [
+        "https://code.claude.com/docs/en/setup",
+        "https://docs.brew.sh/Acceptable-Casks",
+        "https://jupacolectivos.blogspot.com/2014/06/fotos-de-colectivos-transp-nueva.html",
+        "https://es.wikipedia.org/wiki/L%C3%ADnea_80",
+        "https://yumbo-jp.com/en/catalog/motorcycle/suzuki/ts185",
+        "https://example.com/search?q=swift+concurrency",
+        "https://example.com",
+    ])
+    func readable(_ url: String) {
+        #expect(AgentOutput.isReadable(URL(string: url)!))
+    }
+
+    @Test(arguments: [
+        "http://abc.com/12398798asf-ashfkaskhjf-akskljs",
+        "https://www.ebay.com/itm/186398273026",
+        "https://www.cmsnl.com/suzuki-ts185-1978-c-usa-e03_model35030/partslist/BLCK0006.html",
+        "https://drive.example.com/file/d/1aBcD2eFgH3iJkL4mNoP5qRsT6uV/view",
+        "https://example.com/view?id=550e8400-e29b-41d4-a716-446655440000",
+    ])
+    func machineMade(_ url: String) {
+        #expect(!AgentOutput.isReadable(URL(string: url)!))
+    }
+
+    @Test func describedByTitle() {
+        var link = AgentOutput(kind: .link, target: "https://www.ebay.com/itm/186398273026")
+        #expect(OutputRow.describe(link) == ("ebay.com", "/itm/186398273026"), "no title: as before")
+        link.title = "eBay listing"
+        #expect(OutputRow.describe(link) == ("eBay listing", "ebay.com"))
+        let docs = AgentOutput(kind: .link, target: "https://docs.brew.sh/Acceptable-Casks", title: "Acceptable Casks")
+        #expect(OutputRow.describe(docs) == ("docs.brew.sh", "/Acceptable-Casks"), "a readable address is shown as it is")
+    }
 }
 
 /// Lines shaped as Claude Code 2.1 writes them, cut down to what is read.
@@ -108,6 +157,21 @@ import Testing
             #expect(reading.outputs.first?.kind == .pullRequest, "newest first")
             #expect(!reading.catchingUp)
             #expect(reading.missing.contains("/work/app/gen.txt"))
+        }
+    }
+
+    @Test func titlesFromASearch() throws {
+        try Scratch.folder { folder in
+            let file = folder + "/s.jsonl"
+            let search = user(["query": "q", "searchCount": 1, "durationSeconds": 1, "results": [
+                ["tool_use_id": "s1", "content": [["title": "Cover, Clutch Release", "url": "https://parts.example.com/p/11451293010"]]],
+                "A summary in words.",
+            ]])
+            let reply = assistant([["type": "text", "text": "It is https://parts.example.com/p/11451293010."]], at: "2026-12-01T10:05:00.000Z")
+            Scratch.write(search + "\n" + reply + "\n", to: file)
+            let link = try #require(Outputs.read([file], spec: spec).outputs.first)
+            #expect(link.title == "Cover, Clutch Release")
+            #expect(OutputRow.describe(link) == ("Cover, Clutch Release", "parts.example.com"))
         }
     }
 
