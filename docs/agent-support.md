@@ -4,21 +4,21 @@ The one place that says, agent by agent, what Manija can do with it. Each
 column is a table in the code; adding an agent to a column is one more entry
 there, and one more mark here in the same change.
 
-| Agent | Recognized, with status | Mode | Sub-agents | Resume | Usage |
-| --- | :---: | :---: | :---: | :---: | :---: |
-| Claude Code | yes | yes | yes | yes | yes |
-| Codex | yes ¹ | yes ¹ | yes ¹ | yes ¹ | yes ² |
-| Pi | yes ¹ | yes ¹ | yes ¹ | yes ¹ | – |
-| OpenCode | yes ¹ | yes ¹ | yes ¹ | yes ¹ | – |
-| Cursor Agent | yes | – | – | yes | – |
-| Gemini CLI | yes | – | – | – | – |
-| Amp | yes | – | – | – | – |
-| Copilot CLI | yes | – | – | – | – |
-| Aider | yes | – | – | – | – |
-| Droid | yes | – | – | – | – |
-| Qwen Code | yes | – | – | – | – |
-| Goose | yes | – | – | – | – |
-| Crush | yes | – | – | – | – |
+| Agent | Recognized, with status | Mode | Sub-agents | Resume | Usage | Outputs |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Claude Code | yes | yes | yes | yes | yes | yes |
+| Codex | yes ¹ | yes ¹ | yes ¹ | yes ¹ | yes ² | – |
+| Pi | yes ¹ | yes ¹ | yes ¹ | yes ¹ | – | – |
+| OpenCode | yes ¹ | yes ¹ | yes ¹ | yes ¹ | – | – |
+| Cursor Agent | yes | – | – | yes | – | – |
+| Gemini CLI | yes | – | – | – | – | – |
+| Amp | yes | – | – | – | – | – |
+| Copilot CLI | yes | – | – | – | – | – |
+| Aider | yes | – | – | – | – | – |
+| Droid | yes | – | – | – | – | – |
+| Qwen Code | yes | – | – | – | – | – |
+| Goose | yes | – | – | – | – | – |
+| Crush | yes | – | – | – | – | – |
 
 ¹ Checked against Codex 0.172.0, OpenCode 2.3.0 and Pi 1.5.2 run in a
 terminal outside the app: what their screens show, the files they write and
@@ -33,9 +33,11 @@ What is unverified, and every other limit, is in [gaps.md](gaps.md).
 | Sub-agents | `SubAgentSpec.all` in `Sources/Manija/SubAgents.swift` | where its running sub-agents are recorded, and how a person has it show one |
 | Resume | `ResumeSpec.all` in `Sources/Manija/Resume.swift` | where its sessions are, how the running one is found, where it says it works, what resumes it |
 | Usage | `UsageSpec.all` in `Sources/Manija/Usage.swift` | who the account is, where its plan's limits are read, and the variables that mean it is not on its plan |
+| Outputs | `OutputsSpec.all` in `Sources/Manija/Outputs.swift` | which lines of its conversation are worth parsing, what each holds, and the files besides the session's own that belong to it |
 
 Each table is keyed by the agent's constant (`Agent.claudeCode`, `Agent.codex`
-and so on), not by a name in quotes. Sub-agents, Resume and Usage also need the
+and so on), not by a name in quotes. Outputs also need the agent's Resume
+entry, which finds the session's file. Sub-agents, Resume and Usage also need the
 agent's entry in `AgentConfig.all` (`Sources/Manija/Agents.swift`): the
 variable that moves its configuration, where that is otherwise, and the
 prefixes of its settings. `swift test` fails when a table and the marks above,
@@ -119,3 +121,39 @@ agent's stored login can ask.
 
 With "Show usage in the Agents tab" off in Settings (⌘,) the card is gone
 and nothing above is read or asked.
+
+## Outputs
+
+The Outputs tab of the right panel lists what the agent in the terminal you
+are in has made and pointed at in its current conversation: pull requests,
+published artifacts, files it changed, links, and files it read. A link opens
+in the browser; a file opens, and its folder button or menu shows it in
+Finder. A conversation is found as for resuming it, and read from where the
+last look stopped, at most 8 MB a look, parsing only the lines that can hold
+an output. Only while the tab is showing.
+
+Code it changed in a repository is left out, as the Git tab's to show, and
+counted under a "Code" heading, a line per repository it worked in
+("billing-api · 12 files changed"; a click, or its branch button on hover,
+has the Git tab show that repository; two of one name show the folder
+above). The Git tab lists every repository the agent changed a file in that
+git does not ignore, code or not (`OutputsReading.repositories`), after the
+terminal's own, to pick from its header. Code is a file
+in a work tree that git does not ignore, of a type that is not content
+(`CodeChanges` in `Sources/Manija/Outputs.swift`): one whose extension has
+a source-code type, or a type the system does not know or that is not text
+to read, a picture, a film, a PDF, a document, a spreadsheet, a slide deck,
+a 3D model or an archive. So a Markdown file or a picture in a repository
+stays an output, and so does anything git ignores, such as build output, or
+that is in no repository.
+
+Then the files it read of anyone else's, and last the
+agent's own files, under "Agent": what it changed or read in its
+configuration folder (Claude Code's plans and memory) or in a folder its
+conversation names as its own (Claude Code's scratchpad, from the
+`scratchpadDirectory` of its `environment` record). Every section folds under its
+heading; these two start closed, the rest open.
+
+| Agent | Read from | What is taken |
+| --- | --- | --- |
+| Claude Code | its `<session>.jsonl` and its sub-agents' `<session>/subagents/agent-*.jsonl` | pull requests from `pr-link` and Bash's `gitOperation`; files changed from Write and Edit results (`structuredPatch`) and Bash's `bashEditDiff`; files read from Read calls; links from WebFetch calls and from what it says; artifacts, with their titles, from the results of calls that publish one: the Artifact tool's `url` and `title`, or the JSON an artifacts MCP server answers with; failing those, the `claude.ai/artifact/` links in them |

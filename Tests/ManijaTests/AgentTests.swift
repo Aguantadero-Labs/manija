@@ -58,9 +58,14 @@ import Testing
         for agent in needing { #expect(AgentConfig.all[agent] != nil, "\(agent.name) has no AgentConfig") }
         let known = Set(Agent.known)
         for keys in [AgentConfig.all.keys.map { $0 }, ModeSpec.all.keys.map { $0 }, ResumeSpec.all.keys.map { $0 },
-                     SubAgentSpec.all.keys.map { $0 }, UsageSpec.all.keys.map { $0 }] {
+                     SubAgentSpec.all.keys.map { $0 }, UsageSpec.all.keys.map { $0 }, OutputsSpec.all.keys.map { $0 }] {
             #expect(Set(keys).isSubset(of: known))
         }
+    }
+
+    /// Outputs are read from the session resuming finds.
+    @Test func outputsHaveTheirSessionsFile() {
+        for agent in OutputsSpec.all.keys { #expect(ResumeSpec.all[agent] != nil, "\(agent.name) has no ResumeSpec") }
     }
 
     /// The table in docs/agent-support.md says what the code does.
@@ -76,7 +81,7 @@ import Testing
         #expect(Set(listed.keys) == Set(Agent.known.map(\.name)))
         for agent in Agent.known {
             let code = [true, ModeSpec.all[agent] != nil, SubAgentSpec.all[agent] != nil,
-                        ResumeSpec.all[agent] != nil, UsageSpec.all[agent] != nil]
+                        ResumeSpec.all[agent] != nil, UsageSpec.all[agent] != nil, OutputsSpec.all[agent] != nil]
             #expect(listed[agent.name] == code, "docs/agent-support.md disagrees about \(agent.name)")
         }
     }
@@ -93,6 +98,7 @@ import Testing
         #expect(listed("Sub-agents") == Set(SubAgentSpec.all.keys.map(\.name)))
         #expect(listed("Resume") == Set(ResumeSpec.all.keys.map(\.name)))
         #expect(listed("Usage") == Set(UsageSpec.all.keys.map(\.name)))
+        #expect(listed("Outputs") == Set(OutputsSpec.all.keys.map(\.name)))
     }
 }
 

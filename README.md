@@ -104,7 +104,7 @@ their window's color. Return takes you there. It looks only at the names and
 titles Manija already shows, never at your agents' sessions or what's on a
 terminal's screen.
 
-## Processes and Git
+## Processes, Outputs and Git
 
 ![A Manija window with the Processes tab open in the right panel, listing the programs running in the window's terminals with their command lines and how long each has run](site/img/processes.png)
 
@@ -114,9 +114,17 @@ terminal.
 
 ![A Manija window with the Git tab open in the right panel: the branch, and the staged and changed files with the lines added and removed in each](site/img/git.png)
 
+The Outputs tab shows what the agent in the terminal you're in has made and
+pointed at: pull requests, published artifacts, changed files, links, and
+files it read. Code it changed in your repo is left to the Git tab, but docs,
+images and reports stay. Click a link to open it, a file to open it, or the
+folder button to show it in Finder. Click a heading to fold its section.
+Claude Code for now.
+
 The Git tab shows the repo of the terminal you're in: branch, ahead and
 behind, staged and changed files with line counts. Click a file to see its
-diff. It's read-only.
+diff. If the agent there changed other repos too, pick them from the
+header. The folder button on hover opens the repo in Finder. It's read-only.
 
 ## And the terminal itself
 
@@ -140,6 +148,7 @@ Copilot CLI, Aider, Droid, Qwen Code, Goose, Crush and Pi.
 | Sub-agents | Claude Code, Codex, OpenCode, Pi |
 | Resume | Claude Code, Codex, Pi, OpenCode, Cursor Agent |
 | Usage | Claude Code, Codex |
+| Outputs | Claude Code |
 
 [docs/agent-support.md](docs/agent-support.md) has the full table, agent by
 agent, and what hasn't been seen in the app yet.

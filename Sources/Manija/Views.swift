@@ -865,6 +865,7 @@ struct RightPanel: View {
             switch store.panelTab {
             case .agents: AgentList(store: store)
             case .processes: ProcessList(store: store)
+            case .outputs: OutputsPanel(store: store)
             case .git: GitPanel(store: store)
             }
         }

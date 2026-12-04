@@ -506,12 +506,13 @@ struct RunningProcess: Equatable {
 
 /// What the right panel lists.
 enum PanelTab: String, CaseIterable {
-    case agents, processes, git
+    case agents, processes, outputs, git
 
     var title: String {
         switch self {
         case .agents: "Agents"
         case .processes: "Processes"
+        case .outputs: "Outputs"
         case .git: "Git"
         }
     }
@@ -520,6 +521,7 @@ enum PanelTab: String, CaseIterable {
         switch self {
         case .agents: "sparkles"
         case .processes: "gearshape"
+        case .outputs: "tray.full"
         case .git: "arrow.triangle.branch"
         }
     }
@@ -922,6 +924,10 @@ final class WindowState: Identifiable {
     var panelShown = false
     var panelWidth = Theme.panelWidth
     var panelTab = PanelTab.agents
+    /// The repository the Git tab shows, by its root, when one other than
+    /// the terminal's was picked there or from the Outputs tab, and the
+    /// terminal it was picked for: any other starts at its own. Not saved.
+    var gitRepository: (terminal: UUID, root: String)?
     /// Whether Command is being held in this window: the spaces then show
     /// the number that goes with it. Not saved.
     var shortcutHints = false

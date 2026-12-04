@@ -51,6 +51,25 @@ enum Git {
         return (result.status, String(decoding: result.output, as: UTF8.self))
     }
 
+    /// The ones among `paths`, relative to the work tree's top folder
+    /// `root`, that git ignores; nil when git could not say. A tracked file
+    /// is never among them, whatever the ignore rules say. Relative, as an
+    /// absolute path reached through a link (`/var`, `/tmp`) is outside the
+    /// repository to git, which knows it by its real path.
+    static func ignored(_ paths: [String], in root: String) -> Set<String>? {
+        var found: Set<String> = []
+        for start in stride(from: 0, to: paths.count, by: 100) {
+            let batch = Array(paths[start ..< min(start + 100, paths.count)])
+            // 0: some are ignored, 1: none is. One a line: `-z` needs
+            // the paths on its input, which `run` gives none. A name with a
+            // quote, a backslash or a control character in it comes back
+            // quoted, matches nothing, and is taken as not ignored.
+            guard let result = run(["check-ignore", "--"] + batch, in: root), result.status <= 1 else { return nil }
+            found.formUnion(result.output.split(separator: "\n").map(String.init))
+        }
+        return found
+    }
+
     /// The options every diff is taken with: git's own diff of the text as
     /// it is, never a program the repository names.
     private static let plainDiff = ["--no-ext-diff", "--no-textconv"]
@@ -171,14 +190,21 @@ enum Worktree {
     /// has a `.git` folder, saying "gitdir: <repository>/worktrees/<name>".
     /// A submodule's `.git` file points into `modules/` instead.
     static func mainFolder(of folder: String) -> String? {
-        var here = (folder as NSString).standardizingPath
+        guard let top = top(of: folder) else { return nil }
+        let dotGit = (top as NSString).appendingPathComponent(".git")
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: dotGit, isDirectory: &isFolder), !isFolder.boolValue,
+              let text = try? String(contentsOfFile: dotGit, encoding: .utf8) else { return nil }
+        return mainFolder(gitFile: text, in: top)
+    }
+
+    /// The top folder of the work tree `path` is in, a main folder, a
+    /// worktree or a submodule: the nearest folder up from it with a `.git`,
+    /// folder or file. Nil when it is in none.
+    static func top(of path: String) -> String? {
+        var here = (path as NSString).standardizingPath
         while true {
-            let dotGit = (here as NSString).appendingPathComponent(".git")
-            var isFolder: ObjCBool = false
-            if FileManager.default.fileExists(atPath: dotGit, isDirectory: &isFolder) {
-                guard !isFolder.boolValue, let text = try? String(contentsOfFile: dotGit, encoding: .utf8) else { return nil }
-                return mainFolder(gitFile: text, in: here)
-            }
+            if FileManager.default.fileExists(atPath: (here as NSString).appendingPathComponent(".git")) { return here }
             let up = (here as NSString).deletingLastPathComponent
             if up == here || up.isEmpty { return nil }
             here = up
@@ -207,36 +233,44 @@ enum Worktree {
 // MARK: - Panel
 
 /// The Git tab: the repository of the terminal that has the keyboard, its
-/// branch and its changed files. A file opens to its diff in place.
+/// branch and its changed files. A file opens to its diff in place. Every
+/// other repository its agent changed a file in can be picked instead, from
+/// the header.
 struct GitPanel: View {
     @Environment(\.theme) private var theme
     let store: WindowState
-    @State private var state: GitState?
-    @State private var folder = ""
+    /// The terminal's repository first, when it is in one.
+    @State private var states: [GitState] = []
+    /// The terminal's folder, when it is in no repository.
+    @State private var outside: String?
     @State private var loaded = false
+    /// Files open to their diff, by `key`.
     @State private var open: Set<String> = []
     @State private var diffs: [String: [String]] = [:]
+    @State private var choosing = false
+    @State private var headerHovered = false
 
     var body: some View {
         Group {
-            if let state {
+            if !states.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        header(state)
-                        if state.staged.isEmpty, state.changes.isEmpty {
-                            Text("Nothing changed")
-                                .font(.system(size: 12))
+                        if let outside {
+                            Text("\(shortPath(outside)) is not a git repository")
+                                .font(.system(size: 11.5))
                                 .foregroundStyle(theme.dim)
+                                .lineLimit(1)
+                                .truncationMode(.head)
                                 .padding(.horizontal, 9)
-                                .padding(.top, 10)
+                                .padding(.bottom, 6)
                         }
-                        section("Staged", state.staged, in: state)
-                        section("Changes", state.changes, in: state)
+                        let picked = store.gitRepository.flatMap { $0.terminal == store.activeSpace?.activeTerminalID ? $0.root : nil }
+                        repository(states.first { picked.map(Outputs.plain) == Outputs.plain($0.root) } ?? states[0])
                     }
                     .padding(8)
                 }
             } else if loaded {
-                PanelEmpty(symbol: "arrow.triangle.branch", title: "Not a git repository", hint: shortPath(folder))
+                PanelEmpty(symbol: "arrow.triangle.branch", title: "Not a git repository", hint: outside.map { shortPath($0) } ?? "")
             } else {
                 Color.clear
             }
@@ -251,38 +285,117 @@ struct GitPanel: View {
         }
     }
 
+    @ViewBuilder
+    private func repository(_ state: GitState) -> some View {
+        Group {
+            if states.count > 1 {
+                selector(state)
+            } else {
+                header(state)
+            }
+        }
+        // The folder mark over the header, not in it: in the selector it
+        // would be a button inside a button.
+        .overlay(alignment: .topTrailing) {
+            if headerHovered {
+                FolderButton(help: "Open in Finder") { openFolder(state.root) }
+                    .padding(.top, 4)
+                    .padding(.trailing, states.count > 1 ? 25 : 5)
+            }
+        }
+        .onHover { headerHovered = $0 }
+        .contextMenu {
+            Button("Open in Finder") { openFolder(state.root) }
+            Button("Copy Path") { copyText(state.root) }
+        }
+        if state.staged.isEmpty, state.changes.isEmpty {
+            Text("Nothing changed")
+                .font(.system(size: 12))
+                .foregroundStyle(theme.dim)
+                .padding(.horizontal, 9)
+                .padding(.top, 10)
+        }
+        section("Staged", state.staged, in: state)
+        section("Changes", state.changes, in: state)
+    }
+
+    /// The header as a selector: a click lists the repositories to pick from.
+    private func selector(_ state: GitState) -> some View {
+        Button { choosing.toggle() } label: {
+            HStack(alignment: .top, spacing: 4) {
+                header(state)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(theme.dim)
+                    .padding(.top, 9)
+                    .padding(.trailing, 9)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(GitHeaderStyle())
+        .help("\(states.count) repositories: the terminal's and those its agent changed")
+        .popover(isPresented: $choosing, arrowEdge: .bottom) {
+            RepositoryChoices(states: states, selected: state.root) { root in
+                if let terminal = store.activeSpace?.activeTerminalID { store.gitRepository = (terminal, root) }
+                choosing = false
+            }
+        }
+    }
+
+    /// A file of a repository, told apart from one at the same path in another.
+    nonisolated private static func key(_ file: GitFile, in state: GitState) -> String { state.root + "\n" + file.id }
+
     private func refresh() async {
         guard let terminal = store.activeSpace?.activeTerminal else {
-            state = nil
+            states = []
+            outside = nil
             loaded = true
             return
         }
         let folder = terminal.workingFolder
+        let process = terminal.agentProcess
         let wanted = open
-        let (next, shown) = await Task.detached { () -> (GitState?, [String: [String]]) in
-            guard let state = Git.state(of: folder) else { return (nil, [:]) }
+        let (next, shown) = await Task.detached { () -> ([GitState], [String: [String]]) in
+            let involved = process.flatMap { Outputs.read(agent: $0.agent, pid: $0.pid) }?.repositories ?? []
+            let states = Self.repositories(of: folder, involved: involved)
             var shown: [String: [String]] = [:]
-            for file in state.staged + state.changes where wanted.contains(file.id) {
-                shown[file.id] = Git.diff(of: file, in: state.root)
+            for state in states {
+                for file in state.staged + state.changes where wanted.contains(Self.key(file, in: state)) {
+                    shown[Self.key(file, in: state)] = Git.diff(of: file, in: state.root)
+                }
             }
-            return (state, shown)
+            return (states, shown)
         }.value
         guard !Task.isCancelled else { return }
-        self.folder = folder
         loaded = true
-        if next != state { state = next }
+        let isOutside = next.first.map { !Outputs.path(folder, isIn: $0.root) } ?? true
+        if outside != (isOutside ? folder : nil) { outside = isOutside ? folder : nil }
+        if next != states { states = next }
         if shown != diffs { diffs = shown }
     }
 
+    /// The repository `folder` is in, then the others among `involved`
+    /// (the ones its agent changed a file in, `OutputsReading.repositories`)
+    /// by name, each once. Runs git, so off the main thread.
+    nonisolated static func repositories(of folder: String, involved: Set<String>) -> [GitState] {
+        var states = Git.state(of: folder).map { [$0] } ?? []
+        let others = involved.sorted { (($0 as NSString).lastPathComponent, $0) < (($1 as NSString).lastPathComponent, $1) }
+        for top in others where !states.contains(where: { Outputs.plain($0.root) == Outputs.plain(top) }) {
+            if let state = Git.state(of: top), !states.contains(where: { $0.root == state.root }) { states.append(state) }
+        }
+        return states
+    }
+
     private func toggle(_ file: GitFile, in state: GitState) {
-        if open.remove(file.id) != nil {
-            diffs[file.id] = nil
+        let key = Self.key(file, in: state)
+        if open.remove(key) != nil {
+            diffs[key] = nil
             return
         }
-        open.insert(file.id)
+        open.insert(key)
         Task {
             let lines = await Task.detached { Git.diff(of: file, in: state.root) }.value
-            if open.contains(file.id) { diffs[file.id] = lines }
+            if open.contains(key) { diffs[key] = lines }
         }
     }
 
@@ -332,11 +445,105 @@ struct GitPanel: View {
             .padding(.top, 12)
             .padding(.bottom, 4)
             ForEach(files) { file in
-                GitFileRow(file: file, open: open.contains(file.id)) { toggle(file, in: state) }
-                if open.contains(file.id), let lines = diffs[file.id] {
+                let key = Self.key(file, in: state)
+                GitFileRow(file: file, open: open.contains(key)) { toggle(file, in: state) }
+                if open.contains(key), let lines = diffs[key] {
                     GitDiff(lines: lines)
                 }
             }
+        }
+    }
+}
+
+/// The Git tab's header as a button: the hover tone of a row, nothing else.
+struct GitHeaderStyle: ButtonStyle {
+    @Environment(\.theme) private var theme
+    @State private var hovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(hovered || configuration.isPressed ? theme.hover : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .onHover { hovered = $0 }
+    }
+}
+
+/// The repositories the Git tab can show, to pick one: each by its name,
+/// branch, folder and how many files changed in it.
+struct RepositoryChoices: View {
+    @Environment(\.theme) private var theme
+    let states: [GitState]
+    let selected: String
+    let pick: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(states, id: \.root) { state in
+                RepositoryChoice(state: state, selected: state.root == selected) { pick(state.root) }
+            }
+        }
+        .padding(6)
+        .frame(width: 300)
+        .background(theme.chrome)
+    }
+}
+
+struct RepositoryChoice: View {
+    @Environment(\.theme) private var theme
+    let state: GitState
+    let selected: Bool
+    let pick: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        let changed = Set((state.staged + state.changes).map(\.path)).count
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "checkmark")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(theme.muted)
+                .opacity(selected ? 1 : 0)
+                .frame(width: 12)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text((state.root as NSString).lastPathComponent)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(theme.foreground)
+                        .lineLimit(1)
+                    Text(state.branch)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(theme.muted)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 4)
+                    Text(changed == 0 ? "clean" : "\(changed) changed")
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(theme.dim)
+                        // The folder mark in its place while the pointer is
+                        // on the row, over it so the row keeps its height.
+                        .opacity(hovered ? 0 : 1)
+                        .overlay(alignment: .trailing) {
+                            if hovered {
+                                FolderButton(help: "Open in Finder") { openFolder(state.root) }
+                                    .padding(.trailing, -4)
+                            }
+                        }
+                }
+                Text(shortPath(state.root))
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.dim)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(hovered ? theme.hover : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: pick)
+        .onHover { hovered = $0 }
+        .contextMenu {
+            Button("Open in Finder") { openFolder(state.root) }
+            Button("Copy Path") { copyText(state.root) }
         }
     }
 }
