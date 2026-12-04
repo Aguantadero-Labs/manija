@@ -8,7 +8,8 @@ enum Theme {
 
     static let sidebarWidth: CGFloat = 268
     static let sidebarMinWidth: CGFloat = 180
-    static let panelWidth: CGFloat = 280
+    /// Wide enough for every panel tab with its name and a two-digit count.
+    static let panelWidth: CGFloat = 400
     static let panelMinWidth: CGFloat = 200
     /// The most of the window's width the sidebar, or the right panel, can
     /// be dragged to take.

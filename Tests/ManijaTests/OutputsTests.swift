@@ -49,6 +49,55 @@ import Testing
         #expect(OutputRow.ago(now.addingTimeInterval(-7200), now: now) == "2h")
         #expect(OutputRow.ago(now.addingTimeInterval(-3 * 86400), now: now) == "3d")
     }
+
+    @Test func titledInMarkdown() {
+        let text = """
+        See [**eBay 11451-29900 listing**](https://www.ebay.com/itm/186398273026), [here](https://x.dev/a1b2c3d4e5f6), \
+        [https://y.dev/z](https://y.dev/z), [#9](https://github.com/acme/app/pull/9) and https://plain.dev/q.
+        """
+        let found = AgentOutput.links(in: text, at: nil) { $0 == "https://plain.dev/q" ? "From a search" : nil }
+        let titles = Dictionary(found.map { ($0.target, $0.title ?? "-") }) { first, _ in first }
+        #expect(titles == [
+            "https://www.ebay.com/itm/186398273026": "eBay 11451-29900 listing",
+            "https://x.dev/a1b2c3d4e5f6": "-",
+            "https://y.dev/z": "-",
+            "https://github.com/acme/app/pull/9": "-",
+            "https://plain.dev/q": "From a search",
+        ], "\"here\" or a web address is no title, and a pull request keeps its own way of being shown")
+    }
+
+    @Test(arguments: [
+        "https://code.claude.com/docs/en/setup",
+        "https://docs.brew.sh/Acceptable-Casks",
+        "https://jupacolectivos.blogspot.com/2014/06/fotos-de-colectivos-transp-nueva.html",
+        "https://es.wikipedia.org/wiki/L%C3%ADnea_80",
+        "https://yumbo-jp.com/en/catalog/motorcycle/suzuki/ts185",
+        "https://example.com/search?q=swift+concurrency",
+        "https://example.com",
+    ])
+    func readable(_ url: String) {
+        #expect(AgentOutput.isReadable(URL(string: url)!))
+    }
+
+    @Test(arguments: [
+        "http://abc.com/12398798asf-ashfkaskhjf-akskljs",
+        "https://www.ebay.com/itm/186398273026",
+        "https://www.cmsnl.com/suzuki-ts185-1978-c-usa-e03_model35030/partslist/BLCK0006.html",
+        "https://drive.example.com/file/d/1aBcD2eFgH3iJkL4mNoP5qRsT6uV/view",
+        "https://example.com/view?id=550e8400-e29b-41d4-a716-446655440000",
+    ])
+    func machineMade(_ url: String) {
+        #expect(!AgentOutput.isReadable(URL(string: url)!))
+    }
+
+    @Test func describedByTitle() {
+        var link = AgentOutput(kind: .link, target: "https://www.ebay.com/itm/186398273026")
+        #expect(OutputRow.describe(link) == ("ebay.com", "/itm/186398273026"), "no title: as before")
+        link.title = "eBay listing"
+        #expect(OutputRow.describe(link) == ("eBay listing", "ebay.com"))
+        let docs = AgentOutput(kind: .link, target: "https://docs.brew.sh/Acceptable-Casks", title: "Acceptable Casks")
+        #expect(OutputRow.describe(docs) == ("docs.brew.sh", "/Acceptable-Casks"), "a readable address is shown as it is")
+    }
 }
 
 /// Lines shaped as Claude Code 2.1 writes them, cut down to what is read.
@@ -81,7 +130,7 @@ import Testing
             ]),
             user(["type": "update", "filePath": "/work/app/src/main.swift", "structuredPatch": [], "originalFile": "x"]),
             user(["stdout": "", "bashEditDiff": ["files": [["filePath": "/work/app/gen.txt", "hunks": []]], "moreFiles": 0]]),
-            user(["stdout": "", "gitOperation": ["pr": ["number": 4, "url": "https://github.com/acme/app/pull/4", "action": "created"]]]),
+            user(["stdout": "https://github.com/acme/app/pull/4\n", "gitOperation": ["pr": ["number": 4, "url": "https://github.com/acme/app/pull/4", "action": "created"]]]),
             user(["stdout": "a link in output: https://not-an-output.example.com"],
                  content: [["type": "tool_result", "tool_use_id": "t9", "content": "Published https://claude.ai/artifact/Xyz789 for you."]]),
             user(["stdout": "https://claude.ai/artifact/Grepped1"],
@@ -108,6 +157,85 @@ import Testing
             #expect(reading.outputs.first?.kind == .pullRequest, "newest first")
             #expect(!reading.catchingUp)
             #expect(reading.missing.contains("/work/app/gen.txt"))
+        }
+    }
+
+    @Test func titlesFromASearch() throws {
+        try Scratch.folder { folder in
+            let file = folder + "/s.jsonl"
+            let search = user(["query": "q", "searchCount": 1, "durationSeconds": 1, "results": [
+                ["tool_use_id": "s1", "content": [["title": "Cover, Clutch Release", "url": "https://parts.example.com/p/11451293010"]]],
+                "A summary in words.",
+            ]])
+            let reply = assistant([["type": "text", "text": "It is https://parts.example.com/p/11451293010."]], at: "2026-12-01T10:05:00.000Z")
+            Scratch.write(search + "\n" + reply + "\n", to: file)
+            let link = try #require(Outputs.read([file], spec: spec).outputs.first)
+            #expect(link.title == "Cover, Clutch Release")
+            #expect(OutputRow.describe(link) == ("Cover, Clutch Release", "parts.example.com"))
+        }
+    }
+
+    @Test func notFromOtherConversations() throws {
+        try Scratch.folder { folder in
+            let file = folder + "/s.jsonl"
+            let lines = [
+                // It reads another session's conversation, which has a link
+                // and a pull request, and repeats the link; Claude Code takes
+                // the pull request as one the command made. Then it gives a
+                // link of its own.
+                assistant([["type": "tool_use", "id": "q1", "name": "Bash",
+                            "input": ["command": "cd ~/.claude-personal/projects && grep -h 'gh pr create' */*.jsonl"]]]),
+                line(["type": "user", "timestamp": "2026-12-01T10:01:00.000Z",
+                      "toolUseResult": ["stdout": "https://github.com/acme/app/pull/1",
+                                        "gitOperation": ["pr": ["number": 1, "url": "https://github.com/acme/app/pull/1", "action": "created"]]],
+                      "message": ["role": "user", "content": [
+                          ["type": "tool_result", "tool_use_id": "q1",
+                           "content": "[eBay listing](https://www.ebay.com/itm/186398273026)\nhttps://github.com/acme/app/pull/1"],
+                      ]]]),
+                assistant([["type": "text", "text": "That session found https://www.ebay.com/itm/186398273026; see also https://docs.example.com/x."]],
+                          at: "2026-12-01T10:02:00.000Z"),
+                // A command that only mentions `gh pr create` and prints
+                // other pull requests: Claude Code takes the last as made.
+                user(["stdout": "# not gh pr create\nhttps://github.com/acme/app/pull/7\nhttps://github.com/acme/app/pull/8",
+                      "gitOperation": ["pr": ["number": 8, "url": "https://github.com/acme/app/pull/8", "action": "created"]]]),
+                line(["type": "pr-link", "prUrl": "https://github.com/acme/app/pull/8", "prNumber": 8, "timestamp": "2026-12-01T10:03:00.000Z"]),
+                // One it made, printed with words around it, and one it merged.
+                user(["stdout": "PR: https://github.com/acme/app/pull/9\nreviewers-ok",
+                      "gitOperation": ["pr": ["number": 9, "url": "https://github.com/acme/app/pull/9", "action": "created"]]]),
+                user(["stdout": "Merged", "gitOperation": ["pr": ["number": 2, "url": "https://github.com/acme/app/pull/2", "action": "merged"]]]),
+            ]
+            Scratch.write(lines.joined(separator: "\n") + "\n", to: file)
+            let found = Set(Outputs.read([file], spec: spec).outputs.map(\.target))
+            #expect(found == ["https://docs.example.com/x", "https://github.com/acme/app/pull/9", "https://github.com/acme/app/pull/2"])
+        }
+    }
+
+    @Test func readsConversations() {
+        #expect(ClaudeOutputs.readsConversations(["command": "cd ~/.claude-personal/projects && ls"]))
+        #expect(ClaudeOutputs.readsConversations(["file_path": "/Users/u/.claude/projects/-x/abc.jsonl"]))
+        #expect(ClaudeOutputs.readsConversations(["pattern": "ebay", "path": "/Users/u/.claude/sessions"]))
+        #expect(!ClaudeOutputs.readsConversations(["command": "ls ~/.claude/settings.json"]))
+        #expect(!ClaudeOutputs.readsConversations(["command": "cat projects/notes.jsonl"]))
+        #expect(!ClaudeOutputs.readsConversations(["file_path": "/Users/u/.claude/projects/-x/abc/tool-results/b1.txt"]),
+                "a long result of its own, saved aside")
+        #expect(!ClaudeOutputs.readsConversations(["file_path": "/Users/u/.claude/projects/-x/memory/a-fact.md"]))
+        #expect(!ClaudeOutputs.readsConversations(["file_path": "/work/app/.claude/worktrees/w/src/projects/a.swift"]))
+        #expect(!ClaudeOutputs.readsConversations(["file_path": "/work/app/explainer.html",
+                                                    "content": "Conversations are in ~/.claude/projects/<folder>/<id>.jsonl"]),
+                "what it writes is not read")
+    }
+
+    @Test func publishingIsNotQuoting() throws {
+        try Scratch.folder { folder in
+            let file = folder + "/s.jsonl"
+            let lines = [
+                assistant([["type": "tool_use", "id": "p1", "name": "mcp__claude-artifacts__publish_files",
+                            "input": ["files": [["as": "index.html", "path": "/tmp/x/index.html"]], "command": "see ~/.claude/projects"]]]),
+                user(["url": "https://claude.ai/artifact/Pub1", "title": "How it reads ~/.claude/projects"],
+                     content: [["type": "tool_result", "tool_use_id": "p1", "content": "Published https://claude.ai/artifact/Pub1"]]),
+            ]
+            Scratch.write(lines.joined(separator: "\n") + "\n", to: file)
+            #expect(Outputs.read([file], spec: spec).outputs.map(\.target) == ["https://claude.ai/artifact/Pub1"])
         }
     }
 

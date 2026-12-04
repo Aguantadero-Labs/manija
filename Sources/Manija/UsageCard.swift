@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The card at the bottom of the Agents tab: how much of its plan each
+/// The card at the bottom of the right panel, under the Agents tab or
+/// every tab (`Settings.usageInEveryTab`): how much of its plan each
 /// account in the window has used, and when that starts over. It folds down
 /// to one line. While it is on screen its window's accounts are among those
 /// the app reads (`UsageStore`); the card itself reads nothing.

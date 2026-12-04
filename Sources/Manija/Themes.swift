@@ -175,6 +175,21 @@ extension Palette {
 
     static func named(_ id: String?) -> Palette? { all.first { $0.id == id } }
 
+    /// A theme other than `palette`, dark if it is dark and light if it is
+    /// light, picked at random: one no window has yet (`avoiding`, by id)
+    /// while there is one.
+    static func another<G: RandomNumberGenerator>(like palette: Palette, avoiding used: Set<String> = [],
+                                                  using generator: inout G) -> Palette {
+        let kin = all.filter { $0.isDark == palette.isDark && $0.id != palette.id }
+        let unused = kin.filter { !used.contains($0.id) }
+        return (unused.isEmpty ? kin : unused).randomElement(using: &generator) ?? palette
+    }
+
+    static func another(like palette: Palette, avoiding used: Set<String> = []) -> Palette {
+        var generator = SystemRandomNumberGenerator()
+        return another(like: palette, avoiding: used, using: &generator)
+    }
+
     /// A libghostty app in this theme. Each window has its own, since a
     /// terminal takes its colors from its app.
     @MainActor func makeTerminalController() -> TerminalController {

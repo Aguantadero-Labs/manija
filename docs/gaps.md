@@ -282,6 +282,17 @@ screens. What follows from this:
   folders came out as two accounts with their limits, and Codex's were read
   from its files. The card's layout, folding, the switch in Settings and the
   collector stopping when no card is on screen were not exercised.
+- **The usage card can show under every tab of the right panel**, not
+  only Agents ("Show in every tab" in Settings, under "Show plan usage",
+  off by default). It sits under the panel's tabs, not inside one, so it
+  stays put when the tab changes. Not seen in a running app either.
+- **`showUsage` is read under its old name until 0.1.14-alpha.** The
+  setting was renamed `usageShown` in 0.1.4-alpha, so the usage keys share
+  a prefix. `Settings.migrate`, run at launch, moves a value under the old
+  key to the new one (the old key wins, as only an older version or a
+  script writes it). From 0.1.14-alpha on, ten versions later, drop the
+  `showUsage` entry of `Settings.renamed`, and `migrate` with its call at
+  the top of `main.swift`, before `AppDelegate()`, if no entry is left.
 - **Claude Code's limits come from an endpoint that is not documented**
   (`api/oauth/usage`, the one its own `/usage` reads) and from the name its
   Keychain entry happens to have. Either can change with a release; the card
@@ -362,12 +373,6 @@ screens. What follows from this:
 
 ### Right panel
 
-- **At its default width the panel's last tab is out of view.** The panel
-  opens 280 points wide (`Theme.panelWidth`), and Agents, Processes,
-  Outputs and Git with their counts take about 370: Git, and part of
-  Outputs, are reached by scrolling the strip sideways, which nothing
-  hints at. Dragging the panel wider shows them all. The website's pictures
-  are taken with the panel at 400 points.
 - **Processes lists the foreground program only.** A job in the background
   (`&`, Ctrl-Z) is not listed, since the shell is back at its prompt. A shell
   started by hand inside another shows as a process unless it has the shell
@@ -473,19 +478,77 @@ screens. What follows from this:
   GitHub). Claude Code's `pr-link` record names no branch, and the branch
   its lines carry is the session folder's, which was wrong for a pull
   request opened from a worktree. So one opened for another branch of the
-  same repository shows too, and whether it is open, merged or closed is
-  not known.
+  same repository shows too.
+- **Merged pull requests are known only as far as the last fetch.** Both
+  tabs leave out a pull request once it is merged, which they take it to be
+  when the remote's default branch, as the
+  clone last fetched it (`refs/remotes/<remote>/HEAD`, else its `main` or
+  `master`), has the commit GitHub made for it: `Merge pull request #N
+  from ...` or a squash's `... (#N)`, among its newest 5,000 first-parent
+  commits. Nothing is asked of GitHub (`Git.mergedPullRequests`). So one
+  merged since the last fetch or pull is still listed; one merged by
+  rebasing, or squashed with its subject edited to drop the number, always
+  is; and one closed without merging is listed like one still open. So is
+  one merged into a branch other than the default: a stacked pull request
+  merged into the one below it, or one merged into `develop` while the
+  default is `main`, even after `develop` lands. Each repository is looked
+  at again every ten seconds at most, and a log that failed (thirty
+  seconds and more) not until its branch moves. The numbers are taken as
+  the remote's own: a fork whose default branch was
+  synced from its upstream carries the upstream's numbers, so a pull
+  request on the fork with the same number would be wrongly left out. The
+  Outputs tab looks only in the repositories the Git tab shows (the
+  terminal's and those the agent changed a file in), so a pull request on
+  a repository with no clone among them is always listed.
 - **The Git tab's latest pull request comes from the end of the
-  conversation.** Claude Code writes its `pr-link` record again on later
-  turns, so the tab reads back from the end of the file until it finds one
-  (at most 4 MB), then only what is added (`LatestLog`): a few milliseconds
-  once, however long the conversation, and apart from the rest of the tab.
+  conversation, on trust until the rest is read.** Claude Code writes its
+  `pr-link` record again on later turns, so the tab reads back from the end
+  of the file until it finds one (at most 4 MB), then only what is added
+  (`LatestLog`): a few milliseconds once, however long the conversation.
   Its earlier pull requests, and those only named in the conversation,
   join as the Outputs reading catches up, which takes a few looks for a
-  conversation of tens of megabytes.
+  conversation of tens of megabytes. Once it has, a latest one that reading
+  did not find is dropped (below), so a wrong one can show for those few
+  looks.
+- **A pull request is the conversation's only from a command's result,
+  never from `pr-link`.** Claude Code writes `pr-link` from what it reads
+  off a command's output (`gitOperation`), and keeps writing it every turn:
+  a command whose text mentions `gh pr create` and prints other pull
+  requests' addresses (one reading conversations, say) made it name one it
+  never opened, for good. So the Outputs reading takes the `gitOperation`
+  of the result, and one it says was made only when its address is a line
+  of the output on its own, as `gh pr create` prints it
+  (`ClaudeOutputs.pullRequest`), and only when it is the one pull
+  request's address in that output, and the command did not read
+  conversations (below). A `gh pr create` run with other pull requests'
+  addresses printed in the same output is not listed.
+- **Links the agent repeats from other conversations are left out.** An
+  agent that reads conversation files (working on this app, say) and
+  quotes a link from one would list another session's link as its own.
+  A tool call whose command, path or pattern names Claude Code's folder
+  for them (`/.claude…` followed by `/projects`, `/sessions` or `.jsonl`,
+  but not its own `tool-results`, `memory` or a `.claude/worktrees` folder;
+  never a publishing call; `ClaudeOutputs.readsConversations`) has the
+  links in its result kept aside, and the agent's text giving one of them
+  later is not taken as an output. A configuration folder named without `.claude` is not seen; a
+  link of the agent's own that it also read there is left out; and links
+  a sub-agent read there and put in its report, which the main agent then
+  repeats, are still listed.
 - **Sections folded in the Outputs tab are not kept.** They start as they
   always do (Read and Agent closed, the rest open) whenever the terminal in
   front changes, the same as "Show all".
+- **A link is shown by its title only when its address reads as ids.**
+  The title is the one the conversation gives it, nothing is asked of the
+  site: the words of a Markdown link, `[title](url)`, in what the agent
+  wrote (the latest it gave, which a later bare mention keeps), else the
+  page title a web search it ran gave for that address.
+  Whether an address reads as ids is a guess from the words of its path and
+  query (`AgentOutput.isReadable`): a long number, a word of letters and
+  several digits, letters with hardly a vowel, or a very long word. A
+  readable address with a title keeps showing its site and path. A bare
+  link the agent gave with no search behind it has no title, and one
+  given different words in two places shows the latest. A link with
+  parentheses in its address is cut at the first one, title or not.
 - **An artifact's title is the one its conversation was told.** Read from
   the publishing call's result on disk, never asked of claude.ai: a page
   renamed later keeps its old title here, and one published with no title
@@ -1159,6 +1222,12 @@ in `docs/gaps.md` there.
   all of them.
 - **Themes, the sidebar width and the right panel belong to the window**, not
   to the app or the space, and are saved with it.
+- **A new window takes a random theme of the same kind** as the window it
+  was opened from, dark for dark and light for light, one no open window has
+  while there is one (Settings, "Randomize new window theme", on by
+  default): windows opened one after another can be told apart at once.
+  Off, it takes that window's theme. The first window, and windows coming
+  back from a saved state, keep theirs.
 - **The Theme menu shows each theme as a swatch, not one color.** The square
   is the theme's sidebar and bars with a dot of its accent: the accent alone
   would make Dark and Light, and each color's pair, look the same.

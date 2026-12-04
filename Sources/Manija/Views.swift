@@ -843,34 +843,49 @@ struct EmptyState: View {
 struct RightPanel: View {
     @Environment(\.theme) private var theme
     let store: WindowState
+    @AppStorage(Settings.usageShownKey) private var usageShown = true
+    @AppStorage(Settings.usageInEveryTabKey) private var usageInEveryTab = false
 
     var body: some View {
         let terminals = store.spaces.flatMap(\.terminals)
         VStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 3) {
-                    ForEach(PanelTab.allCases, id: \.self) { tab in
-                        PanelTabItem(
-                            tab: tab,
-                            count: tab == .agents ? terminals.filter { $0.agent != nil }.count
-                                : tab == .processes ? terminals.filter { $0.process != nil }.count : 0,
-                            active: tab == store.panelTab,
-                            select: { store.panelTab = tab }
-                        )
+            // Every tab with its name when they fit; narrower, the tabs give
+            // up their names from the right (Git first), down to icons alone.
+            let tabs = PanelTab.allCases
+            ViewThatFits(in: .horizontal) {
+                ForEach(0 ... tabs.count, id: \.self) { iconsOnly in
+                    HStack(spacing: 3) {
+                        ForEach(Array(tabs.enumerated()), id: \.element) { index, tab in
+                            PanelTabItem(
+                                tab: tab,
+                                count: tab == .agents ? terminals.filter { $0.agent != nil }.count
+                                    : tab == .processes ? terminals.filter { $0.process != nil }.count : 0,
+                                active: tab == store.panelTab,
+                                compact: index >= tabs.count - iconsOnly,
+                                select: { store.panelTab = tab }
+                            )
+                        }
                     }
+                    .padding(.horizontal, 10)
                 }
-                .padding(.horizontal, 10)
-                .frame(maxHeight: .infinity)
             }
-            // Nothing to scroll up and down, as in the tab bar.
-            .ignoresSafeArea()
+            .frame(maxWidth: .infinity, alignment: .center)
             .frame(height: Theme.tabBarHeight)
+            .clipped()
             theme.border.frame(height: 1)
             switch store.panelTab {
             case .agents: AgentList(store: store)
             case .processes: ProcessList(store: store)
             case .outputs: OutputsPanel(store: store)
             case .git: GitPanel(store: store)
+            }
+            // Under the tab, not in it: it stays put when the tab changes.
+            // Off in Settings, the card is not there and nothing is read.
+            let accounts = terminals.filter { $0.agent != nil }.compactMap(\.agentAccount).reduce(into: [AgentAccount]()) {
+                if !$0.contains($1) { $0.append($1) }
+            }
+            if usageShown, usageInEveryTab || store.panelTab == .agents, !accounts.isEmpty {
+                UsageCard(window: store.id, accounts: accounts)
             }
         }
         .background(theme.chrome)
@@ -882,6 +897,9 @@ struct PanelTabItem: View {
     let tab: PanelTab
     let count: Int
     let active: Bool
+    /// The icon, and the count, without the name: when the panel is too
+    /// narrow for every tab's name.
+    var compact = false
     let select: () -> Void
     @State private var hovered = false
 
@@ -889,11 +907,13 @@ struct PanelTabItem: View {
         HStack(spacing: 6) {
             Image(systemName: tab.symbol)
                 .font(.system(size: 11))
-                .foregroundStyle(theme.muted)
-            Text(tab.title)
-                .font(.system(size: 12.8))
-                .foregroundStyle(active ? theme.foreground : theme.muted)
-                .lineLimit(1)
+                .foregroundStyle(compact && active ? theme.foreground : theme.muted)
+            if !compact {
+                Text(tab.title)
+                    .font(.system(size: 12.8))
+                    .foregroundStyle(active ? theme.foreground : theme.muted)
+                    .lineLimit(1)
+            }
             if count > 0 {
                 Text("\(count)")
                     .font(.system(size: 11).monospacedDigit())
@@ -907,6 +927,7 @@ struct PanelTabItem: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: select)
         .onHover { hovered = $0 }
+        .help(compact ? tab.title : "")
     }
 }
 
@@ -1032,7 +1053,6 @@ struct ProcessRow: View {
 /// need the person first, each with its sub-agents under it.
 struct AgentList: View {
     let store: WindowState
-    @AppStorage(Settings.showUsageKey) private var showUsage = true
     /// The order on show. It follows the agents' statuses, but not while the
     /// pointer is over the list: a row must not move from under a click.
     @State private var order: [TerminalSession.ID] = []
@@ -1056,17 +1076,7 @@ struct AgentList: View {
         let shown = entries.enumerated()
             .sorted { (place($0.element.terminal.id), $0.offset) < (place($1.element.terminal.id), $1.offset) }
             .map(\.element)
-        // The accounts those agents run under, each once.
-        let accounts = entries.compactMap(\.terminal.agentAccount).reduce(into: [AgentAccount]()) {
-            if !$0.contains($1) { $0.append($1) }
-        }
-        VStack(spacing: 0) {
-            list(entries: entries, shown: shown, ranked: ranked)
-            // Off in Settings, the card is not there and nothing is read.
-            if showUsage, !accounts.isEmpty {
-                UsageCard(window: store.id, accounts: accounts)
-            }
-        }
+        list(entries: entries, shown: shown, ranked: ranked)
     }
 
     @ViewBuilder

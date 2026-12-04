@@ -556,6 +556,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 MainActor.assumeIsolated {
     AgentResume.forgetLaunchingAgent()
     let app = NSApplication.shared
+    // Before anything reads a setting.
+    Settings.migrate()
     let delegate = AppDelegate()
     app.delegate = delegate
     app.setActivationPolicy(.regular)

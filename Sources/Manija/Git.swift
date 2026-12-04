@@ -1,3 +1,4 @@
+import os
 import SwiftUI
 
 /// A file git reports as changed, in the index or in the working tree.
@@ -94,11 +95,106 @@ enum Git {
     /// `gitHubRepository(ofRemote:)`. From its config: nothing is asked of
     /// GitHub.
     static func gitHubRepositories(in root: String) -> Set<String> {
+        Set(gitHubRemotes(in: root).map(\.repository))
+    }
+
+    /// A work tree's remotes on GitHub: each one's name and the repository
+    /// it points at, as `gitHubRepository(ofRemote:)` gives it.
+    static func gitHubRemotes(in root: String) -> [(remote: String, repository: String)] {
         // 1 when it has no remote.
         guard let urls = run(["config", "--get-regexp", "^remote\\..*\\.url$"], in: root), urls.status == 0 else { return [] }
-        return Set(urls.output.split(separator: "\n").compactMap { line in
-            line.split(separator: " ", maxSplits: 1).last.flatMap { gitHubRepository(ofRemote: String($0)) }
-        })
+        return parseRemotes(urls.output)
+    }
+
+    /// `git config --get-regexp '^remote\..*\.url$'`, read: a line each,
+    /// `remote.<name>.url <url>`, the name as it was given.
+    static func parseRemotes(_ output: String) -> [(remote: String, repository: String)] {
+        output.split(separator: "\n").compactMap { line in
+            let parts = line.split(separator: " ", maxSplits: 1)
+            guard parts.count == 2, parts[0].hasPrefix("remote."), parts[0].hasSuffix(".url"),
+                  let repository = gitHubRepository(ofRemote: String(parts[1])) else { return nil }
+            let name = parts[0].dropFirst("remote.".count).dropLast(".url".count)
+            return name.isEmpty ? nil : (String(name), repository)
+        }
+    }
+
+    /// The pull requests that were merged into a work tree's repositories
+    /// on GitHub, as of its last fetch, by their URLs in lower case:
+    /// `https://github.com/owner/name/pull/12`. Read from the default
+    /// branch each remote had then, from the subject GitHub gives the commit
+    /// it lands (`pullRequestNumbers(inSubjects:)`). Nothing is asked of
+    /// GitHub, so one merged since the last fetch is not among them, and
+    /// neither is one merged by rebasing (docs/gaps.md).
+    static func mergedPullRequests(in root: String, fresh: Bool = false) -> Set<String> {
+        // Looked at again every ten seconds at most: the tabs ask every few.
+        if !fresh, let kept = recentlyMerged.withLockUnchecked({ $0[root] }), kept.at.timeIntervalSinceNow > -10 { return kept.merged }
+        var merged: Set<String> = []
+        for (remote, repository) in gitHubRemotes(in: root) {
+            guard let branch = defaultBranch(of: remote, in: root),
+                  let tip = run(["rev-parse", "--verify", "--quiet", branch + "^{commit}"], in: root), tip.status == 0
+            else { continue }
+            let commit = tip.output.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = root + "\n" + branch
+            let numbers: Set<Int>
+            if let kept = landed.withLockUnchecked({ $0[key] }), kept.tip == commit {
+                numbers = kept.numbers
+            } else {
+                // The branch's own line of commits, the newest few thousand:
+                // what landed on it, not what was on the branches merged in.
+                // Signatures unchecked: GitHub signs each merge it makes, and
+                // a config that shows them would check thousands. One that
+                // fails is not tried again until the branch moves.
+                let log = run(["log", "--no-show-signature", "--first-parent", "--max-count=5000", "--format=%s", commit], in: root)
+                numbers = log.map { $0.status == 0 ? pullRequestNumbers(inSubjects: $0.output) : [] } ?? []
+                landed.withLockUnchecked { $0[key] = (commit, numbers) }
+            }
+            merged.formUnion(numbers.map { "https://github.com/\(repository)/pull/\($0)" })
+        }
+        recentlyMerged.withLockUnchecked { all in
+            if all.count > 64 { all.removeAll() }
+            all[root] = (Date(), merged)
+        }
+        return merged
+    }
+
+    /// What `mergedPullRequests(in:)` last gave for each work tree, and when.
+    private static let recentlyMerged = OSAllocatedUnfairLock(initialState: [String: (at: Date, merged: Set<String>)]())
+
+    /// What `mergedPullRequests(in:)` read from each default branch, by
+    /// work tree and branch, with the commit it was at: read again only
+    /// once a fetch moves it.
+    private static let landed = OSAllocatedUnfairLock(initialState: [String: (tip: String, numbers: Set<Int>)]())
+
+    /// The default branch of `remote`, as its last fetch left it: the one
+    /// its `HEAD` points at, set when the repository was cloned, else its
+    /// `main` or its `master`. Nil when it has none of them.
+    static func defaultBranch(of remote: String, in root: String) -> String? {
+        if let head = run(["symbolic-ref", "--quiet", "refs/remotes/\(remote)/HEAD"], in: root), head.status == 0 {
+            let branch = head.output.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !branch.isEmpty { return branch }
+        }
+        return ["main", "master"].map { "refs/remotes/\(remote)/\($0)" }.first {
+            run(["show-ref", "--verify", "--quiet", $0], in: root)?.status == 0
+        }
+    }
+
+    /// The pull requests named in commit subjects, one a line, the way
+    /// GitHub writes them when it merges one: `Merge pull request #12 from
+    /// owner/branch` for a merge commit, `Title of it (#12)` for a squash.
+    static func pullRequestNumbers(inSubjects subjects: String) -> Set<Int> {
+        var numbers: Set<Int> = []
+        for line in subjects.split(separator: "\n") {
+            let subject = line.trimmingCharacters(in: .whitespaces)
+            if subject.hasPrefix("Merge pull request #") {
+                let digits = subject.dropFirst("Merge pull request #".count).prefix { $0.isASCII && $0.isNumber }
+                let rest = subject.dropFirst("Merge pull request #".count + digits.count)
+                if let number = Int(digits), rest.hasPrefix(" from ") { numbers.insert(number) }
+            } else if subject.hasSuffix(")"), let open = subject.range(of: " (#", options: .backwards) {
+                let digits = subject[open.upperBound...].dropLast()
+                if !digits.isEmpty, digits.allSatisfy({ $0.isASCII && $0.isNumber }), let number = Int(digits) { numbers.insert(number) }
+            }
+        }
+        return numbers
     }
 
     /// `owner/name` in lower case for a remote on github.com, in any of the
@@ -291,6 +387,14 @@ struct GitPanel: View {
     /// at once, however long the conversation, and looked for on its own so
     /// the rest of the tab does not wait for it.
     @State private var latestPullRequests: [AgentOutput] = []
+    /// The merged ones among them, by URL in lower case, as far as the
+    /// repositories' last fetch tells (`Git.mergedPullRequests(in:)`): not
+    /// listed, as there is nothing left to do with them.
+    @State private var merged: Set<String> = []
+    /// Whether the Outputs reading has read all of the conversation: the
+    /// latest pull requests, taken on trust from its end, then show only
+    /// if the reading has them too.
+    @State private var caughtUp = false
 
     var body: some View {
         Group {
@@ -320,6 +424,7 @@ struct GitPanel: View {
         // Follows the terminal in front, and looks again every few seconds
         // while the tab is showing.
         .task(id: store.activeSpace?.activeTerminalID) {
+            caughtUp = false
             while !Task.isCancelled {
                 await refresh()
                 try? await Task.sleep(for: .seconds(3))
@@ -340,11 +445,15 @@ struct GitPanel: View {
     }
 
     /// The agent's pull requests on a repository, by its remotes on GitHub,
-    /// newest first: the latest ones and those the reading has, once each.
+    /// newest first: the latest ones and those the reading has, once each,
+    /// but for those merged.
     private func pullRequests(of state: GitState) -> [AgentOutput] {
         var seen: Set<String> = []
-        return (latestPullRequests + pullRequests)
+        let read = Set(pullRequests.map(\.id))
+        let latest = caughtUp ? latestPullRequests.filter { read.contains($0.id) } : latestPullRequests
+        return (latest + pullRequests)
             .filter { $0.gitHubRepository.map(state.gitHub.contains) ?? false }
+            .filter { !merged.contains($0.target.lowercased()) }
             .filter { seen.insert($0.id).inserted }
             .sorted { ($0.at ?? .distantPast, $1.id) > ($1.at ?? .distantPast, $0.id) }
     }
@@ -423,7 +532,7 @@ struct GitPanel: View {
         let folder = terminal.workingFolder
         let process = terminal.agentProcess
         let wanted = open
-        let (next, shown, requests) = await Task.detached { () -> ([GitState], [String: [String]], [AgentOutput]) in
+        let (next, shown, requests, landed, done) = await Task.detached { () -> ([GitState], [String: [String]], [AgentOutput], Set<String>, Bool) in
             let reading = process.flatMap { Outputs.read(agent: $0.agent, pid: $0.pid) }
             let states = Self.repositories(of: folder, involved: reading?.repositories ?? [])
             var shown: [String: [String]] = [:]
@@ -432,7 +541,13 @@ struct GitPanel: View {
                     shown[Self.key(file, in: state)] = Git.diff(of: file, in: state.root)
                 }
             }
-            return (states, shown, reading?.outputs.filter { $0.kind == .pullRequest } ?? [])
+            let requests = reading?.outputs.filter { $0.kind == .pullRequest } ?? []
+            // Which are merged, looked at even with none yet, so that the
+            // latest, found apart from this, is never shown merged for a
+            // moment. Cheap once read: the log only when a fetch moved it.
+            var landed: Set<String> = []
+            for state in states where !state.gitHub.isEmpty { landed.formUnion(Git.mergedPullRequests(in: state.root)) }
+            return (states, shown, requests, landed, reading.map { !$0.catchingUp } ?? false)
         }.value
         guard !Task.isCancelled else { return }
         loaded = true
@@ -441,6 +556,8 @@ struct GitPanel: View {
         if next != states { states = next }
         if shown != diffs { diffs = shown }
         if requests != pullRequests { pullRequests = requests }
+        if landed != merged { merged = landed }
+        if done != caughtUp { caughtUp = done }
     }
 
     /// The repository `folder` is in, then the others among `involved`

@@ -187,7 +187,7 @@ final class UsageStore {
     /// `asked`: something new is on show; a collection the throttle refuses
     /// then waits for it to lift. A periodic one is skipped: the next catches up.
     private func collect(asked: Bool) {
-        guard Settings.showUsage, queued == nil else { return }
+        guard Settings.usageShown, queued == nil else { return }
         // One is under way: what it was started without is read after it.
         guard !collecting else { missed = missed || asked; return }
         var accounts: [AgentAccount] = []

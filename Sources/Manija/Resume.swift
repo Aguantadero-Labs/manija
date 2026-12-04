@@ -571,11 +571,25 @@ enum Stores {
     static func claudeSession(pid: pid_t, root: String) -> (id: String?, folder: String?)? {
         guard let data = files.contents(atPath: "\(root)/sessions/\(pid).json"),
               let file = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        // Left by one that ended without removing it, for a process that
+        // got its number since: not this one's, whatever it says.
+        if let said = (file["procStart"] as? String).flatMap(processStart), let started = ProcessFiles.started(pid),
+           abs(said.timeIntervalSince(started)) > 2 { return nil }
         let interactive = ((file["pid"] as? Int).map { $0 == Int(pid) } ?? true)
             && (file["kind"] as? String ?? "interactive") == "interactive"
         let id = interactive ? (file["sessionId"] as? String).flatMap(AgentResume.sessionID) : nil
         let folder = (file["cwd"] as? String).flatMap { isDirectory($0) ? $0 : nil }
         return (id, folder)
+    }
+
+    /// When a process started, as Claude Code writes it in `procStart`: as
+    /// `ps -o lstart` gives it, in UTC, `Fri Dec  4 23:08:59 2026`.
+    static func processStart(_ text: String) -> Date? {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = TimeZone(identifier: "UTC")
+        format.dateFormat = "EEE MMM d HH:mm:ss yyyy"
+        return format.date(from: text.split(separator: " ").joined(separator: " "))
     }
 
     /// The name Claude Code gives the project folder for a working folder:
