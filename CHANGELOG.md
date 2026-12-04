@@ -5,6 +5,15 @@ heading for the release notes and for the update window, so each item is one
 line of plain text. [docs/releasing.md](docs/releasing.md) says when it is
 written.
 
+## 0.1.4-alpha
+
+- The right panel opens wide enough for its four tabs; made narrower, the tabs shrink to icons and counts instead of scrolling out of sight.
+- The Git and Outputs tabs leave out pull requests that are already merged.
+- In Outputs, a link with an address made of ids is shown by its title.
+- Outputs no longer lists links and pull requests the agent only read in other conversations.
+- A new window gets a random theme, dark or light like the window it was opened from. Settings has a switch.
+- Settings is grouped into Windows, Terminals, Usage and Updates, and the usage card can be shown under every tab of the right panel.
+
 ## 0.1.3-alpha
 
 - A new Outputs tab lists what the agent in the terminal in front made and pointed at: pull requests, published artifacts, files it changed or read, and links, each one click away.
