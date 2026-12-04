@@ -362,6 +362,12 @@ screens. What follows from this:
 
 ### Right panel
 
+- **At its default width the panel's last tab is out of view.** The panel
+  opens 280 points wide (`Theme.panelWidth`), and Agents, Processes,
+  Outputs and Git with their counts take about 370: Git, and part of
+  Outputs, are reached by scrolling the strip sideways, which nothing
+  hints at. Dragging the panel wider shows them all. The website's pictures
+  are taken with the panel at 400 points.
 - **Processes lists the foreground program only.** A job in the background
   (`&`, Ctrl-Z) is not listed, since the shell is back at its prompt. A shell
   started by hand inside another shows as a process unless it has the shell
@@ -777,6 +783,8 @@ The README, the website in `site/` and the workflow that publishes it.
   whole window come out 3104 pixels wide and are made 2144 wide by hand,
   so the website shows each of their pixels as one of a Retina display's
   (`.shot.full` in `site/style.css`); the films are left as they come.
+  The close-ups (the Agents and Outputs tabs) and the themes' windows are
+  kept at the captures' own two pixels per point and shown at half.
 - **The screenshots are taken on a display that is not there.** The virtual
   machine's own display is 1920 by 1200 pixels, set by agent-desktop, and
   its largest HiDPI mode is 1024 by 640 points, too small for a 1440 by 900
@@ -813,12 +821,29 @@ The README, the website in `site/` and the workflow that publishes it.
   desktop and the Dock hidden, and cut to the two windows. One capture came
   back after a later one and was left out: captures taken side by side can
   finish out of order. Every frame used is read for the real email and
-  name with Vision's text recognition before the film is made.
-- **The website was looked at in Chrome only.** From 320 to 1920 pixels
-  wide, in both schemes, with the real screenshots: nothing scrolls sideways,
+  name with Vision's text recognition before the film is made. A second of
+  the black display while the app starts again is cut out, leaving 0.4
+  seconds of it, so the film is in real time except there. The one made
+  again for 0.1.3-alpha went past the moment every terminal types its
+  resume command too quickly to see, so the earlier film was kept.
+- **The Outputs and Git pictures show pull requests, an artifact and links
+  that were never made.** The virtual machine has no GitHub login and
+  publishes nothing, so after the agent in the picture has done its work
+  for real (the code, the test, the Markdown file it wrote), a script in
+  `../manija-vm` (`guest/outputs.py`) adds lines to its conversation as
+  Claude Code writes them: two pull requests on `acme-shop/storefront`, an
+  artifact and three links. The demo repository has that GitHub remote so
+  the Git tab lists them. Manija reads them as it would real ones.
+- **The website was looked at in Chrome only.** Both pages, the home page
+  and `features.html`, were checked from 320 to 1440 pixels wide on
+  2026-12-04 (the home page earlier from 320 to 1920, in both schemes),
+  with the real screenshots: nothing scrolls sideways,
   and a picture of a whole window is as wide as the text column, 1072
   pixels, and no wider. It used to grow past the text, up to 1552 pixels;
-  at most widths that stretched it by an odd amount, which blurred its text. Chrome's own window goes no narrower
+  at most widths that stretched it by an odd amount, which blurred its text.
+  The themes' carousel does the same from 1300 pixels wide, where its
+  window in front is 1072; narrower, it takes a share of the width and is
+  scaled. Chrome's own window goes no narrower
   than 500 pixels, so phone widths are measured with the page in frames of
   those widths; checked only at a window's width, the page scrolled sideways
   on phones for a while, unseen. Safari, Firefox and a real phone are

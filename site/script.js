@@ -127,7 +127,10 @@
     var layout = function () {
       var at = front < 0 ? count : Math.round(track.scrollLeft / pitch);
       width = carousel.clientWidth;
-      slide = width < 700 ? width * 0.8 : Math.min(width * 0.6, 1072);
+      // The window in front is 1072 wide wherever that leaves the ones
+      // behind room to show, so a Retina display draws each of its pixels
+      // as one of its own (as .shot.full); narrower, it takes a share.
+      slide = width < 700 ? width * 0.8 : width >= 1300 ? 1072 : width * 0.6;
       pitch = Math.round(slide * 0.5);
       carousel.style.setProperty('--slide', slide + 'px');
       carousel.style.setProperty('--deck-height', Math.round(slide * 712 / 1072) + 'px');

@@ -88,7 +88,8 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
       <span>Manija</span>
     </a>
     <nav aria-label="Sections">
-      <a href="#features">Features</a>
+      <a href="./" aria-current="page">Home</a>
+      <a href="features.html">Features</a>
       <a href="#agents">Agents</a>
       <a href="#install">Install</a>
       <a href="https://github.com/Aguantadero-Labs/manija">GitHub</a>
@@ -190,7 +191,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
         <p>Every coding agent in the window, in one list, sorted by who needs you most: failed, asking, done, working, idle. Each row shows what the agent is up to, its status and its folder, with badges for its space, the agent and its mode (plan, manual, auto).</p>
         <p>Sub-agents show up under their parent. Click one and Claude Code, Codex or OpenCode opens it in its terminal.</p>
       </div>
-      <img class="shot" src="img/agents.png" width="478" height="460" loading="lazy" alt="The Agents tab: four Claude Code agents, one waiting for you, two done and one working, each row led by what the agent is doing, with its folder and badges for its space, the agent and its mode (manual, plan, auto), and two running sub-agents listed under the one that is working">
+      <img class="shot" src="img/agents.png" width="478" height="460" loading="lazy" alt="The Agents tab: four Claude Code agents, one waiting for you, one done and two working, each row led by what the agent is doing, with its folder and badges for its space, the agent and its mode (plan, manual, auto), and two running sub-agents listed under one of them">
     </article>
 
     <article class="feature stack">
@@ -201,7 +202,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
         <pre class="aside"><code>env CLAUDE_CONFIG_DIR=/Users/me/.claude-work claude --model opus --resume &lt;id&gt;</code></pre>
         <p class="small">What Manija types to bring one back, for example.</p>
       </div>
-      <video class="shot film" controls muted loop playsinline preload="metadata" width="1552" height="927" aria-label="Two Manija windows side by side, each split into four terminals with an idle Claude Code agent in each. The app quits and opens again: every terminal types the command that resumes its agent, and all eight conversations come back at once. Ten seconds, in real time.">
+      <video class="shot film" controls muted loop playsinline preload="metadata" width="1552" height="927" aria-label="Two Manija windows side by side, each split into four terminals with an idle Claude Code agent in each. The app quits and opens again: every terminal types the command that resumes its agent, and all eight conversations come back at once. Nine seconds, in real time but for a second of the app starting.">
         <source src="img/restart.mp4" type="video/mp4">
         <a href="img/restart.mp4">A video of eight agents coming back after a restart.</a>
       </video>
@@ -223,7 +224,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   <div class="wrap">
     <h2 id="windows-title" class="section-title">Many windows, one saved state</h2>
     <p class="section-lead">Open as many windows as you like. Windows hold spaces, spaces hold tabs, and a tab splits into up to four terminals. Every window keeps its own layout, title, theme and panels, and comes back as you left it.</p>
-    <img class="shot full" src="img/windows.png" width="1072" height="594" loading="lazy" alt="Several Manija windows overlapping, each one in a different theme">
+    <img class="shot full" src="img/windows.png" width="1072" height="563" loading="lazy" alt="Three Manija windows overlapping, each with its own title and theme: Shop in Dark with the Processes tab, Ops in Yellow Light, and Billing in Purple Dark with the Git tab">
   </div>
 </section>
 
@@ -271,45 +272,36 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   </div>
 </section>
 
-<section class="wide" aria-labelledby="beside-title">
-  <div class="wrap">
-    <h2 id="beside-title" class="section-title">Processes and Git beside the terminal</h2>
-    <article class="feature stack">
-      <div class="text">
-        <h3>Processes</h3>
-        <p>Everything else running in the window's terminals, with its command line and how long it's been going. Click one to jump to its terminal.</p>
-      </div>
-      <img class="shot full" src="img/processes.png" width="1072" height="699" loading="lazy" alt="A Manija window with the Processes tab open in the right panel, listing the programs running in the window's terminals with their command lines and how long each has run">
-    </article>
-
-    <article class="feature stack">
-      <div class="text">
-        <h3>Git</h3>
-        <p>The repo of the terminal you're in: branch, ahead and behind, staged and changed files with line counts. Click a file to see its diff.</p>
-        <p>It's read-only: it asks <code>git</code> and never changes a thing.</p>
-      </div>
-      <img class="shot full" src="img/git.png" width="1072" height="699" loading="lazy" alt="A Manija window with the Git tab open in the right panel: the branch, and the staged and changed files with the lines added and removed in each">
-    </article>
-  </div>
-</section>
-
 <section class="more" aria-labelledby="more-title">
   <div class="wrap">
-    <h2 id="more-title" class="section-title">And the terminal itself</h2>
-    <ul class="cards">
-      <li>
+    <h2 id="more-title" class="section-title">And a lot more</h2>
+    <ul class="cards links">
+      <li><a href="features.html#git">
+        <h3>Git beside the terminal</h3>
+        <p>Branch, changed files and diffs of the repo you're in, and the pull requests its agent opened. Read-only.</p>
+      </a></li>
+      <li><a href="features.html#processes">
+        <h3>Processes</h3>
+        <p>Every dev server, log tail and watcher in the window, and how long it's been going. Click one to jump to it.</p>
+      </a></li>
+      <li><a href="features.html#privacy">
         <h3>libghostty inside</h3>
-        <p>Every terminal runs on libghostty, inside a native macOS app.</p>
-      </li>
-      <li>
-        <h3>Nothing pasted behind your back</h3>
-        <p>Manija asks before a paste that could run commands. Programs can't read your clipboard, and a setting makes them ask before changing it.</p>
-      </li>
-      <li>
-        <h3>No lost work by accident</h3>
-        <p>Manija warns you before closing a window, and before closing a terminal, tab or space with something still running.</p>
-      </li>
+        <p>Every terminal runs on libghostty, in a native macOS app, with your shell as it is: no wrapper, nothing rewritten.</p>
+      </a></li>
+      <li><a href="features.html#windows">
+        <h3>Spaces, tabs and splits</h3>
+        <p>Spaces with an emoji, tabs you drag around, up to four terminals a tab, all saved with the window.</p>
+      </a></li>
+      <li><a href="features.html#safety">
+        <h3>Nothing lost by accident</h3>
+        <p>A question before a paste that could run commands, and a warning before closing or quitting with work under way.</p>
+      </a></li>
+      <li><a href="features.html#shortcuts">
+        <h3>Keyboard shortcuts</h3>
+        <p>New tabs, splits, spaces and windows, and a jump to any of them, without leaving the keyboard.</p>
+      </a></li>
     </ul>
+    <p class="more-link"><a class="button" href="features.html">See everything Manija does</a></p>
   </div>
 </section>
 
@@ -411,7 +403,7 @@ scripts/build-prod.sh --install</code></pre>
     <nav aria-label="Documentation">
       <h2>Documentation</h2>
       <ul>
-        <li><a href="https://github.com/Aguantadero-Labs/manija/blob/main/docs/features.md">What Manija does</a></li>
+        <li><a href="features.html">Features</a></li>
         <li><a href="https://github.com/Aguantadero-Labs/manija/blob/main/docs/installing.md">Installing</a></li>
         <li><a href="https://github.com/Aguantadero-Labs/manija/blob/main/docs/building.md">Building</a></li>
         <li><a href="https://github.com/Aguantadero-Labs/manija/blob/main/docs/agent-support.md">Agent support</a></li>

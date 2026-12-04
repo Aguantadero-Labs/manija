@@ -98,7 +98,7 @@ code, pre { font-family: var(--mono); font-size: 0.86em; }
 .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--foreground); font-weight: 650; text-decoration: none; }
 .top nav { display: flex; gap: 22px; flex-wrap: wrap; }
 .top nav a { color: var(--muted); text-decoration: none; font-size: 0.93rem; }
-.top nav a:hover { color: var(--foreground); }
+.top nav a:hover, .top nav a[aria-current="page"] { color: var(--foreground); }
 
 /* Hero */
 
@@ -274,9 +274,37 @@ pre.aside { margin-bottom: 8px; }
 
 .wide { text-align: center; }
 
+/* The features page: its heading, the links to its sections, and the
+   cards under a whole window that say more about it. */
+
+.page-head { text-align: center; padding: 64px 0 48px; }
+.page-head h1 { font-size: clamp(2.2rem, 6vw, 3.4rem); letter-spacing: -0.03em; }
+.jump { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 28px; }
+.jump a { padding: 5px 14px; border: 1px solid var(--border); border-radius: 999px; background: var(--raised); color: var(--foreground); text-decoration: none; font-size: 0.93rem; }
+.jump a:hover { border-color: var(--brass-deep); }
+.alt { background: var(--background); border-block: 1px solid var(--border); }
+.cards.details { margin-top: 48px; text-align: left; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
+.center { text-align: center; }
+.wide > .wrap > .small.center { margin: 24px auto 0; max-width: 44em; }
+.feature.stack .section-title { margin-bottom: 20px; }
+kbd { font: 600 0.85em var(--sans); padding: 2px 7px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 6px; background: var(--raised); color: var(--foreground); white-space: nowrap; }
+.keys th[scope="row"] { font-weight: 500; white-space: normal; }
+.keys td, .keys thead th:last-child { text-align: right; }
+.releases .actions { margin: 20px 0; }
+
+/* The home page's way to the rest: short cards that link into the
+   features page, the whole card a link. */
+.cards.links a { display: block; color: inherit; text-decoration: none; height: 100%; }
+.cards.links li { padding: 0; transition: border-color 0.12s ease, transform 0.12s ease; }
+.cards.links li:hover { border-color: var(--brass-deep); transform: translateY(-1px); }
+.cards.links a { padding: 22px; border-radius: 14px; }
+.cards.links h3::after { content: " →"; color: var(--brass-text); }
+.more-link { text-align: center; margin: 36px 0 0; }
+
 /* Cards */
 
 .cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
+.cards.links { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
 .cards li, .ways > li {
   background: var(--background);
   border: 1px solid var(--border);
@@ -388,15 +416,22 @@ footer .small { margin-top: 10px; }
   .wrap { padding: 0 16px; }
   .quotes { grid-template-columns: 1fr; }
   .top nav { gap: 14px; }
-  .top nav a[href="#features"] { display: none; }
+  .top nav a[href$="#agents"] { display: none; }
   .actions .button { width: 100%; }
   .hero .actions { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; width: auto; }
   .hero .brew pre { font-size: 0.8rem; }
   th, td { padding: 8px 10px; }
 }
 
+/* The smallest phones: the top bar's name goes, its logo stays (it links
+   home too), and its links close up a little, so the menu keeps to one line. */
+@media (max-width: 380px) {
+  .top .brand span { display: none; }
+  .top nav { gap: 10px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .button { transition: none; }
-  .button:hover { transform: none; }
+  .button:hover, .cards.links li:hover { transform: none; }
 }
