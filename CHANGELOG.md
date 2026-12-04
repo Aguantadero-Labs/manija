@@ -5,6 +5,12 @@ heading for the release notes and for the update window, so each item is one
 line of plain text. [docs/releasing.md](docs/releasing.md) says when it is
 written.
 
+## 0.1.3-alpha
+
+- A new Outputs tab lists what the agent in the terminal in front made and pointed at: pull requests, published artifacts, files it changed or read, and links, each one click away.
+- The Git tab shows every repository the agent changed a file in, and the pull requests its conversation opened or named.
+- The sidebar and the right panel can be dragged as wide as 40% of the window.
+
 ## 0.1.2-alpha
 
 - Search with Command-P: type a few letters to jump to any window, space, terminal or agent, in any window, those of the window in front first.
