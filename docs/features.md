@@ -29,7 +29,10 @@ What is in the code today:
   at the last quit, if that desktop is still there, and on the one in front
   otherwise.
 - A right panel per window, hidden until asked for (the button at the end of
-  the tab bar, or View > Show Right Panel, ⌥⌘B). Its Agents tab lists every
+  the tab bar, or View > Show Right Panel, ⌥⌘B). It opens 400 points wide,
+  so its four tabs fit with their names and counts; dragged narrower, the
+  tabs drop their names from the right, Git first, down to an icon and a
+  count each. Its Agents tab lists every
   agent in the window, the ones that need
   you first: failed, asking, done, working, idle, the latest to change on top
   of each. The order holds still while
@@ -52,7 +55,9 @@ What is in the code today:
   the terminal in front made and pointed at in its current conversation,
   newest first and five of each kind until "Show all": pull requests,
   published artifacts, files changed and links, each a name over its folder,
-  repository or site, with how long ago. A link opens in the browser; a file
+  repository or site, with how long ago. A link whose address reads as ids
+  is shown by its title, from the words the agent gave it or a web search's
+  page title. A pull request already merged is left out. A link opens in the browser; a file
   opens, and the folder button on hover (or the row's menu) shows it in
   Finder; a file no longer there is struck through and opens its folder.
   Code it changed in a repository is left out, being the Git tab's, and
@@ -74,7 +79,8 @@ What is in the code today:
   the header, or over a repository in the list, opens its folder in Finder,
   and their menu also copies its path. Under the header are the pull
   requests the agent's conversation opened or named for that repository,
-  by its remotes on GitHub, a click opening each in the browser. It reads these from the `git`
+  by its remotes on GitHub, a click opening each in the browser; one already
+  merged into the remote's default branch, as last fetched, is left out. It reads these from the `git`
   command every few seconds while showing, and changes nothing. Whether it is shown, and its width, are saved with the window.
 - A search (⌘P or ⌘⇧P, View > Search…, or the magnifying glass left of the
   palette at the top of the sidebar, which shows ⌘P while Command is held)
@@ -103,7 +109,10 @@ What is in the code today:
 - A theme per window: dark, light, and a dark and a light variant of nine
   colors. Picking another, from the palette at the top of the sidebar or from
   View > Theme, where each one shows a swatch of its colors, changes the window
-  at once, terminals included, with nothing to restart.
+  at once, terminals included, with nothing to restart. A new window takes
+  another theme at random, dark or light like the window it was opened from
+  (Settings, "Randomize new window theme", on by default); off, it takes
+  that window's theme.
 - Windows, spaces, tab layouts, themes and each terminal's folder are saved
   to `~/Library/Application Support/Manija/state.json` when the app goes to the
   background and when it quits, and reopened at launch. A restored terminal is
@@ -133,8 +142,9 @@ What is in the code today:
   to one line with each account's session figure, each agent shown by its
   mark. Claude Code and Codex for
   now. It is read once for the whole app, every two minutes while a card is on
-  screen. Settings (⌘,) has a switch, on by default; off, the card is gone and
-  nothing is read.
+  screen. Settings (⌘,) has a switch, "Show plan usage", on by default; off,
+  the card is gone and nothing is read. "Show in every tab", off by default,
+  shows it under the panel's other tabs as well.
 - Agent resume: a terminal that was running Claude Code, Codex, Pi, OpenCode
   or Cursor Agent when state
   was saved gets its conversation back at launch, under the account it was

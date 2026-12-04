@@ -119,7 +119,7 @@ read, for the reason in [gaps.md](gaps.md#decisions)); Gemini CLI, Cursor Agent,
 quotas, but none was found in a file or behind a documented endpoint that the
 agent's stored login can ask.
 
-With "Show usage in the Agents tab" off in Settings (⌘,) the card is gone
+With "Show plan usage" off in Settings (⌘,) the card is gone
 and nothing above is read or asked.
 
 ## Outputs
@@ -143,7 +143,10 @@ requests the conversation named for that repository: those whose GitHub
 `owner/name` is one of its remotes (`Git.gitHubRepositories(in:)`). The
 latest is read from the end of the conversation at once
 (`OutputsSpec.recurring`, Claude Code's `pr-link`), the others as the
-reading catches up. Code is a file
+reading catches up, and that latest one is dropped once the reading has
+gone through and not found it. Both tabs leave out a pull request already
+merged into the remote's default branch, as the clone last fetched it
+(`Git.mergedPullRequests`). Code is a file
 in a work tree that git does not ignore, of a type that is not content
 (`CodeChanges` in `Sources/Manija/Outputs.swift`): one whose extension has
 a source-code type, or a type the system does not know or that is not text
@@ -164,4 +167,4 @@ heading; these two start closed, the rest open.
 
 | Agent | Read from | What is taken |
 | --- | --- | --- |
-| Claude Code | its `<session>.jsonl` and its sub-agents' `<session>/subagents/agent-*.jsonl` | pull requests from `pr-link` and Bash's `gitOperation`; files changed from Write and Edit results (`structuredPatch`) and Bash's `bashEditDiff`; files read from Read calls; links from WebFetch calls and from what it says; artifacts, with their titles, from the results of calls that publish one: the Artifact tool's `url` and `title`, or the JSON an artifacts MCP server answers with; failing those, the `claude.ai/artifact/` links in them |
+| Claude Code | its `<session>.jsonl` and its sub-agents' `<session>/subagents/agent-*.jsonl` | pull requests from Bash's `gitOperation` (one it says was created only when it is the one pull request address the command printed), and the latest from `pr-link` until the reading catches up; files changed from Write and Edit results (`structuredPatch`) and Bash's `bashEditDiff`; files read from Read calls; links from WebFetch calls and from what it says, with the words of a Markdown link or a web search's page title as their title, but not those in what it read of other conversations; artifacts, with their titles, from the results of calls that publish one: the Artifact tool's `url` and `title`, or the JSON an artifacts MCP server answers with; failing those, the `claude.ai/artifact/` links in them |
