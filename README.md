@@ -43,10 +43,11 @@ want to know at a glance which one needs them.
   all of them.
 - **Gunslinger friendly.** Built for juggling many projects, accounts, agent
   subscriptions and API keys at once, without mixing them up.
-- **Just a terminal.** Your shell runs as it is: no wrapper, nothing in
-  between, nothing rewritten. Agents get no hooks or shims either; Manija
-  reads their state from the outside. The only addition is Ghostty's standard
-  shell integration for zsh and bash, so it knows when the prompt is back.
+- **Just a terminal.** Your shell runs as it is: no wrapper, no harness, no
+  agent manager, nothing in between, nothing rewritten. Agents get no hooks or
+  shims either; Manija reads their state from the outside. The only addition
+  is Ghostty's standard shell integration for zsh and bash, so it knows when
+  the prompt is back.
 - **Terminals you can tell apart.** Give each window its own theme and title,
   and group terminals into spaces with an emoji each. Swap themes on the fly,
   terminals included.
