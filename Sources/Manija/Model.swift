@@ -53,8 +53,10 @@ final class TerminalSession: Identifiable {
     private(set) var worktreeOf: String?
     @ObservationIgnored private var checkedFolder: String?
     @ObservationIgnored private var looks = 0
-    /// The process in its foreground, as last read.
-    @ObservationIgnored private var foreground: Foreground?
+    /// What was read of each process of the job in its foreground.
+    @ObservationIgnored private var jobRead: [pid_t: ProcessRead] = [:]
+    /// The agent found in that job last time, and its process.
+    @ObservationIgnored private var found: (agent: Agent, pid: pid_t)?
     /// Reading its agent's files off the main thread, and for which process.
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var readPID: pid_t?
@@ -135,20 +137,31 @@ final class TerminalSession: Identifiable {
         return String(decoding: UnsafeRawBufferPointer(start: bytes, count: Int(text.text_len)), as: UTF8.self)
     }
 
-    /// What was read of the process in its foreground. It is read again only
-    /// when another process is there, or the same one has become another
-    /// program: its name is cheap to check, its arguments are not.
-    private struct Foreground {
-        let pid: pid_t
+    /// What was read of a process of its foreground job. It is read again
+    /// only when the same process has become another program: its name is
+    /// cheap to check, its arguments are not.
+    private struct ProcessRead {
         let name: String
         let agent: Agent?
         var details: ProcessDetails?
     }
 
+    /// The agent in the job of process group `group`, however it was
+    /// started, and its process (`ForegroundJob`).
+    private func agentInFront(_ group: pid_t) -> (agent: Agent, pid: pid_t)? {
+        // The one found last time, while it is still there as the same program.
+        if let found, ForegroundJob.members(of: group).contains(found.pid),
+           jobRead[found.pid]?.name == Agent.processName(found.pid) { return found }
+        let job = ForegroundJob.processes(group: group)
+        jobRead = jobRead.filter { job.contains($0.key) }
+        found = job.lazy.compactMap { pid in self.identify(pid).map { (agent: $0, pid: pid) } }.first
+        return found
+    }
+
     /// The agent `pid` is, if any.
     private func identify(_ pid: pid_t) -> Agent? {
         let name = Agent.processName(pid)
-        if let foreground, foreground.pid == pid, foreground.name == name { return foreground.agent }
+        if let read = jobRead[pid], read.name == name { return read.agent }
         var details: ProcessDetails?
         let agent = Agent.identify(name: name) {
             let read = Agent.processDetails(pid)
@@ -156,15 +169,15 @@ final class TerminalSession: Identifiable {
             return read
         }
         // One just started may not be readable yet: it is looked at again.
-        foreground = name.isEmpty || details?.isEmpty == true ? nil : Foreground(pid: pid, name: name, agent: agent, details: details)
+        jobRead[pid] = name.isEmpty || details?.isEmpty == true ? nil : ProcessRead(name: name, agent: agent, details: details)
         return agent
     }
 
     /// How `pid` was started, read once per process.
     private func details(of pid: pid_t) -> ProcessDetails {
-        if let foreground, foreground.pid == pid, let details = foreground.details { return details }
+        if let details = jobRead[pid]?.details { return details }
         let details = Agent.processDetails(pid)
-        if foreground?.pid == pid, !details.isEmpty { foreground?.details = details }
+        if jobRead[pid] != nil, !details.isEmpty { jobRead[pid]?.details = details }
         return details
     }
 
@@ -173,13 +186,15 @@ final class TerminalSession: Identifiable {
     func refreshAgent(seen: Bool) {
         guard let raw = rawSurface else { return }
         typeResume(raw)
-        let pid = pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid(raw))
-        let agent = pid > 0 ? identify(pid) : nil
+        // The foreground's process group, whose leader need not be the agent.
+        let group = pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid(raw))
+        let inFront = group > 0 ? agentInFront(group) : nil
+        let agent = inFront?.agent
         if agent != self.agent { self.agent = agent }
-        let running = agent == nil && pid > 0 ? foregroundProcess(pid, raw) : nil
+        let running = agent == nil && group > 0 ? foregroundProcess(group, raw) : nil
         if running != process { process = running }
         looks += 1
-        guard let agent else {
+        guard let agent, let pid = inFront?.pid else {
             pendingStatus = nil
             launchedMode = nil
             if agentStatus != nil { agentStatus = nil }
@@ -257,7 +272,7 @@ final class TerminalSession: Identifiable {
 
     private func took(_ files: AgentFiles, for agent: Agent, pid: pid_t) {
         reading = nil
-        guard readPID == pid, foreground?.pid == pid, self.agent == agent else { return }
+        guard readPID == pid, found?.pid == pid, self.agent == agent else { return }
         if files.subAgents != subAgents { subAgents = files.subAgents }
         if files.folder != agentFolder { agentFolder = files.folder }
         storedMode = files.mode
@@ -460,9 +475,8 @@ final class TerminalSession: Identifiable {
     /// The agent in the foreground, and its process.
     var agentProcess: (agent: Agent, pid: pid_t)? {
         guard let raw = rawSurface else { return nil }
-        let pid = pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid(raw))
-        guard pid > 0, let agent = identify(pid) else { return nil }
-        return (agent, pid)
+        let group = pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid(raw))
+        return group > 0 ? agentInFront(group) : nil
     }
 
     /// What was read off that process at the last save. Every terminal's is

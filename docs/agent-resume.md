@@ -1,7 +1,8 @@
 # Agent resume
 
-When state is saved, each terminal's foreground process is checked. If it is
-an agent with an entry in `ResumeSpec.all` (`Sources/Manija/Resume.swift`),
+When state is saved, each terminal's foreground job is checked for an agent,
+as for its status ([agent-support.md](agent-support.md#recognized-with-status)).
+If it holds an agent with an entry in `ResumeSpec.all` (`Sources/Manija/Resume.swift`),
 `AgentResume.captureAll` reads from the live process:
 
 - its session (below);

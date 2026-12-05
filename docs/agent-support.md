@@ -46,7 +46,13 @@ or the README's list, disagree.
 ## Recognized, with status
 
 An agent is recognized by the program in the terminal's foreground: its
-name, its executable's path or, under a runtime such as node, its script. Its
+name, its executable's path or, under a runtime such as node, its script.
+Every process of the foreground job is looked at, not only the first, so an
+agent started by a launcher, a script or a pipeline (`ollama launch pi`,
+`npx codex`, `cat notes | claude -p`) is recognized too, as is one in front of
+a terminal that a program of the job opened (`script`, `expect`). When
+the job holds more than one agent, the one nearest the top is taken: an
+agent comes before the agents it runs itself. Its
 status (working, waiting for you, done, idle, error) is read off its window
 title and the bottom of its screen.
 

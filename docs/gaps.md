@@ -153,6 +153,27 @@ last); with several displays. Known limits:
 
 ### Agent status
 
+#### An agent is found only among the processes of the foreground job
+
+`ForegroundJob` in `Sources/Manija/Agents.swift` takes the process group
+the terminal has in front, every process of it and, below them, any process
+in front of a terminal of its own (`script`, `expect`), breadth first and at
+most 64 of them. The agent nearest the top is the one shown. What it misses:
+
+- An agent that is not a process on this Mac, or not one under the job: in
+  tmux (the server runs it, not the client in front), over ssh, in a
+  container. Only its screen is there, and status is not read from the screen
+  alone, since a process says which agent it is and an unknown screen would
+  be guessed at.
+- An agent past the first 64 processes of a large job, as in a build that
+  runs one at its end.
+- A launcher is not resumed as itself: an agent under `ollama launch pi` is
+  saved and typed again as `pi --session <file>`, with the variables of its
+  own that it was given. That the model `ollama launch` set up comes back
+  with it was not checked.
+- Two agents side by side at the top of a job (`claude -p … | codex exec -`)
+  show as the first.
+
 #### Status is read off the screen
 
 `AgentScreen.status` in `Sources/Manija/Agents.swift` matches the title
@@ -1178,9 +1199,9 @@ in `docs/gaps.md` there.
   and sub-agents alike, instead of usage and sub-agents borrowing it from
   resume. The variables each agent sets for its children are on the agent,
   and the ones that mean it is off its plan on its usage entry.
-- **Nothing on the timer touches a file on the main thread.** A terminal's
-  foreground process is read in full once, then only its name is checked
-  twice a second; an agent's sub-agents and folder are read off the main
+- **Nothing on the timer touches a file on the main thread.** Each process
+  of a terminal's foreground job is read in full once, then only its name is
+  checked twice a second; an agent's sub-agents and folder are read off the main
   thread once a second and kept, so the Agents rows draw from what was read
   rather than reading as they draw. Saving when the app goes to the back reads
   the agents and writes the file off the main thread too; quitting and
