@@ -415,7 +415,7 @@ extension AgentResume {
         guard isSound, !words.contains(where: { $0.unicodeScalars.contains(where: \.properties.generalCategory.isControl) }),
               (environment.keys + cleared).allSatisfy({ $0.range(of: #"^[A-Za-z_][A-Za-z0-9_]*$"#, options: .regularExpression) != nil })
         else { return nil }
-        var line = " " // kept out of the shell's history, where the shell allows
+        var line = ""
         if folder != shellFolder { line += "cd \(Self.quoted(folder)) && " }
         if !environment.isEmpty || !cleared.isEmpty {
             let settings = cleared.sorted().map { "-u \($0)" } + environment.sorted { $0.key < $1.key }.map { "\($0.key)=\(Self.quoted($0.value))" }
@@ -424,12 +424,14 @@ extension AgentResume {
         return line + command.map(Self.quoted).joined(separator: " ")
     }
 
-    /// A word as zsh, bash, sh and fish all read it back unchanged. Inside
-    /// single quotes fish still takes `\\` and `\'` as escapes, so a
-    /// backslash ending a quoted part would swallow the closing quote and
-    /// what follows would run as commands. Quotes and backslashes are
-    /// therefore written outside the quotes, as `\'` and `\\`, which every
-    /// one of those shells reads as the character itself.
+    /// A word as zsh, bash, sh, dash, ksh, tcsh and fish all read it back
+    /// unchanged. Inside single quotes fish still takes `\\` and `\'` as
+    /// escapes, so a backslash ending a quoted part would swallow the closing
+    /// quote and what follows would run as commands; and tcsh still expands
+    /// `!` as history there, so `!!` would become the last command. Quotes,
+    /// backslashes and `!` are therefore written outside the quotes, as `\'`,
+    /// `\\` and `\!`, which every one of those shells reads as the character
+    /// itself.
     static func quoted(_ word: String) -> String {
         if word.range(of: #"^[A-Za-z0-9_@%+:,./-][A-Za-z0-9_@%+=:,./-]*$"#, options: .regularExpression) != nil { return word }
         var out = "'"
@@ -437,6 +439,7 @@ extension AgentResume {
             switch character {
             case "'": out += #"'\''"#
             case "\\": out += #"'\\'"#
+            case "!": out += #"'\!'"#
             default: out.append(character)
             }
         }
@@ -866,6 +869,19 @@ enum ProcessFiles {
         guard filled > 0 else { return [] }
         // The count of pids, though the size of the buffer is given in bytes.
         return pids.prefix(Int(filled)).filter { $0 > 0 }
+    }
+
+    /// Its parent, the process group it is in, and its name, read the way
+    /// `ps` reads them: `proc_pidinfo` and `proc_name` refuse another user's
+    /// process, and `login`, a terminal shell's parent, runs as root.
+    static func family(of pid: pid_t) -> (parent: pid_t, group: pid_t, name: String)? {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        // A process that is gone gives no error, and nothing.
+        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
+        let name = withUnsafeBytes(of: &info.kp_proc.p_comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return (info.kp_eproc.e_ppid, info.kp_eproc.e_pgid, name)
     }
 
     /// When it started.

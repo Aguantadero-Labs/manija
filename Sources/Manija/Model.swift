@@ -115,13 +115,62 @@ final class TerminalSession: Identifiable {
     }
 
     /// The program running in it, if the shell is not just waiting at its
-    /// prompt (which its shell integration reports); "" when it has no name.
+    /// prompt; "" when it has no name.
     var runningProgram: String? {
-        guard let raw = rawSurface, ghostty_surface_needs_confirm_quit(raw) else { return nil }
-        var name = [CChar](repeating: 0, count: 256)
-        let pid = Int32(truncatingIfNeeded: ghostty_surface_foreground_pid(raw))
-        guard pid > 0, proc_name(pid, &name, UInt32(name.count)) > 0 else { return "" }
-        return String(cString: name)
+        guard let raw = rawSurface else { return nil }
+        let group = foregroundGroup(raw)
+        guard isBusy(raw, group) else { return nil }
+        return program(inFront: group, raw).map(Agent.processName) ?? ""
+    }
+
+    /// The leader of its foreground process group; 0 when there is none.
+    private func foregroundGroup(_ raw: ghostty_surface_t) -> pid_t {
+        pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid(raw))
+    }
+
+    /// Its shell's process, found once: `exec` keeps the number, and the
+    /// terminal closes when the shell ends.
+    @ObservationIgnored private var shellPID: pid_t?
+    /// Times it was looked for and not found, up to `shellLookLimit`: in the
+    /// first moment `login` has not started it yet. Past that, the process in
+    /// front is taken for a program, as libghostty's word has it.
+    @ObservationIgnored private var shellLooks = 0
+    private static let shellLookLimit = 20
+
+    private func findShell(_ group: pid_t) -> pid_t? {
+        if shellPID == nil, group > 0, shellLooks < Self.shellLookLimit {
+            shellLooks += 1
+            shellPID = TerminalShell.shell(above: group)
+        }
+        return shellPID
+    }
+
+    /// Whether its shell has been seen giving a command a group of its own
+    /// (job control): from then on, the shell in front is running nothing,
+    /// and its children need not be listed, which takes the kernel a look at
+    /// every process there is. Without it (ksh) they are listed each time.
+    @ObservationIgnored private var shellHasJobControl = false
+
+    /// The program in front, given the foreground group's leader: that
+    /// process, unless it is the shell. Nil when the shell is at its prompt.
+    private func program(inFront group: pid_t, _ raw: ghostty_surface_t) -> pid_t? {
+        guard group > 0 else { return nil }
+        let shell = findShell(group)
+        guard group == shell else {
+            if shell != nil { shellHasJobControl = true }
+            return group
+        }
+        // A shell that marks its prompt (OSC 133) says when it is at it.
+        // One that marks none never does: it is, unless it runs a command in
+        // its own group.
+        guard ghostty_surface_needs_confirm_quit(raw), !shellHasJobControl else { return nil }
+        return TerminalShell.command(of: group)
+    }
+
+    /// Whether something other than the shell at its prompt has the terminal.
+    private func isBusy(_ raw: ghostty_surface_t, _ group: pid_t) -> Bool {
+        guard ghostty_surface_needs_confirm_quit(raw) else { return false }
+        return group <= 0 || program(inFront: group, raw) != nil
     }
 
     /// The visible screen, as text.
@@ -172,8 +221,10 @@ final class TerminalSession: Identifiable {
     /// its screen. Called on a timer. `seen`: the person has it in front of them.
     func refreshAgent(seen: Bool) {
         guard let raw = rawSurface else { return }
-        typeResume(raw)
-        let pid = pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid(raw))
+        let group = foregroundGroup(raw)
+        refreshShellFolder(group)
+        typeResume(raw, group)
+        let pid = program(inFront: group, raw) ?? 0
         let agent = pid > 0 ? identify(pid) : nil
         if agent != self.agent { self.agent = agent }
         let running = agent == nil && pid > 0 ? foregroundProcess(pid, raw) : nil
@@ -404,20 +455,13 @@ final class TerminalSession: Identifiable {
         if next != agentMode { agentMode = next }
     }
 
+    /// `pid`: the program in front (`program(inFront:)`), so never the shell
+    /// waiting for a command.
     private func foregroundProcess(_ pid: pid_t, _ raw: ghostty_surface_t) -> RunningProcess? {
-        // The shell says when it is at its prompt, if it has the integration.
+        // A shell that marks its prompt has the last word: it is at it.
         guard ghostty_surface_needs_confirm_quit(raw) else { return nil }
         if let process, process.pid == pid { return process }
-        var info = proc_bsdinfo()
-        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
-        // Without it: the terminal's own shell, started by `login`, is the
-        // one in front only while nothing else runs.
-        var parent = [CChar](repeating: 0, count: 64)
-        let parentPID = pid_t(info.pbi_ppid)
-        if parentPID == getpid() || (proc_name(parentPID, &parent, UInt32(parent.count)) > 0 && String(cString: parent) == "login") {
-            return nil
-        }
+        guard ProcessFiles.family(of: pid) != nil else { return nil }
         let details = details(of: pid)
         let fallback = (details.arguments.first.map { ($0 as NSString).lastPathComponent }) ?? "process"
         let name = Agent.processName(pid)
@@ -460,8 +504,8 @@ final class TerminalSession: Identifiable {
     /// The agent in the foreground, and its process.
     var agentProcess: (agent: Agent, pid: pid_t)? {
         guard let raw = rawSurface else { return nil }
-        let pid = pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid(raw))
-        guard pid > 0, let agent = identify(pid) else { return nil }
+        let group = foregroundGroup(raw)
+        guard let pid = program(inFront: group, raw), let agent = identify(pid) else { return nil }
         return (agent, pid)
     }
 
@@ -471,25 +515,41 @@ final class TerminalSession: Identifiable {
 
     /// Types the saved agent's resume command, once the shell has drawn its
     /// prompt. Called every half second.
-    private func typeResume(_ raw: ghostty_surface_t) {
+    private func typeResume(_ raw: ghostty_surface_t, _ group: pid_t) {
         guard restored != nil else { return }
         resumeTicks += 1
         guard resumePending, let agent = restored else { return }
         let atPrompt = !ghostty_surface_needs_confirm_quit(raw)
         let drawn = !screenText(raw).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        // A shell without integration never says it is at its prompt: after
-        // eight seconds, what it has drawn is taken for one.
-        guard drawn && (atPrompt || resumeTicks > 16) else { return }
+        // A shell that marks no prompt never says it is at one: after eight
+        // seconds, what it has drawn is taken for one, if the shell is in
+        // front with nothing running. Not sooner, since a shell still reading
+        // its startup files is in front too, and may be asking something.
+        guard drawn && (atPrompt || resumeTicks > 16 && !isBusy(raw, group)) else { return }
         resumePending = false
         guard let line = agent.commandLine(from: cwd) else { return }
+        // A space first keeps the line out of the shell's history, where the
+        // shell allows. It is typed, not pasted: fish drops the spaces a
+        // paste starts with.
+        _ = state.sendKey(.space)
         state.paste(text: line)
         // With credentials missing it stays at the prompt for the person to run.
         if agent.secrets?.isEmpty ?? true { _ = state.sendKey(.enter) }
     }
 
-    /// Where the shell is now (it reports each `cd`), else where it started.
+    /// The folder its shell is in, from the kernel, for a shell that does not
+    /// report its `cd`s itself (OSC 7). Read on the timer.
+    private(set) var shellFolder: String?
+
+    private func refreshShellFolder(_ group: pid_t) {
+        guard state.workingDirectory == nil, let shellPID = findShell(group), let folder = ProcessFiles.folder(of: shellPID), folder != shellFolder else { return }
+        shellFolder = folder
+    }
+
+    /// Where the shell is now (it reports each `cd`, or the kernel says),
+    /// else where it started.
     var cwd: String {
-        state.workingDirectory ?? state.configuration.workingDirectory ?? NSHomeDirectory()
+        state.workingDirectory ?? shellFolder ?? state.configuration.workingDirectory ?? NSHomeDirectory()
     }
 }
 
