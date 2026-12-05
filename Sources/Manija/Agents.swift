@@ -163,6 +163,83 @@ extension Agent {
     }
 }
 
+/// The processes of a terminal's foreground job, where its agent is looked for.
+///
+/// The terminal says which process group is in front, and so which job: one
+/// program, a pipeline, or a launcher and what it starts (`ollama launch pi`,
+/// `npx codex`, a script). The agent can be any process of that group, not
+/// only its leader, or one in front on a terminal of its own that one of them
+/// opened (`script`, `expect`). They are listed nearest the top first, so an
+/// agent comes before the agents and tools it runs itself. A job in the
+/// background, or a daemon on no terminal, is not part of it.
+enum ForegroundJob {
+    /// What the search needs to know of a process.
+    struct Process: Equatable {
+        var parent: pid_t
+        /// Whether it is in the foreground of the terminal it is on.
+        var inFront: Bool
+    }
+
+    /// The most processes looked at: a build can run hundreds.
+    static let limit = 64
+
+    /// The job of process group `group`, whose processes are `members`,
+    /// breadth first from its top: the leader, then the rest of the group's
+    /// tops (a pipeline's other programs) in the order they started.
+    static func processes(
+        group: pid_t, members: [pid_t], read: (pid_t) -> Process?, children: (pid_t) -> [pid_t]
+    ) -> [pid_t] {
+        var known: [pid_t: Process?] = [:]
+        func process(_ pid: pid_t) -> Process? {
+            if let process = known[pid] { return process }
+            let process = read(pid)
+            known[pid] = process
+            return process
+        }
+        let inGroup = Set(members)
+        let tops = members
+            .filter { process($0).map { !inGroup.contains($0.parent) } ?? false }
+            .sorted { ($0 != group ? 1 : 0, $0) < ($1 != group ? 1 : 0, $1) }
+        var order: [pid_t] = []
+        var queued = Set(tops)
+        var queue = tops[...]
+        while let pid = queue.popFirst(), order.count < limit {
+            order.append(pid)
+            for child in children(pid).sorted() where !queued.contains(child) {
+                guard inGroup.contains(child) || process(child)?.inFront == true else { continue }
+                queued.insert(child)
+                queue.append(child)
+            }
+        }
+        return order
+    }
+
+    /// The job in front of a terminal, given its process group.
+    static func processes(group: pid_t) -> [pid_t] {
+        let members = members(of: group)
+        return processes(group: group, members: members.isEmpty ? [group] : members, read: read, children: ProcessFiles.children)
+    }
+
+    /// The processes of a group.
+    static func members(of group: pid_t) -> [pid_t] {
+        let stride = MemoryLayout<pid_t>.stride
+        var pids = [pid_t](repeating: 0, count: 256)
+        let filled = proc_listpids(UInt32(PROC_PGRP_ONLY), UInt32(group), &pids, Int32(pids.count * stride))
+        guard filled > 0 else { return [] }
+        // A size in bytes, unlike `proc_listchildpids`'s count.
+        return pids.prefix(Int(filled) / stride).filter { $0 > 0 }
+    }
+
+    /// Its parent, and whether it is in front of a terminal; nil when it is gone.
+    static func read(_ pid: pid_t) -> Process? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        let onTerminal = info.e_tdev != UInt32(bitPattern: -1) && info.e_tpgid > 0
+        return Process(parent: pid_t(info.pbi_ppid), inFront: onTerminal && info.pbi_pgid == info.e_tpgid)
+    }
+}
+
 /// How a process was started: what the kernel keeps of it.
 struct ProcessDetails: Equatable {
     var executable = ""

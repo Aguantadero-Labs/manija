@@ -499,3 +499,80 @@ import Testing
         #expect(!SVGPath.read("M0 0 L1 1 ?").complete)
     }
 }
+
+/// Which processes of a terminal's foreground job its agent is looked for in.
+@Suite struct ForegroundJobs {
+    /// A made-up process table: each process's parent and whether it is in
+    /// front of a terminal; `group` is what group 10 holds.
+    private func job(_ table: [pid_t: (pid_t, Bool)], group: [pid_t]) -> [pid_t] {
+        ForegroundJob.processes(
+            group: 10, members: group,
+            read: { pid in table[pid].map { ForegroundJob.Process(parent: $0.0, inFront: $0.1) } },
+            children: { pid in table.filter { $0.value.0 == pid }.map(\.key) }
+        )
+    }
+
+    @Test func aLauncherAndWhatItStarts() {
+        // `ollama launch pi`: ollama leads the group, pi is its child in it.
+        let table: [pid_t: (pid_t, Bool)] = [1: (0, false), 10: (1, true), 11: (10, true), 12: (11, true)]
+        #expect(job(table, group: [12, 11, 10]) == [10, 11, 12])
+    }
+
+    @Test func aPipeline() {
+        // `cat notes | claude -p`: both started by the shell, the leader first.
+        let table: [pid_t: (pid_t, Bool)] = [1: (0, false), 9: (1, false), 10: (9, true), 8: (9, true)]
+        #expect(job(table, group: [8, 10]) == [10, 8])
+    }
+
+    @Test func nearestTheTopFirst() {
+        // A launcher's two children come before what either of them runs.
+        let table: [pid_t: (pid_t, Bool)] = [10: (1, true), 13: (10, true), 11: (10, true), 12: (11, true), 14: (13, true)]
+        #expect(job(table, group: [10, 11, 12, 13, 14]) == [10, 11, 13, 12, 14])
+    }
+
+    @Test func notTheBackgroundNorDaemons() {
+        // 20 is a background job of the shell in front, 21 a daemon on no
+        // terminal, 24 in front of another terminal under the background job;
+        // 22 is in front of a terminal of its own that the leader opened
+        // (`script`), and 23 is in its job.
+        let table: [pid_t: (pid_t, Bool)] = [
+            10: (1, true), 20: (10, false), 21: (10, false), 22: (10, true), 23: (22, true), 24: (20, true),
+        ]
+        #expect(job(table, group: [10]) == [10, 22, 23])
+    }
+
+    @Test func goneProcessesAndLimits() {
+        #expect(job([:], group: [10]) == [])
+        var table: [pid_t: (pid_t, Bool)] = [10: (1, true)]
+        for pid in pid_t(11) ... 300 { table[pid] = (10, true) }
+        #expect(job(table, group: Array(10 ... 300)).count == ForegroundJob.limit)
+    }
+
+    /// A real group: a shell leading it, and the program it runs.
+    @Test func aRealGroup() throws {
+        var attributes: posix_spawnattr_t?
+        posix_spawnattr_init(&attributes)
+        defer { posix_spawnattr_destroy(&attributes) }
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP))
+        posix_spawnattr_setpgroup(&attributes, 0)
+        var shell: pid_t = 0
+        let words = ["/bin/sh", "-c", "/bin/sleep 30; :"]
+        let arguments: [UnsafeMutablePointer<CChar>?] = words.map { strdup($0) } + [nil]
+        defer { arguments.forEach { free($0) } }
+        try #require(posix_spawn(&shell, "/bin/sh", nil, &attributes, arguments, environ) == 0)
+        defer {
+            kill(-shell, SIGKILL)
+            waitpid(shell, nil, 0)
+        }
+
+        var job: [pid_t] = []
+        for _ in 0 ..< 100 where job.count < 2 {
+            usleep(20000)
+            job = ForegroundJob.processes(group: shell)
+        }
+        #expect(job.first == shell)
+        #expect(job.count == 2)
+        #expect(job.dropFirst().allSatisfy { Agent.processName($0) == "sleep" })
+        #expect(ForegroundJob.members(of: shell).sorted() == job.sorted())
+    }
+}
