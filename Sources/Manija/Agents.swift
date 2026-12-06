@@ -230,13 +230,14 @@ enum ForegroundJob {
         return pids.prefix(Int(filled) / stride).filter { $0 > 0 }
     }
 
-    /// Its parent, and whether it is in front of a terminal; nil when it is gone.
+    /// Its parent, and whether it is in front of a terminal; nil when it is
+    /// gone. Read as `ps` reads it, so that `login`, which runs as root and
+    /// leads the group in front once a shell `exec`s an agent, is read too.
     static func read(_ pid: pid_t) -> Process? {
-        var info = proc_bsdinfo()
-        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
-        let onTerminal = info.e_tdev != UInt32(bitPattern: -1) && info.e_tpgid > 0
-        return Process(parent: pid_t(info.pbi_ppid), inFront: onTerminal && info.pbi_pgid == info.e_tpgid)
+        guard let info = ProcessFiles.kernelInfo(of: pid) else { return nil }
+        let process = info.kp_eproc
+        let onTerminal = process.e_tdev != -1 && process.e_tpgid > 0
+        return Process(parent: process.e_ppid, inFront: onTerminal && process.e_pgid == process.e_tpgid)
     }
 }
 

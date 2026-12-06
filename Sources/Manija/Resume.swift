@@ -875,13 +875,19 @@ enum ProcessFiles {
     /// `ps` reads them: `proc_pidinfo` and `proc_name` refuse another user's
     /// process, and `login`, a terminal shell's parent, runs as root.
     static func family(of pid: pid_t) -> (parent: pid_t, group: pid_t, name: String)? {
+        guard var info = kernelInfo(of: pid) else { return nil }
+        let name = withUnsafeBytes(of: &info.kp_proc.p_comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return (info.kp_eproc.e_ppid, info.kp_eproc.e_pgid, name)
+    }
+
+    /// What `ps` reads of a process, any user's.
+    static func kernelInfo(of pid: pid_t) -> kinfo_proc? {
         var info = kinfo_proc()
         var size = MemoryLayout<kinfo_proc>.stride
         var mib = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
         // A process that is gone gives no error, and nothing.
         guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
-        let name = withUnsafeBytes(of: &info.kp_proc.p_comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-        return (info.kp_eproc.e_ppid, info.kp_eproc.e_pgid, name)
+        return info
     }
 
     /// When it started.

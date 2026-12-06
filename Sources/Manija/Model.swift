@@ -130,44 +130,62 @@ final class TerminalSession: Identifiable {
         pid_t(truncatingIfNeeded: ghostty_surface_foreground_pid(raw))
     }
 
-    /// Its shell's process, found once: `exec` keeps the number, and the
-    /// terminal closes when the shell ends.
-    @ObservationIgnored private var shellPID: pid_t?
+    /// Its shell, found once: its process, `login` above it, and its name.
+    /// `exec` keeps the number, and the terminal closes when the shell ends.
+    @ObservationIgnored private var shell: (pid: pid_t, login: pid_t, name: String)?
     /// Times it was looked for and not found, up to `shellLookLimit`: in the
     /// first moment `login` has not started it yet. Past that, the process in
     /// front is taken for a program, as libghostty's word has it.
     @ObservationIgnored private var shellLooks = 0
     private static let shellLookLimit = 20
 
-    private func findShell(_ group: pid_t) -> pid_t? {
-        if shellPID == nil, group > 0, shellLooks < Self.shellLookLimit {
+    private func findShell(_ group: pid_t) -> (pid: pid_t, login: pid_t, name: String)? {
+        if shell == nil, group > 0, shellLooks < Self.shellLookLimit {
             shellLooks += 1
-            shellPID = TerminalShell.shell(above: group)
+            if let pid = TerminalShell.shell(inFront: group), let family = ProcessFiles.family(of: pid) {
+                shell = (pid, family.parent, family.name)
+            }
         }
-        return shellPID
+        return shell
     }
 
     /// Whether its shell has been seen giving a command a group of its own
-    /// (job control): from then on, the shell in front is running nothing,
-    /// and its children need not be listed, which takes the kernel a look at
-    /// every process there is. Without it (ksh) they are listed each time.
+    /// (job control): from then on, the shell leading the group in front is
+    /// running nothing, and its children need not be listed, which takes the
+    /// kernel a look at every process there is.
     @ObservationIgnored private var shellHasJobControl = false
 
     /// The program in front, given the foreground group's leader: that
     /// process, unless it is the shell. Nil when the shell is at its prompt.
     private func program(inFront group: pid_t, _ raw: ghostty_surface_t) -> pid_t? {
         guard group > 0 else { return nil }
-        let shell = findShell(group)
-        guard group == shell else {
-            if shell != nil { shellHasJobControl = true }
+        guard let shell = findShell(group) else { return group }
+        if group != shell.pid, group != shell.login {
+            shellHasJobControl = true
             return group
         }
-        // A shell that marks its prompt (OSC 133) says when it is at it.
-        // One that marks none never does: it is, unless it runs a command in
-        // its own group.
-        guard ghostty_surface_needs_confirm_quit(raw), !shellHasJobControl else { return nil }
-        return TerminalShell.command(of: group)
+        // Its own group or `login`'s, which a shell without job control
+        // (elvish, PowerShell, xonsh) never leaves. A shell that marks its
+        // prompt (OSC 133) says when it is at it.
+        guard ghostty_surface_needs_confirm_quit(raw) else {
+            shellMarksPrompt = true
+            return nil
+        }
+        // A shell that `exec`d a program is that program now, in the same
+        // process: zsh and bash move it to `login`'s group first, fish not.
+        if ProcessFiles.family(of: shell.pid)?.name != shell.name { return shell.pid }
+        // Past a prompt it marked, in front, it is busy with a builtin
+        // (`read`, a loop).
+        if shellMarksPrompt { return shell.pid }
+        // One that marks none never says: it is at it, unless it runs a
+        // command in the group in front.
+        if group == shell.pid, shellHasJobControl { return nil }
+        return TerminalShell.command(of: shell.pid, in: group)
     }
+
+    /// Whether its shell has been seen at a prompt it marked: from then on,
+    /// libghostty's word is taken for it.
+    @ObservationIgnored private var shellMarksPrompt = false
 
     /// Whether something other than the shell at its prompt has the terminal.
     private func isBusy(_ raw: ghostty_surface_t, _ group: pid_t) -> Bool {
@@ -558,7 +576,8 @@ final class TerminalSession: Identifiable {
     private(set) var shellFolder: String?
 
     private func refreshShellFolder(_ group: pid_t) {
-        guard state.workingDirectory == nil, let shellPID = findShell(group), let folder = ProcessFiles.folder(of: shellPID), folder != shellFolder else { return }
+        guard state.workingDirectory == nil, let shell = findShell(group), let folder = ProcessFiles.folder(of: shell.pid),
+              folder != shellFolder else { return }
         shellFolder = folder
     }
 

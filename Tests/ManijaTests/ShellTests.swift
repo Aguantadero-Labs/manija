@@ -46,7 +46,8 @@ import Testing
         let shell = try spawnShell("read line")
         defer { end(shell.pid) }
         #expect(eventually { TerminalShell.isShell(shell.pid) })
-        #expect(TerminalShell.command(of: shell.pid) == nil)
+        #expect(TerminalShell.command(of: shell.pid, in: shell.pid) == nil)
+        #expect(TerminalShell.shell(inFront: shell.pid) == shell.pid)
         #expect(TerminalShell.shell(above: shell.pid) == shell.pid)
     }
 
@@ -57,7 +58,7 @@ import Testing
         defer { end(shell.pid) }
         var command: pid_t?
         #expect(eventually {
-            command = TerminalShell.command(of: shell.pid)
+            command = TerminalShell.command(of: shell.pid, in: shell.pid)
             return command != nil
         })
         let sleep = try #require(command)

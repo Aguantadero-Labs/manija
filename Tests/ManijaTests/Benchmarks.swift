@@ -52,9 +52,9 @@ struct Benchmarks {
             return
         }
         time("finding the shell, once per terminal") { _ = TerminalShell.shell(above: pid) }
-        // Paid only by shells without job control (ksh), and by the others
+        // Paid only by shells without job control (elvish, PowerShell, xonsh), and by the others
         // until their first command.
-        time("shell at a prompt it does not mark, with a child (each look)") { _ = TerminalShell.command(of: shell) }
+        time("shell at a prompt it does not mark, with a child (each look)") { _ = TerminalShell.command(of: shell, in: shell) }
         let idle = Process()
         idle.executableURL = URL(fileURLWithPath: "/bin/sh")
         idle.arguments = ["-c", "read line"]
@@ -62,7 +62,7 @@ struct Benchmarks {
         idle.standardInput = input
         if (try? idle.run()) != nil {
             usleep(100_000)
-            time("shell at a prompt it does not mark, no child (each look)") { _ = TerminalShell.command(of: idle.processIdentifier) }
+            time("shell at a prompt it does not mark, no child (each look)") { _ = TerminalShell.command(of: idle.processIdentifier, in: idle.processIdentifier) }
             idle.terminate()
         }
         time("shell's folder, when it does not report it (each look)") { _ = ProcessFiles.folder(of: shell) }
