@@ -510,6 +510,7 @@ struct AgentStatusIcon: View {
         Group {
             if status == .working {
                 Spinner(color: theme.color(for: status))
+                    .frame(width: 10, height: 10)
             } else {
                 Image(systemName: symbol)
                     .font(.system(size: 11, weight: .semibold))
@@ -521,20 +522,87 @@ struct AgentStatusIcon: View {
     }
 }
 
-/// The turning arc of an agent at work. The turn is its own state, so each
-/// time an agent goes back to work it starts from rest: kept by the icon, it
-/// would already be set the second time and nothing would move.
-private struct Spinner: View {
+/// The turning arc of an agent at work. It turns in Core Animation, which
+/// runs the animation outside the app: a SwiftUI animation that repeats
+/// forever has the app work out every frame on the main thread, for every
+/// agent at work in the sidebar and in the Agents tab, at the display's rate,
+/// and that is time the terminals wait for. Each time an agent goes back to
+/// work its view is made anew, so it starts from rest.
+private struct Spinner: NSViewRepresentable {
     let color: Color
-    @State private var turning = false
 
-    var body: some View {
-        Circle()
-            .trim(from: 0.1, to: 0.8)
-            .stroke(color, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
-            .frame(width: 10, height: 10)
-            .rotationEffect(.degrees(turning ? 360 : 0))
-            .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: turning)
-            .onAppear { turning = true }
+    func makeNSView(context _: Context) -> SpinnerView { SpinnerView() }
+
+    func updateNSView(_ view: SpinnerView, context _: Context) {
+        view.color = NSColor(color)
+    }
+
+    final class SpinnerView: NSView {
+        private let arc = CAShapeLayer()
+
+        var color: NSColor = .labelColor {
+            didSet { if color != oldValue { paint() } }
+        }
+
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            wantsLayer = true
+            arc.fillColor = nil
+            arc.lineWidth = 1.6
+            arc.lineCap = .round
+            arc.strokeStart = 0.1
+            arc.strokeEnd = 0.8
+            layer?.addSublayer(arc)
+        }
+
+        @available(*, unavailable)
+        required init?(coder _: NSCoder) { fatalError() }
+
+        override var intrinsicContentSize: NSSize { NSSize(width: 10, height: 10) }
+
+        /// Only drawn: a click on it is its row's, as it was on the shape it replaces.
+        override func hitTest(_: NSPoint) -> NSView? { nil }
+
+        override func layout() {
+            super.layout()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            arc.frame = bounds
+            // As SwiftUI strokes a circle: the line inside its frame.
+            let side = min(bounds.width, bounds.height)
+            let rect = CGRect(x: (bounds.width - side) / 2, y: (bounds.height - side) / 2, width: side, height: side).insetBy(dx: 0.8, dy: 0.8)
+            arc.path = CGPath(ellipseIn: rect, transform: nil)
+            CATransaction.commit()
+        }
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            paint()
+        }
+
+        /// The animation is the layer's, and a layer taken out of a window
+        /// loses it: it is added again whenever the view is back in one.
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            paint()
+            guard window != nil, arc.animation(forKey: "turn") == nil else { return }
+            let turn = CABasicAnimation(keyPath: "transform.rotation.z")
+            turn.fromValue = 0
+            // Clockwise on screen: the layer's y axis points up.
+            turn.toValue = -2 * Double.pi
+            turn.duration = 0.9
+            turn.repeatCount = .infinity
+            turn.isRemovedOnCompletion = false
+            arc.add(turn, forKey: "turn")
+        }
+
+        private func paint() {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            var stroke = color.cgColor
+            effectiveAppearance.performAsCurrentDrawingAppearance { stroke = color.cgColor }
+            arc.strokeColor = stroke
+            CATransaction.commit()
+        }
     }
 }

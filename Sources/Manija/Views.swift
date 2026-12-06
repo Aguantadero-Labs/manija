@@ -264,7 +264,6 @@ struct Sidebar: View {
                             ForEach(terminals) { terminal in
                                 TreeRow(
                                     terminal: terminal,
-                                    state: terminal.state,
                                     place: terminals.count == 1 ? .alone : terminal.id == terminals.first?.id ? .first : terminal.id == terminals.last?.id ? .last : .middle,
                                     active: current && terminal.id == tab.focusedID,
                                     select: {
@@ -497,7 +496,6 @@ struct TreeRow: View {
     enum Place { case alone, first, middle, last }
 
     let terminal: TerminalSession
-    @ObservedObject var state: TerminalViewState
     /// Its place among its tab's terminals.
     let place: Place
     let active: Bool
@@ -540,7 +538,7 @@ struct TreeRow: View {
                 }
                 .frame(width: 13)
             }
-            Text(state.tabTitle)
+            Text(terminal.tabTitle)
                 .font(.system(size: 13))
                 .foregroundStyle(active ? theme.foreground : theme.muted)
                 .lineLimit(1)
@@ -669,7 +667,7 @@ struct TabBar: View {
                         if let terminal = tab.focused {
                             // Titled after the terminal that has its keyboard.
                             TabItem(
-                                state: terminal.state,
+                                terminal: terminal,
                                 active: tab.id == space.activeTabID,
                                 select: { space.selectTab(tab.id) },
                                 close: { space.askToCloseTab(tab.id) }
@@ -704,7 +702,7 @@ struct TabBar: View {
 
 struct TabItem: View {
     @Environment(\.theme) private var theme
-    @ObservedObject var state: TerminalViewState
+    let terminal: TerminalSession
     let active: Bool
     let select: () -> Void
     let close: () -> Void
@@ -715,7 +713,7 @@ struct TabItem: View {
             Image(systemName: "terminal")
                 .font(.system(size: 11))
                 .foregroundStyle(theme.muted)
-            Text(state.tabTitle)
+            Text(terminal.tabTitle)
                 .font(.system(size: 12.8))
                 .foregroundStyle(active ? theme.foreground : theme.muted)
                 .lineLimit(1)
@@ -757,7 +755,7 @@ struct TerminalPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PaneHeader(state: terminal.state, close: close)
+            PaneHeader(terminal: terminal, close: close)
             theme.border.frame(height: 1)
             TerminalSurfaceView(context: terminal.state)
         }
@@ -772,12 +770,12 @@ struct TerminalPane: View {
 
 struct PaneHeader: View {
     @Environment(\.theme) private var theme
-    @ObservedObject var state: TerminalViewState
+    let terminal: TerminalSession
     let close: () -> Void
     @State private var hovered = false
 
     private var folder: String {
-        (state.workingDirectory ?? state.configuration.workingDirectory).map { shortPath($0) } ?? ""
+        terminal.headerFolder.map { shortPath($0) } ?? ""
     }
 
     var body: some View {
@@ -976,7 +974,6 @@ struct ProcessList: View {
                             space: entry.space,
                             process: entry.process,
                             terminal: entry.terminal,
-                            state: entry.terminal.state,
                             active: entry.space.id == store.activeSpaceID && entry.terminal.id == entry.space.activeTerminalID,
                             select: {
                                 entry.space.select(entry.terminal.id)
@@ -998,7 +995,6 @@ struct ProcessRow: View {
     let space: Space
     let process: RunningProcess
     let terminal: TerminalSession
-    @ObservedObject var state: TerminalViewState
     let active: Bool
     let select: () -> Void
     @State private var hovered = false
@@ -1100,7 +1096,6 @@ struct AgentList: View {
                                 AgentRow(
                                     space: entry.space,
                                     terminal: entry.terminal,
-                                    state: entry.terminal.state,
                                     active: entry.space.id == store.activeSpaceID && entry.terminal.id == entry.space.activeTerminalID,
                                     select: {
                                         go()
@@ -1192,8 +1187,31 @@ struct SelectableLabel: NSViewRepresentable {
 
     /// As wide as its text, or as the room it is offered when that is less.
     func sizeThatFits(_ proposal: ProposedViewSize, nsView label: Label, context: Context) -> CGSize? {
-        let width = ceil((text as NSString).size(withAttributes: [.font: font]).width) + 1
-        return CGSize(width: min(proposal.width ?? width, width), height: ceil(NSLayoutManager().defaultLineHeight(for: font)))
+        let size = Self.measure(text, size: size)
+        return CGSize(width: min(proposal.width ?? size.width, size.width), height: size.height)
+    }
+
+    private struct Measured: Hashable {
+        let text: String
+        let size: CGFloat
+    }
+
+    /// What each text measured: SwiftUI asks again on every layout of the
+    /// panel, which an agent's title changing brings about many times a
+    /// second, and the same few paths come back each time.
+    @MainActor private static var measured: [Measured: CGSize] = [:]
+
+    @MainActor private static func measure(_ text: String, size: CGFloat) -> CGSize {
+        let key = Measured(text: text, size: size)
+        if let known = measured[key] { return known }
+        let font = NSFont.systemFont(ofSize: size)
+        let measuredSize = CGSize(
+            width: ceil((text as NSString).size(withAttributes: [.font: font]).width) + 1,
+            height: ceil(NSLayoutManager().defaultLineHeight(for: font))
+        )
+        if measured.count > 512 { measured.removeAll() }
+        measured[key] = measuredSize
+        return measuredSize
     }
 
     final class Label: NSTextView {
@@ -1267,7 +1285,6 @@ struct AgentRow: View {
     @Environment(\.theme) private var theme
     let space: Space
     let terminal: TerminalSession
-    @ObservedObject var state: TerminalViewState
     let active: Bool
     let select: () -> Void
     @State private var hovered = false
@@ -1283,7 +1300,7 @@ struct AgentRow: View {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 6) {
                     // The title the tab and the sidebar show, so the three agree.
-                    Text(state.tabTitle)
+                    Text(terminal.tabTitle)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(theme.foreground)
                         .lineLimit(1)
@@ -1332,7 +1349,7 @@ struct AgentRow: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: select)
         .onHover { hovered = $0 }
-        .help("\(state.tabTitle)\n\(terminal.workingFolder)")
+        .help("\(terminal.tabTitle)\n\(terminal.workingFolder)")
     }
 
     /// In a narrow panel the space's name is cut first, then the agent's;
