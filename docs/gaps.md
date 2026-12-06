@@ -57,18 +57,53 @@ a keyboard; it follows from how AppKit matches key equivalents. Suggested fix:
 add shortcuts that do not depend on the layout, such as Ctrl+Tab and
 Ctrl+Shift+Tab for tabs and Cmd+Option+arrows for splits.
 
-#### fish, and the bash that ships with macOS, get a warning on every close and lose their folder
+#### Shells that mark no prompt are read from the kernel, with less to go on
 
-Whether a terminal "has a program running", and which folder its shell is in,
-both come from the shell integration that libghostty-spm bundles. That covers
-zsh and bash 4 or later only. In fish, in `/bin/bash` 3.2, and in any other
-shell, the terminal always counts as busy, so every close asks ("“fish” is
-still running in it"), and so does every quit, and the folder is not reported, so new tabs, splits and
-restored terminals open in the folder the terminal started in rather than where
-the shell has moved to. A shell that reports its folder itself (OSC 7) keeps
-the folder part. Suggested fix: when the foreground process is the shell that
-the terminal started, treat it as idle; for bash 3.2, source the bundled
-`ghostty.bash` from `.bashrc`.
+Whether a terminal has a program running, and which folder its shell is in,
+come first from the shell: its prompt marks (OSC 133) and its folder (OSC 7).
+zsh and bash 4 or later send them through the shell integration
+libghostty-spm bundles; fish 4 or later and nushell send them by themselves
+(fish 4.9.3 and nushell 0.117 were tried). macOS's own `/bin/bash` 3.2, sh,
+dash, ksh, tcsh, fish 3, elvish, PowerShell and xonsh send neither, and
+libghostty leaves `/bin/bash` without its integration. For those,
+`TerminalShell` (`Sources/Manija/Shell.swift`) asks the kernel instead: the
+shell is at its prompt when it, or `login` above it, leads the foreground
+group and none of its children is in that group, and its folder is its
+process's. elvish, PowerShell and xonsh never leave `login`'s group. What that
+misses:
+
+- A shell busy with its own builtins (a `while` loop with no command in it,
+  `read`) counts as at its prompt, so closing it does not ask. A shell that
+  marks its prompt is busy then, except fish, which marks the prompt `read`
+  shows.
+- A program the startup files `exec` (`exec tmux`) is taken for the shell.
+  One `exec`d later is told by its process's name, in any shell.
+- A shell that keeps its commands in its own group, or `login`'s (elvish,
+  PowerShell, xonsh), has its children listed every half second while it is
+  in front, about 14 µs a terminal: the kernel looks through every process for
+  them. A shell seen giving a command its own group is not looked at again in
+  its own group, so one that turns job control off afterwards (`set +m`), or
+  `exec`s one without it, has its commands taken for its prompt.
+- PowerShell's `cd` (`Set-Location`) leaves its process's folder where it
+  was, so the terminal's folder stays where PowerShell started.
+- The resume command waits eight seconds before it is typed, because a shell
+  still reading its startup files looks the same and may be asking something.
+- The tab is called "Terminal": none of these shells sets a title.
+
+bash 3.2 gets the whole integration by sourcing it from `~/.bash_profile`
+(`builtin source "$GHOSTTY_RESOURCES_DIR/shell-integration/bash/ghostty.bash"`),
+which was tried and sends both. All of this was checked by starting each shell
+in a pseudo-terminal the way libghostty starts it (with oh-my-zsh,
+powerlevel10k, zsh-autosuggestions, zsh-syntax-highlighting, vi modes and
+bash-preexec too), the kernel side under `swift test` (`Shells`), and in the
+app in a macOS VM, with each shell as the login shell: zsh (plain, oh-my-zsh
+with autosuggestions and syntax highlighting, powerlevel10k), bash 5.3 (plain,
+starship), fish 4.9 (plain, starship), bash 3.2, sh, dash, ksh, tcsh, nushell,
+elvish, PowerShell and xonsh. With a stand-in agent, a command, `cd` and an
+agent starting, stopping and `exec`d were each seen within one tick, a
+builtin waiting for input as above, and a saved agent resumed with its
+folder, arguments and `CLAUDE_CONFIG_DIR` in all but the four shells the
+resume command's syntax does not fit.
 
 #### A hidden sidebar leaves a gap in the tab bar in full screen
 
@@ -165,6 +200,11 @@ most 64 of them. The agent nearest the top is the one shown. What it misses:
   container. Only its screen is there, and status is not read from the screen
   alone, since a process says which agent it is and an unknown screen would
   be guessed at.
+  Closing such a terminal asks about "tmux" rather than the agent, and
+  startup files that attach to tmux (oh-my-zsh's `ZSH_TMUX_AUTOSTART`) put
+  every terminal in this state. Reading tmux's panes
+  (`tmux list-panes -F '#{pane_pid}'`) would be where to start; screen and
+  zellij are the same.
 - An agent past the first 64 processes of a large job, as in a build that
   runs one at its end.
 - A launcher is not resumed as itself: an agent under `ollama launch pi` is
@@ -385,6 +425,17 @@ screens. What follows from this:
 - **Other agents are not resumed.** Amp, Gemini CLI, Copilot CLI, Droid and
   Qwen each have a resume command; none was installed to check against. Each
   is one more `ResumeSpec` in `Sources/Manija/Resume.swift`.
+- **The command is typed in POSIX shell syntax.** zsh, bash (3.2 and later),
+  sh, dash, ksh, tcsh and fish read it back as written; each is in the
+  `Quoting` test, and all ran it with oh-my-zsh's paste handling, vi modes and
+  fish's own paste. Nushell and elvish have no `&&`, which the command uses
+  when the agent's folder is not the shell's, and none of nushell, elvish and
+  PowerShell reads `'\''` as a quote; PowerShell also takes a word starting
+  with `@` (`@openai/codex` under `npx`) as splatting. A plain `claude --resume
+  <id>` needs none of that. In the app, in a VM, none of nushell 0.117,
+  elvish 0.22, PowerShell 7.7 and xonsh 0.19 started the agent from a line
+  with a quoted folder. Suggested fix: read the shell's name off the process
+  at the prompt and write that shell's syntax.
 - **Started from another terminal app, the app inherits that app's
   environment.** Variables an agent passes to its children are cleared at
   startup (`AgentResume.forgetLaunchingAgent`). Others are not: cmux's

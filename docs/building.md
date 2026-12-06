@@ -137,7 +137,8 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift build
 
 The tests cover what needs no window: recognizing agents and reading their
 screens, modes, resume (the command line it types, which is run through zsh,
-bash, sh and fish, whichever are installed, and what a saved record may run),
+bash, sh, dash, ksh, tcsh and fish, whichever are installed, and what a saved
+record may run), telling a shell at its prompt from one running a command,
 sub-agents, usage, the Git tab's parsing and that a repository's config runs
 nothing, the paste preview, the saved state, the search's matching, order
 and cancelling, and that the agent tables in the

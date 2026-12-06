@@ -44,6 +44,28 @@ struct Benchmarks {
         time("working folder") { _ = AgentResume.workingFolder(agent: agent, pid: pid, environment: environment) }
         time("sub-agents") { _ = SubAgents.running(under: agent, pid: pid, environment: environment) }
         time("capture for resume", 20) { _ = AgentResume.capture(agent: agent, pid: pid) }
+
+        // TerminalShell, against the terminal's own shell above the agent
+        // (one started by `login`, when these run in a terminal).
+        guard let shell = TerminalShell.shell(above: pid) else {
+            print("BENCH no terminal shell above the agent")
+            return
+        }
+        time("finding the shell, once per terminal") { _ = TerminalShell.shell(above: pid) }
+        // Paid only by shells without job control (elvish, PowerShell, xonsh), and by the others
+        // until their first command.
+        time("shell at a prompt it does not mark, with a child (each look)") { _ = TerminalShell.command(of: shell, in: shell) }
+        let idle = Process()
+        idle.executableURL = URL(fileURLWithPath: "/bin/sh")
+        idle.arguments = ["-c", "read line"]
+        let input = Pipe()
+        idle.standardInput = input
+        if (try? idle.run()) != nil {
+            usleep(100_000)
+            time("shell at a prompt it does not mark, no child (each look)") { _ = TerminalShell.command(of: idle.processIdentifier, in: idle.processIdentifier) }
+            idle.terminate()
+        }
+        time("shell's folder, when it does not report it (each look)") { _ = ProcessFiles.folder(of: shell) }
     }
 
     /// The emoji names a new space is named from, built on first use.

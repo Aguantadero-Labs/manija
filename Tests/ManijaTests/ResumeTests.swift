@@ -6,15 +6,15 @@ import Testing
     /// Words that mean something to one shell or another.
     static let words = [
         "plain", "with space", "it's", "a\\", "back\\slash", "\\'", "'\\''", "'", "\\", "$HOME", "`id`", "$(id)",
-        "!!", "*", "~", "=cmd", "a;b", "a|b", "a&b", "\"q\"", "{a,b}", "#hash", "--model=opus", "ünïcode ✳", "%1", "",
+        "!!", "!$", "Don't stop!", "*", "~", "=cmd", "a;b", "a|b", "a&b", "\"q\"", "{a,b}", "#hash", "--model=opus", "ünïcode ✳", "%1", "",
         #"{"statusLine":{"command":"printf \"%s\\n\""}}"#,
     ]
 
     /// Every word comes back as it was, in each shell the command may be typed into.
-    @Test(arguments: ["zsh", "bash", "sh", "fish"])
+    @Test(arguments: ["zsh", "bash", "sh", "dash", "ksh", "tcsh", "fish"])
     func readsBackUnchanged(shell: String) throws {
         guard let path = Scratch.find(shell) else { return }
-        let flags = ["zsh": ["-f"], "bash": ["--norc", "--noprofile"], "fish": ["--no-config"]][shell] ?? []
+        let flags = ["zsh": ["-f"], "bash": ["--norc", "--noprofile"], "tcsh": ["-f"], "fish": ["--no-config"]][shell] ?? []
         let script = "printf '%s\\n' " + Self.words.map(AgentResume.quoted).joined(separator: " ")
         let output = try #require(Scratch.run(path, flags + ["-c", script]))
         #expect(output.split(separator: "\n", omittingEmptySubsequences: false).dropLast().map(String.init) == Self.words)
@@ -26,6 +26,11 @@ import Testing
         #expect(AgentResume.quoted("it's") == #"'it'\''s'"#)
         #expect(AgentResume.quoted("--model=opus") == "--model=opus")
         #expect(AgentResume.quoted("=cmd") == "'=cmd'")
+    }
+
+    /// tcsh expands `!` as history even inside single quotes.
+    @Test func bangIsOutsideTheQuotes() {
+        #expect(AgentResume.quoted("hi!") == #"'hi'\!''"#)
     }
 }
 
@@ -71,8 +76,8 @@ import Testing
         let line = record(["claude", "--append-system-prompt", "it's \\", "--resume", "abc12345"],
                           environment: ["CLAUDE_CONFIG_DIR": "/Users/x/.claude work"], unset: ["CLAUDE_CONFIG_DIR"])
             .commandLine(from: "/elsewhere")
-        #expect(line == #" cd /tmp/work && env -u CLAUDE_CONFIG_DIR CLAUDE_CONFIG_DIR='/Users/x/.claude work' claude --append-system-prompt 'it'\''s '\\'' --resume abc12345"#)
-        #expect(record(["claude"]).commandLine(from: "/tmp/work") == " claude")
+        #expect(line == #"cd /tmp/work && env -u CLAUDE_CONFIG_DIR CLAUDE_CONFIG_DIR='/Users/x/.claude work' claude --append-system-prompt 'it'\''s '\\'' --resume abc12345"#)
+        #expect(record(["claude"]).commandLine(from: "/tmp/work") == "claude")
         #expect(record(["claude", "line\nbreak"]).commandLine(from: "/") == nil)
         #expect(record(["claude", "a\u{2028}b"]).commandLine(from: "/") == nil)
         #expect(record(["claude"], environment: ["CLAUDE_X": "a\u{1B}b"]).commandLine(from: "/") == nil)

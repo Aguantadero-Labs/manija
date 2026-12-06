@@ -50,8 +50,9 @@ other code (or a package runner, as in `node …/npx @openai/codex`), and if
 the variables it sets are that agent's own settings, none of them a
 credential. A record that names `sh -c …`, another script, `--require`,
 `--inspect`, or a variable such as `NODE_OPTIONS` or `PATH` is dropped and the
-terminal comes back as a shell. Every word is quoted so that zsh, bash, sh and
-fish read it back unchanged.
+terminal comes back as a shell. Every word is quoted so that zsh, bash, sh,
+dash, ksh, tcsh and fish read it back unchanged. It is typed after a space, to
+keep it out of the shell's history where the shell allows.
 
 Its limits are listed in [gaps.md](gaps.md#agent-resume).
 
