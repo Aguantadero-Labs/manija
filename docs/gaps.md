@@ -693,8 +693,9 @@ no badge, with no error. What follows from this:
   Dark and Light, in a panel 330 and 480 points wide. The other fourteen
   themes, and how the badges give way in a panel narrower than that (the
   space's name cut first, then the agent's, the mode never), were not
-  looked at. The model badge, which moves to a line of its own when the
-  line is full (`ViewThatFits`), compiles and has not been seen at all.
+  looked at. The model badge has been seen on the badges' line ("Opus 5.5 ·
+  high", in a dark theme, a panel 400 points wide); on the line of its own
+  it moves to when that line is full (`ViewThatFits`), it has not.
 - **An agent that does not title its terminal has a row led by whatever the
   title is**: the shell's title (often the folder or the command), or
   "Terminal" when nothing set one. Which agent it is is still in its badge.
@@ -1042,6 +1043,15 @@ in `docs/gaps.md` there.
   than in its own screen; its words show within a quarter of a second, and
   everything held back shows as soon as a window is seen again. The status
   is read from the title as it is, never from the paced one.
+- **Titles held back are shown at most three in a turn, turns 50 ms
+  apart** (`TitlePace`). Each on its own timer, the titles of all the
+  agents came due in the same turn of the run loop, and laying out all
+  their rows at once took 17 to 33 ms in the VM, a dropped frame of the
+  terminal about once a second. One a turn, no turn was long, but each
+  turn's fixed cost added up to a third more CPU. Three a turn kept both:
+  in the VM, with eight agents and the window in front, 26% of a CPU and
+  no stall over 16 ms, against 41% unpaced and 44% before this pass. With
+  more than fifteen agents at work, each title is shown less often.
 - **Views read a terminal's title and folder from `TerminalSession`, not
   from `TerminalViewState`.** The package's state object also publishes its
   scrollbar, grid size, focus, bell and font size, and SwiftUI redraws every

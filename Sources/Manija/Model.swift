@@ -89,10 +89,11 @@ final class TerminalSession: Identifiable {
     private(set) var title = ""
     private(set) var reportedFolder: String?
     @ObservationIgnored private var watching: [AnyCancellable] = []
-    /// The title not shown yet, and when one was last shown.
+    /// The title not shown yet, when one was last shown, and whether it
+    /// waits its turn with `TitlePace`.
     @ObservationIgnored private var heldTitle: String?
     @ObservationIgnored private var titleShown = Date.distantPast
-    @ObservationIgnored private var titleDue = false
+    @ObservationIgnored private var titleQueued = false
 
     /// What it is called wherever it is listed, in the tab bar, the sidebar
     /// and the Agents tab: the title its program set, or "Terminal" until one does.
@@ -101,40 +102,28 @@ final class TerminalSession: Identifiable {
     /// The folder its header shows: the one its shell reports, else where it started.
     var headerFolder: String? { reportedFolder ?? state.configuration.workingDirectory }
 
-    /// Shows a new title now if none was shown in the last `TitlePace.interval`,
-    /// else once that has passed; while no window of the app is on screen,
-    /// once one is. The latest title is always the one shown in the end.
+    /// Shows a new title now if none was shown in the last `TitlePace.interval`
+    /// and no other waits, else in its turn (`TitlePace`). The latest title
+    /// is always the one shown in the end.
     private func retitle(_ next: String) {
         heldTitle = next
-        guard !titleDue else { return }
-        let wait = TitlePace.interval - Date().timeIntervalSince(titleShown)
-        if wait <= 0, TitlePace.onScreen { return showHeldTitle() }
-        titleDue = true
-        if TitlePace.onScreen {
-            DispatchQueue.main.asyncAfter(deadline: .now() + max(wait, 0)) { [weak self] in
-                MainActor.assumeIsolated { self?.showHeldTitle(due: true) }
-            }
-        } else {
-            TitlePace.whenOnScreen(self)
-        }
+        guard !titleQueued else { return }
+        if titleReady, TitlePace.takeTurnNow() { return showHeldTitle() }
+        titleQueued = true
+        TitlePace.queue(self)
     }
 
-    /// `due`: called back for a title held; one still out of sight waits on.
-    fileprivate func showHeldTitle(due: Bool = false) {
-        if due { titleDue = false }
+    /// When the title held back may be shown.
+    fileprivate var titleReadyAt: Date { titleShown.addingTimeInterval(TitlePace.interval) }
+    fileprivate var titleReady: Bool { titleReadyAt <= Date() }
+
+    /// Shows the title held back; `TitlePace` calls it in its turn.
+    fileprivate func showHeldTitle() {
+        titleQueued = false
         guard let next = heldTitle else { return }
-        if due, !TitlePace.onScreen {
-            titleDue = true
-            return TitlePace.whenOnScreen(self)
-        }
         heldTitle = nil
         titleShown = Date()
         if next != title { title = next }
-    }
-
-    fileprivate func titleBackOnScreen() {
-        titleDue = false
-        showHeldTitle()
     }
 
     init(folder: String, controller: TerminalController) {
@@ -713,13 +702,23 @@ final class TerminalSession: Identifiable {
 }
 
 /// How often a terminal's title is shown again when it keeps changing, and
-/// whether there is anywhere to show it (`TerminalSession.retitle`).
+/// when (`TerminalSession.retitle`). Titles held back are shown a few at a
+/// time, in turns at least `spacing` apart: shown each on its own schedule
+/// they came due together, and the rows of all the agents were laid out in
+/// one turn of the run loop, long enough to hold up a terminal's frame;
+/// shown one a turn, each turn's own cost added up. While no window can be
+/// seen, none is shown; they wait for one to be.
 @MainActor
 enum TitlePace {
-    /// At most four times a second: an agent's spinner turns more slowly in
-    /// the sidebar and the tabs than in its own screen, and its words change
-    /// as soon as they would have.
+    /// At most four times a second for each terminal: an agent's spinner
+    /// turns more slowly in the sidebar and the tabs than in its own screen,
+    /// and its words change within a quarter of a second.
     static let interval: TimeInterval = 0.25
+    /// Turns this far apart, three frames, with at most `perTurn` titles in
+    /// each: 60 a second, enough for fifteen agents at four a second; with
+    /// more, each is shown less often.
+    static let spacing: TimeInterval = 0.05
+    static let perTurn = 3
 
     /// Whether any of the app's windows can be seen: not hidden, minimized,
     /// or wholly covered by other windows.
@@ -729,29 +728,74 @@ enum TitlePace {
         return !app.isHidden && app.windows.contains { $0 is MainWindow && $0.occlusionState.contains(.visible) }
     }
 
-    /// The terminals whose titles wait for a window to be seen.
-    private static let waiting = NSHashTable<TerminalSession>.weakObjects()
+    private struct Held { weak var terminal: TerminalSession? }
+    /// The terminals whose titles wait, in the order they came.
+    private static var queued: [Held] = []
+    private static var timer: Timer?
+    private static var lastShown = Date.distantPast
     private static var watching: [NSObjectProtocol] = []
 
-    static func whenOnScreen(_ terminal: TerminalSession) {
-        waiting.add(terminal)
+    /// Whether a title may be shown right away: none waits, none was shown
+    /// in the last `spacing`, and a window can be seen. Counts as the turn.
+    static func takeTurnNow() -> Bool {
+        let now = Date()
+        guard queued.isEmpty, timer == nil, now >= lastShown.addingTimeInterval(spacing), onScreen else { return false }
+        lastShown = now
+        return true
+    }
+
+    static func queue(_ terminal: TerminalSession) {
+        queued.append(Held(terminal: terminal))
+        schedule()
+    }
+
+    /// The next turn: when the first title is ready, and not before
+    /// `spacing` after the last one; while nothing can be seen, when
+    /// something can.
+    private static func schedule() {
+        guard timer == nil, watching.isEmpty else { return }
+        queued.removeAll { $0.terminal == nil }
+        guard let ready = queued.compactMap({ $0.terminal?.titleReadyAt }).min() else { return }
+        guard onScreen else { return waitForScreen() }
+        let at = max(ready, lastShown.addingTimeInterval(spacing), Date())
+        let next = Timer(fire: at, interval: 0, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                timer = nil
+                showNext()
+            }
+        }
+        RunLoop.main.add(next, forMode: .common)
+        timer = next
+    }
+
+    private static func showNext() {
+        guard onScreen else { return waitForScreen() }
+        let now = Date()
+        for _ in 0 ..< perTurn {
+            guard let index = queued.firstIndex(where: { ($0.terminal?.titleReadyAt ?? now) <= now }) else { break }
+            let terminal = queued.remove(at: index).terminal
+            terminal?.showHeldTitle()
+            lastShown = now
+        }
+        schedule()
+    }
+
+    private static func waitForScreen() {
         guard watching.isEmpty else { return }
         let center = NotificationCenter.default
-        let check: @Sendable (Notification) -> Void = { _ in MainActor.assumeIsolated { flushIfOnScreen() } }
+        let check: @Sendable (Notification) -> Void = { _ in
+            MainActor.assumeIsolated {
+                guard onScreen else { return }
+                watching.forEach(NotificationCenter.default.removeObserver)
+                watching = []
+                schedule()
+            }
+        }
         watching = [
             center.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: nil, queue: .main, using: check),
             center.addObserver(forName: NSApplication.didUnhideNotification, object: nil, queue: .main, using: check),
             center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main, using: check),
         ]
-    }
-
-    private static func flushIfOnScreen() {
-        guard onScreen else { return }
-        let terminals = waiting.allObjects
-        waiting.removeAllObjects()
-        watching.forEach(NotificationCenter.default.removeObserver)
-        watching = []
-        for terminal in terminals { terminal.titleBackOnScreen() }
     }
 }
 
