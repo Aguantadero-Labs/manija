@@ -1307,22 +1307,21 @@ struct AgentRow: View {
                         .help(terminal.worktreeOf.map { "Git worktree of \(shortPath($0))" } ?? "Folder")
                     SelectableLabel(text: shortPath(terminal.workingFolder), color: theme.muted, click: select)
                 }
-                // In a narrow panel the space's name is cut first, then the
-                // agent's; the mode is the shortest and is never cut.
-                HStack(spacing: 12) {
-                    AgentBadge(emoji: space.emoji, symbol: "square.stack", text: space.name)
-                        .help("Space: \(space.name)")
-                    if let agent = terminal.agent {
-                        AgentBadge(agent: agent, symbol: "sparkles", text: agent.name)
-                            .layoutPriority(1)
-                            .help("Agent: \(agent.name)")
-                        if let mode = terminal.agentMode {
-                            AgentBadge(symbol: mode.kind.symbol, text: mode.label)
-                                .fixedSize()
-                                .layoutPriority(2)
-                                .help("\(agent.name) mode: \(mode.label)" + (mode.kind == .other ? "" : " (\(mode.kind.summary))"))
+                // The model goes on the badges' line when all of it fits,
+                // else on a line of its own under them.
+                if let model = terminal.agentModel {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            badges
+                            modelBadge(model).fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: 9) {
+                            badges
+                            modelBadge(model)
                         }
                     }
+                } else {
+                    badges
                 }
             }
         }
@@ -1334,5 +1333,31 @@ struct AgentRow: View {
         .onTapGesture(perform: select)
         .onHover { hovered = $0 }
         .help("\(state.tabTitle)\n\(terminal.workingFolder)")
+    }
+
+    /// In a narrow panel the space's name is cut first, then the agent's;
+    /// the mode is the shortest and is never cut.
+    private var badges: some View {
+        HStack(spacing: 12) {
+            AgentBadge(emoji: space.emoji, symbol: "square.stack", text: space.name)
+                .help("Space: \(space.name)")
+            if let agent = terminal.agent {
+                AgentBadge(agent: agent, symbol: "sparkles", text: agent.name)
+                    .layoutPriority(1)
+                    .help("Agent: \(agent.name)")
+                if let mode = terminal.agentMode {
+                    AgentBadge(symbol: mode.kind.symbol, text: mode.label)
+                        .fixedSize()
+                        .layoutPriority(2)
+                        .help("\(agent.name) mode: \(mode.label)" + (mode.kind == .other ? "" : " (\(mode.kind.summary))"))
+                }
+            }
+        }
+    }
+
+    /// The model, its effort, and fast mode or ultracode when on: "Opus 5.5 · high".
+    private func modelBadge(_ model: AgentModel) -> some View {
+        AgentBadge(symbol: "cpu", text: model.label)
+            .help(model.help)
     }
 }

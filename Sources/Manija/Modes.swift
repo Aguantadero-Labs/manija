@@ -169,13 +169,22 @@ struct ModeSpec {
     }
 }
 
-/// The permissions Codex writes to a rollout: with each turn
-/// (`turn_context`), and as soon as `/permissions` changes them
-/// (`thread_settings_applied`).
+/// The settings Codex writes to a rollout: with each turn
+/// (`turn_context`), and as soon as `/permissions` or `/model` changes them
+/// (`thread_settings_applied`). Its permissions and its model are read from
+/// the same line, in one look.
 enum CodexSettings {
-    private static let read = FileMemo<ModeReading>()
+    private static let read = FileMemo<(mode: ModeReading, model: AgentModel?)>()
 
     static func mode(inRollout path: String) -> ModeReading {
+        settings(inRollout: path)?.mode ?? .unknown
+    }
+
+    static func model(inRollout path: String) -> AgentModel? {
+        settings(inRollout: path)?.model
+    }
+
+    private static func settings(inRollout path: String) -> (mode: ModeReading, model: AgentModel?)? {
         read.value(for: path) { path in
             for line in lastLines(of: path, bytes: 256 << 10) {
                 let applied = line.contains(#""type":"thread_settings_applied""#)
@@ -183,10 +192,24 @@ enum CodexSettings {
                       let entry = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
                       let payload = entry["payload"] as? [String: Any] else { continue }
                 let settings = applied ? payload["thread_settings"] as? [String: Any] ?? [:] : payload
-                return mode(settings)
+                return (mode(settings), model(settings))
             }
-            return .unknown
-        } ?? .unknown
+            return (.unknown, nil)
+        }
+    }
+
+    /// Its model and reasoning effort, under the names a turn gives them
+    /// (`effort`) or a change does (`reasoning_effort`). A turn with no
+    /// effort of its own has its collaboration mode's, or the model's
+    /// default, which is not written down. A service tier other than the
+    /// default is taken for fast mode only when it says "fast" or "priority".
+    static func model(_ settings: [String: Any]) -> AgentModel? {
+        guard let model = settings["model"] as? String else { return nil }
+        let collaboration = (settings["collaboration_mode"] as? [String: Any])?["settings"] as? [String: Any]
+        let effort = settings["effort"] as? String ?? settings["reasoning_effort"] as? String
+            ?? collaboration?["reasoning_effort"] as? String
+        let tier = settings["service_tier"] as? String
+        return AgentModel(model: model, effort: effort, fast: tier == "fast" || tier == "priority")
     }
 
     /// What its presets come to: Read Only, the default (ask, writing in

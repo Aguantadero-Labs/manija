@@ -57,7 +57,8 @@ import Testing
         let needing = Set(ResumeSpec.all.keys).union(UsageSpec.all.keys).union(SubAgentSpec.all.keys)
         for agent in needing { #expect(AgentConfig.all[agent] != nil, "\(agent.name) has no AgentConfig") }
         let known = Set(Agent.known)
-        for keys in [AgentConfig.all.keys.map { $0 }, ModeSpec.all.keys.map { $0 }, ResumeSpec.all.keys.map { $0 },
+        for keys in [AgentConfig.all.keys.map { $0 }, ModeSpec.all.keys.map { $0 }, ModelSpec.all.keys.map { $0 },
+                     ResumeSpec.all.keys.map { $0 },
                      SubAgentSpec.all.keys.map { $0 }, UsageSpec.all.keys.map { $0 }, OutputsSpec.all.keys.map { $0 }] {
             #expect(Set(keys).isSubset(of: known))
         }
@@ -80,7 +81,7 @@ import Testing
         }
         #expect(Set(listed.keys) == Set(Agent.known.map(\.name)))
         for agent in Agent.known {
-            let code = [true, ModeSpec.all[agent] != nil, SubAgentSpec.all[agent] != nil,
+            let code = [true, ModeSpec.all[agent] != nil, ModelSpec.all[agent] != nil, SubAgentSpec.all[agent] != nil,
                         ResumeSpec.all[agent] != nil, UsageSpec.all[agent] != nil, OutputsSpec.all[agent] != nil]
             #expect(listed[agent.name] == code, "docs/agent-support.md disagrees about \(agent.name)")
         }
@@ -95,6 +96,7 @@ import Testing
             return Set(row.split(separator: "|")[1].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
         }
         #expect(listed("Mode") == Set(ModeSpec.all.keys.map(\.name)))
+        #expect(listed("Model") == Set(ModelSpec.all.keys.map(\.name)))
         #expect(listed("Sub-agents") == Set(SubAgentSpec.all.keys.map(\.name)))
         #expect(listed("Resume") == Set(ResumeSpec.all.keys.map(\.name)))
         #expect(listed("Usage") == Set(UsageSpec.all.keys.map(\.name)))
@@ -168,7 +170,7 @@ import Testing
             == AgentMode(kind: .unrestricted, label: "full access"))
         #expect(mode(["approval_policy": "never", "sandbox_policy": ["type": "danger-full-access"]])?.kind == .unrestricted)
         #expect(mode(["approval_policy": "on-request", "sandbox_policy": ["type": "read-only"]])?.label == "read only")
-        #expect(CodexSettings.mode(["model": "gpt"]) == .unknown)
+        #expect(CodexSettings.mode(["model": "gpt"]) == .unknown, "a model is not a mode")
     }
 
     @Test func codexSettingsFromARollout() {
@@ -206,6 +208,143 @@ import Testing
         #expect(codex.launched(["codex", "-s", "read-only"])?.kind == .manual)
         #expect(codex.launched(["codex", "-a", "on-request"]) == nil, "its default")
         #expect(ModeSpec.all[.pi]!.launched(["pi", "--plan"])?.kind == .plan)
+    }
+}
+
+@Suite struct Models {
+    @Test func labels() {
+        #expect(AgentModel.display("claude-opus-5-5") == "Opus 5.5")
+        #expect(AgentModel.display("claude-haiku-5-20261001") == "Haiku 5")
+        #expect(AgentModel.display("claude-fable-5-2[1m]") == "Fable 5.2 1M")
+        #expect(AgentModel.display("gpt-6-luna") == "gpt-6-luna")
+        #expect(AgentModel.display("qwen3:1.7b") == "qwen3:1.7b")
+        #expect(AgentModel(model: "claude-opus-5-5", effort: "high", ultracode: true).label == "Opus 5.5 · high · ultracode")
+        #expect(AgentModel(model: "claude-sonnet-5-5", fast: true, ultracode: false).label == "Sonnet 5.5 · fast")
+        #expect(AgentModel(ultracode: false).isEmpty)
+    }
+
+    private func line(_ object: [String: Any]) -> String {
+        String(decoding: try! JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+    }
+
+    private func answer(_ model: String, effort: String? = "high", speed: String = "standard", sidechain: Bool = false) -> String {
+        var entry: [String: Any] = [
+            "type": "assistant", "isSidechain": sidechain,
+            "message": ["model": model, "usage": ["speed": speed], "content": [["type": "text", "text": "hi"]]],
+        ]
+        entry["effort"] = effort
+        return line(entry)
+    }
+
+    private func said(_ text: String, at time: String = "2026-12-06T10:00:00.000Z") -> String {
+        line(["type": "user", "timestamp": time, "message": ["role": "user", "content": text]])
+    }
+
+    /// Claude Code's newest answer of the main conversation says it; a
+    /// sub-agent's or a stand-in's does not.
+    @Test func claudeFromItsConversation() {
+        Scratch.folder { root in
+            let path = "\(root)/session.jsonl"
+            Scratch.write([
+                answer("claude-sonnet-5-5", effort: "medium"),
+                said("<local-command-stdout>Set model to Opus 5.5</local-command-stdout>"),
+                answer("claude-opus-5-5", effort: "xhigh"),
+                answer("claude-haiku-5", effort: nil, sidechain: true),
+                answer("<synthetic>"),
+            ].joined(separator: "\n") + "\n", to: path)
+            #expect(ClaudeModels.read(path, since: nil) == AgentModel(model: "claude-opus-5-5", effort: "xhigh"))
+
+            // What is added is read on its own, and a fast answer says so.
+            let handle = FileHandle(forWritingAtPath: path)!
+            handle.seekToEndOfFile()
+            handle.write(Data((answer("claude-opus-5-5", speed: "fast") + "\n").utf8))
+            try? handle.close()
+            #expect(ClaudeModels.read(path, since: nil) == AgentModel(model: "claude-opus-5-5", effort: "high", fast: true))
+            #expect(ClaudeModels.read("\(root)/none.jsonl", since: nil) == nil)
+        }
+    }
+
+    /// Ultracode is written only as what `/effort` prints, and lasts as long
+    /// as the process: one switched on before it started is not counted,
+    /// nor a tool's output that quotes the words.
+    @Test func claudeUltracode() {
+        let started = ISO8601DateFormatter().date(from: "2026-12-06T09:00:00Z")!
+        let on = "<local-command-stdout>Ultracode on (this session only): dynamic workflows on every task. Effort stays high.</local-command-stdout>"
+        Scratch.folder { root in
+            let path = "\(root)/a.jsonl"
+            Scratch.write([said(on, at: "2026-12-06T09:30:00.000Z"), answer("claude-opus-5-5")].joined(separator: "\n") + "\n", to: path)
+            #expect(ClaudeModels.read(path, since: started)?.ultracode == true)
+
+            let before = "\(root)/b.jsonl"
+            Scratch.write([said(on, at: "2026-12-06T08:00:00.000Z"), answer("claude-opus-5-5")].joined(separator: "\n") + "\n", to: before)
+            #expect(ClaudeModels.read(before, since: started)?.ultracode == nil, "a process before this one")
+
+            let off = "\(root)/c.jsonl"
+            Scratch.write([
+                said(on), said("<local-command-stdout>Ultracode off</local-command-stdout>"), answer("claude-opus-5-5"),
+            ].joined(separator: "\n") + "\n", to: off)
+            #expect(ClaudeModels.read(off, since: started)?.ultracode == false)
+
+            let quoted = "\(root)/d.jsonl"
+            let result = line(["type": "user", "timestamp": "2026-12-06T10:00:00.000Z",
+                               "message": ["content": [["type": "tool_result", "content": on]]]])
+            Scratch.write([result, answer("claude-opus-5-5")].joined(separator: "\n") + "\n", to: quoted)
+            #expect(ClaudeModels.read(quoted, since: started)?.ultracode == nil)
+        }
+    }
+
+    /// The first look goes back from the end only as far as the last answer.
+    @Test func claudeReadsBackOnlyToTheLastAnswer() {
+        Scratch.folder { root in
+            let path = "\(root)/long.jsonl"
+            let filler = line(["type": "user", "message": ["content": String(repeating: "x", count: 300 << 10)]])
+            Scratch.write([answer("claude-sonnet-5-5"), filler, answer("claude-opus-5-5"), filler].joined(separator: "\n") + "\n", to: path)
+            #expect(ClaudeModels.read(path, since: nil)?.model == "claude-opus-5-5")
+        }
+    }
+
+    @Test func codexFromItsRollout() {
+        #expect(CodexSettings.model(["model": "gpt-6-luna", "effort": "medium"]) == AgentModel(model: "gpt-6-luna", effort: "medium"))
+        #expect(CodexSettings.model(["model": "gpt-6-luna", "reasoning_effort": "high", "service_tier": "default"])
+            == AgentModel(model: "gpt-6-luna", effort: "high"))
+        #expect(CodexSettings.model(["model": "gpt-6-luna", "collaboration_mode": ["settings": ["reasoning_effort": "low"]]])?.effort == "low")
+        #expect(CodexSettings.model(["model": "gpt-6-luna", "service_tier": "fast"])?.fast == true)
+        #expect(CodexSettings.model(["approval_policy": "never"]) == nil)
+        Scratch.folder { root in
+            let path = "\(root)/rollout.jsonl"
+            Scratch.write([
+                #"{"type":"turn_context","payload":{"model":"gpt-6-luna","effort":"medium","approval_policy":"on-request"}}"#,
+                #"{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-6-sol","reasoning_effort":"xhigh","approval_policy":"never","permission_profile":{"type":"disabled"}}}}"#,
+            ].joined(separator: "\n") + "\n", to: path)
+            #expect(CodexSettings.model(inRollout: path) == AgentModel(model: "gpt-6-sol", effort: "xhigh"))
+            #expect(CodexSettings.mode(inRollout: path).mode?.label == "full access", "the same look")
+        }
+    }
+
+    private func shown(_ agent: Agent, _ lines: [String]) -> AgentModel? {
+        ModelSpec.all[agent]?.read(lines.map { $0.lowercased() })
+    }
+
+    /// Pi 1.7's footer and OpenCode 2.3's line under the prompt.
+    @Test func fromScreens() {
+        #expect(shown(.pi, ["0.0%/33k (auto)   qwen3:1.7b • medium"]) == AgentModel(model: "qwen3:1.7b", effort: "medium"))
+        #expect(shown(.pi, ["↑1.4k ↓1.3k 6.2%/33k (auto)   (ollama) qwen3:1.7b • thinking off"]) == AgentModel(model: "qwen3:1.7b"))
+        #expect(shown(.pi, ["12.5%/200k      tinyllama:latest"]) == AgentModel(model: "tinyllama:latest"))
+        #expect(shown(.pi, ["some dialog over it"]) == nil)
+        #expect(shown(.openCode, ["┃  Build · qwen3:1.7b · 14.8s"]) == AgentModel(model: "qwen3:1.7b"))
+        #expect(shown(.openCode, ["┃  Build auto · claude-sonnet-5-5"])?.model == "claude-sonnet-5-5")
+        #expect(shown(.claudeCode, ["anything"]) == nil)
+    }
+
+    @Test func fromCommandLines() {
+        let claude = ModelSpec.all[.claudeCode]!
+        #expect(claude.launched(["claude", "--model", "opus", "--effort=high"]) == AgentModel(model: "opus", effort: "high"))
+        #expect(claude.launched(["claude", "--", "--model", "opus"]) == nil, "past -- is the prompt")
+        let codex = ModelSpec.all[.codex]!
+        #expect(codex.launched(["codex", "-m", "gpt-6-luna", "-c", "model_reasoning_effort=\"high\""])
+            == AgentModel(model: "gpt-6-luna", effort: "high"))
+        #expect(codex.launched(["codex", "--config", "model=gpt-6-sol"])?.model == "gpt-6-sol")
+        #expect(codex.launched(["codex"]) == nil)
     }
 }
 

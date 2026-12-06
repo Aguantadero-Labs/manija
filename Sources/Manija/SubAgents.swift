@@ -52,12 +52,13 @@ struct SubAgentSpec {
 }
 
 /// What is read of a running agent's files every other second, off the
-/// main thread: its sub-agents, the folder it works in, and the mode its
-/// session's file says it is in.
+/// main thread: its sub-agents, the folder it works in, and the mode and
+/// model its session's file says it is in.
 struct AgentFiles: Equatable {
     var subAgents: [SubAgent] = []
     var folder: String?
     var mode: ModeReading = .unknown
+    var model: AgentModel?
 
     /// Files and processes only, so it can run off the main thread. The
     /// session is looked for once, and only if something needs it.
@@ -75,6 +76,9 @@ struct AgentFiles: Equatable {
         files.subAgents = SubAgents.running(under: agent, pid: pid, environment: environment, session: session)
         files.folder = AgentResume.workingFolder(agent: agent, pid: pid, environment: environment)
         if let stored = ModeSpec.all[agent]?.stored, let file = session()?.file { files.mode = stored(file) }
+        if let stored = ModelSpec.all[agent]?.stored, let file = session()?.file {
+            files.model = stored(file, ProcessFiles.started(pid))
+        }
         return files
     }
 }

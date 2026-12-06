@@ -42,7 +42,7 @@ What is in the code today:
   status beside it; the folder, after a folder icon or, in a git worktree, a
   branch icon (its tooltip names the repository), and selectable to be
   copied while a plain click still picks the row; and badges, each an icon
-  and a word, for the space, the agent and its mode. The agent's icon is the
+  and a word, for the space, the agent, its mode and its model. The agent's icon is the
   mark of the company or project behind it, in the badge's own tone; Crush,
   the one without a mark, keeps the sparkles symbol. Under a Claude Code, Codex, OpenCode or Pi
   agent are the sub-agents it has running; a click on one has the agent show
@@ -136,6 +136,15 @@ What is in the code today:
   agent's rules are an entry in `ModeSpec.all` (`Sources/Manija/Modes.swift`);
   an agent without one shows no mode. The badge's icon follows what the mode
   comes to (plans, asks, edits, acts on its own, unrestricted).
+- The agent's model and effort as one badge in its row of the Agents tab
+  ("Opus 5.5 · high"), with "fast" or "ultracode" after them when Claude
+  Code's fast mode or ultracode is on. It sits on the badges' line when it
+  fits, else on a line of its own under them, and its tooltip gives the
+  model as the agent names it. Claude Code's comes from the last answer in
+  its conversation, Codex's from the settings in its rollout, Pi's and
+  OpenCode's from their screens, and before the first answer from the
+  options it was started with. Each agent's is an entry in `ModelSpec.all`
+  (`Sources/Manija/AgentModel.swift`).
 - A usage card at the bottom of the Agents tab: for each account the window's
   agents run under (ten agents on two logins are two accounts), how much of
   the plan's session and weekly limits is used and when each resets. It folds
