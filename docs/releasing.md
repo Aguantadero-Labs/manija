@@ -9,38 +9,64 @@ to keep working. [building.md](building.md) says how the app itself is built.
 A release starts with a tag. Pushing a `v*` tag makes GitHub Actions build the
 app, sign it and publish it; nothing is uploaded by hand.
 
-1. **Be on `main`, up to date and clean.** `git status` shows nothing, and
-   `main` is what `origin/main` is.
+A release goes through two pull requests, one here and one on the
+website, both labelled `release`. Nothing enforces that: `main` has no
+branch protection ([gaps.md](gaps.md#decisions)), so this is the way it is
+done, not a rule GitHub keeps.
+
+1. **Start from `main`, up to date and clean.** `git status` shows nothing,
+   and `main` is what `origin/main` is. Make a branch `release/<version>`.
 2. **Choose the version.** See [Version numbers](#version-numbers). Asked for
    "the next version" with nothing else said, raise the last number:
    `0.1.0-alpha` is followed by `0.1.1-alpha`.
-3. **Write it** in `Resources/Info.plist`, as `CFBundleShortVersionString`.
-   Leave `CFBundleVersion` alone; the build sets it.
-4. **Say what is new** in `CHANGELOG.md`: a heading `## <version>` at the
+3. **Bring the docs up to date** with what was merged since the last
+   release: [features.md](features.md), [agent-support.md](agent-support.md)
+   and whatever else describes it. These go in commits of their own, not in
+   the version's. Run the tests.
+4. **Write the version** in `Resources/Info.plist`, as
+   `CFBundleShortVersionString`. Leave `CFBundleVersion` alone; the build
+   sets it.
+5. **Say what is new** in `CHANGELOG.md`: a heading `## <version>` at the
    top, and under it one line starting with `- ` for each change a person
    using the app would notice, in plain words with no Markdown. Go by
    `git log v<last version>..HEAD`. These lines open the release notes on
    GitHub and are what the update window shows.
-5. **Commit and push** to `main`. The commit holds the version and the
-   changelog and nothing else: `Version 0.1.1-alpha`.
-6. **Try it**: `scripts/release.sh` builds the release into `build/release`
+6. **Commit the version.** The commit holds the version and the changelog
+   and nothing else: `Version 0.1.1-alpha`.
+7. **Open the release pull request**: push the branch and open a pull
+   request titled `Release <version>`, labelled `release`, that lists the
+   changelog's lines.
+8. **Try it**: `scripts/release.sh` builds the release into `build/release`
    and uploads nothing. Read `notes.md` there. Or run the workflow by hand
    (Actions > Release > Run workflow), which builds the same app on GitHub
    without signing it. Optional, and worth it after a change to the build or
    to the scripts.
-7. **Tag**: `scripts/release.sh --tag`. It checks everything below, makes the
-   tag `v<version>` on the commit and pushes it.
-8. **Watch the run**: `gh run watch` or Actions > Release on GitHub. It takes
-   two builds, since it checks that the build is reproducible. The last step
-   downloads `appcast.xml` and the zip from the latest release and compares
-   them with what it made, so a run that ends well has been checked from the
-   outside.
-9. **Look once**: the [release](https://github.com/Aguantadero-Labs/manija/releases/latest)
-   has four files, and an installed copy is offered the version by **Manija >
-   Check for Updates…**.
-10. **Homebrew follows by itself.** The cask in
+9. **Merge it with a merge commit**, not squashed or rebased, so that the
+   `Version` commit stays as it is on `main`. Then bring the local `main` up
+   to it.
+10. **Tag**: on `main`, `scripts/release.sh --tag`. It checks everything
+    below, makes the tag `v<version>` on the merge commit and pushes it.
+11. **Watch the run**: `gh run watch` or Actions > Release on GitHub. It takes
+    two builds, since it checks that the build is reproducible. The last step
+    downloads `appcast.xml` and the zip from the latest release and compares
+    them with what it made, so a run that ends well has been checked from the
+    outside.
+12. **Look once**: the [release](https://github.com/Aguantadero-Labs/manija/releases/latest)
+    has four files, and an installed copy is offered the version by **Manija >
+    Check for Updates…**.
+13. **Then the website.** In
+    [Aguantadero-Labs/manija-web](https://github.com/Aguantadero-Labs/manija-web),
+    a branch `release/<version>` with what the release changes on the site:
+    the features page, the home page and `llms.txt`, and the pictures when
+    the interface they show changed (that repository's `docs/pictures.md`).
+    A pull request titled `Website for <version>`, labelled `release`,
+    merged once the release is published, so the site never describes a
+    version people cannot download yet. Merging it publishes the site. When
+    the release changes nothing the site says, there is no pull request.
+14. **Homebrew follows by itself.** The cask in
     [Aguantadero-Labs/homebrew-tap](https://github.com/Aguantadero-Labs/homebrew-tap)
-    is brought to the latest release by a workflow there that runs every hour.
+    is brought to the latest release by a workflow there that runs every hour
+    and commits straight to its `main`, with no pull request.
     To not wait:
     `gh workflow run bump.yml -R Aguantadero-Labs/homebrew-tap`. If it says the
     workflow is disabled, GitHub turned it off after 60 days without activity
@@ -48,7 +74,8 @@ app, sign it and publish it; nothing is uploaded by hand.
     first.
 
 If the run fails before it publishes, nothing was released. Fix what it says
-on `main`, and release the fix as the next version: the tag that failed stays
+on `main`, through a pull request as any other change, and release the fix
+as the next version: the tag that failed stays
 where it is and is not moved. A tag with no release does no harm, since the
 updater, the installer and the website only know releases. If it fails after
 publishing, in the last check, look at the release and take it back if it is
@@ -94,10 +121,12 @@ A number is used once. A version that was taken back is not released again
 under the same number.
 
 The version changes in one place only: the commit that starts a release,
-made by the maintainer in step 5 above. A pull request does not change
+made by the maintainer in step 6 above, and merged with the release pull
+request. Any other pull request does not change
 `CFBundleShortVersionString`, and one that does has that part left out when
 it is merged (see [Reviewing pull requests](#reviewing-pull-requests)).
-Merging never releases anything; only a `v*` tag does.
+Merging never releases anything, the release pull request's included; only
+a `v*` tag does.
 
 There is a second number, which nobody chooses. The build number,
 `CFBundleVersion`, is the count of commits up to the one released

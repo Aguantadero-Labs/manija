@@ -1198,12 +1198,24 @@ in `docs/gaps.md` there.
   and the tag keeps saying the version was published. Installed copies are
   not taken back with it: the updater never goes to a lower build, so the
   cure is always a later release.
-- **Commits go straight to `main`, and only the maintainer's do.** The
-  repository is public and nobody else can write to it: the organization's
-  members get read access, and there are no other collaborators. Anyone else
-  forks and opens a pull request. `main` has no branch protection, which is
-  what lets the maintainer commit directly; it is due when someone else gets
-  write access.
+- **Commits go straight to `main`, and only the maintainer's do, except a
+  release's.** The repository is public and nobody else can write to it:
+  the organization's members get read access, and there are no other
+  collaborators. Anyone else forks and opens a pull request. `main` has no
+  branch protection, which is what lets the maintainer commit directly; it
+  is due when someone else gets write access.
+- **A release goes through a pull request, here and on the website, and
+  nothing enforces it.** Since 0.1.5-alpha the docs and the `Version` commit
+  go in a `Release <version>` pull request, merged with a merge commit and
+  then tagged, and the website's changes in a `Website for <version>` one,
+  merged once the release is published; both carry the label `release`
+  ([releasing.md](releasing.md#releasing-the-next-version)). A release can
+  then be found as one change, and the site no longer describes a version
+  before it can be downloaded, as it did for a few minutes with 0.1.4-alpha.
+  Branch protection was left off on purpose: it would also stop the
+  maintainer's direct commits, and a release pushed straight to `main` still
+  tags and builds. The tap's hourly bump keeps committing to its `main`
+  directly, being mechanical and checked by its workflow.
 - **A pull request does not decide a version.** The version changes only in
   the commit that starts a release, and nothing is released by merging.
   [releasing.md](releasing.md#reviewing-pull-requests) lists what a pull
