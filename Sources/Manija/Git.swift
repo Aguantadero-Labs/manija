@@ -84,11 +84,28 @@ enum Git {
         let root = top.output.trimmingCharacters(in: .newlines)
         guard !root.isEmpty, let status = run(["status", "--porcelain=v1", "--branch", "-z", "--untracked-files=all"], in: root),
               status.status == 0 else { return nil }
-        var state = parseStatus(status.output, root: root)
-        count(&state.staged, in: root, staged: true)
-        count(&state.changes, in: root, staged: false)
-        state.gitHub = gitHubRepositories(in: root)
-        return state
+        // The lines counted in the index and in the work tree, and the
+        // remotes, at once: three more runs of git, none waiting on another.
+        let parsed = parseStatus(status.output, root: root)
+        let found = OSAllocatedUnfairLock(initialState: parsed)
+        DispatchQueue.concurrentPerform(iterations: 3) { part in
+            switch part {
+            case 0:
+                var files = parsed.staged
+                count(&files, in: root, staged: true)
+                let counted = files
+                found.withLock { $0.staged = counted }
+            case 1:
+                var files = parsed.changes
+                count(&files, in: root, staged: false)
+                let counted = files
+                found.withLock { $0.changes = counted }
+            default:
+                let gitHub = gitHubRepositories(in: root)
+                found.withLock { $0.gitHub = gitHub }
+            }
+        }
+        return found.withLock { $0 }
     }
 
     /// The GitHub repositories a work tree's remotes point at, by
@@ -427,7 +444,7 @@ struct GitPanel: View {
             caughtUp = false
             while !Task.isCancelled {
                 await refresh()
-                try? await Task.sleep(for: .seconds(3))
+                await Refresh.pause(3)
             }
         }
         .task(id: store.activeSpace?.activeTerminalID) {
@@ -439,7 +456,7 @@ struct GitPanel: View {
                 }.value
                 guard !Task.isCancelled else { return }
                 if found != latestPullRequests { latestPullRequests = found }
-                try? await Task.sleep(for: .seconds(3))
+                await Refresh.pause(3)
             }
         }
     }
@@ -533,8 +550,15 @@ struct GitPanel: View {
         let process = terminal.agentProcess
         let wanted = open
         let (next, shown, requests, landed, done) = await Task.detached { () -> ([GitState], [String: [String]], [AgentOutput], Set<String>, Bool) in
-            let reading = process.flatMap { Outputs.read(agent: $0.agent, pid: $0.pid) }
-            let states = Self.repositories(of: folder, involved: reading?.repositories ?? [])
+            // The terminal's own repository is looked at while the agent's
+            // conversation is read, which the first time can be megabytes:
+            // what is in front shows without waiting for the rest.
+            var own: GitState?
+            var reading: OutputsReading?
+            DispatchQueue.concurrentPerform(iterations: 2) { part in
+                if part == 0 { own = Git.state(of: folder) } else { reading = process.flatMap { Outputs.read(agent: $0.agent, pid: $0.pid) } }
+            }
+            let states = Self.repositories(own: own, involved: reading?.repositories ?? [])
             var shown: [String: [String]] = [:]
             for state in states {
                 for file in state.staged + state.changes where wanted.contains(Self.key(file, in: state)) {
@@ -564,7 +588,12 @@ struct GitPanel: View {
     /// (the ones its agent changed a file in, `OutputsReading.repositories`)
     /// by name, each once. Runs git, so off the main thread.
     nonisolated static func repositories(of folder: String, involved: Set<String>) -> [GitState] {
-        var states = Git.state(of: folder).map { [$0] } ?? []
+        repositories(own: Git.state(of: folder), involved: involved)
+    }
+
+    /// The same, with the folder's own repository already looked at.
+    nonisolated static func repositories(own: GitState?, involved: Set<String>) -> [GitState] {
+        var states = own.map { [$0] } ?? []
         let others = involved.sorted { (($0 as NSString).lastPathComponent, $0) < (($1 as NSString).lastPathComponent, $1) }
         for top in others where !states.contains(where: { Outputs.plain($0.root) == Outputs.plain(top) }) {
             if let state = Git.state(of: top), !states.contains(where: { $0.root == state.root }) { states.append(state) }

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import os
 
@@ -12,8 +13,11 @@ func isDirectory(_ path: String) -> Bool {
     return FileManager.default.fileExists(atPath: path, isDirectory: &directory) && directory.boolValue
 }
 
+/// The home folder, read once: paths are shortened with it on every redraw.
+let homeFolder = NSHomeDirectory()
+
 /// A path with the home folder as "~".
-func shortPath(_ path: String, home: String = NSHomeDirectory()) -> String {
+func shortPath(_ path: String, home: String = homeFolder) -> String {
     path == home ? "~" : path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
 }
 
@@ -98,5 +102,29 @@ enum Subprocess {
         stop.cancel()
         guard process.terminationReason == .exit else { return nil }
         return Result(status: process.terminationStatus, output: data)
+    }
+}
+
+/// How the panels that look again every few seconds (the Git and Outputs
+/// tabs) pace themselves. While the app is in front they look as often as
+/// they ask; while it is not, nobody is reading them, so they wait until it
+/// comes back to the front, and at most `away` seconds. Coming back, they
+/// look at once.
+enum Refresh {
+    static let away: Double = 20
+
+    @MainActor static func pause(_ seconds: Double) async {
+        guard let app = NSApp as NSApplication?, !app.isActive else {
+            try? await Task.sleep(for: .seconds(seconds))
+            return
+        }
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { try? await Task.sleep(for: .seconds(max(seconds, away))) }
+            group.addTask {
+                for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) { break }
+            }
+            await group.next()
+            group.cancelAll()
+        }
     }
 }

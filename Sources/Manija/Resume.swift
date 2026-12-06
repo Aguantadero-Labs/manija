@@ -588,12 +588,19 @@ enum Stores {
     /// When a process started, as Claude Code writes it in `procStart`: as
     /// `ps -o lstart` gives it, in UTC, `Fri Dec  4 23:08:59 2026`.
     static func processStart(_ text: String) -> Date? {
+        processStartFormat.date(from: text.split(separator: " ").joined(separator: " "))
+    }
+
+    /// Made once: it is read for every Claude Code agent every second or
+    /// two, and a formatter costs far more to make than to use. Formatters
+    /// are safe to share between threads.
+    private static let processStartFormat: DateFormatter = {
         let format = DateFormatter()
         format.locale = Locale(identifier: "en_US_POSIX")
         format.timeZone = TimeZone(identifier: "UTC")
         format.dateFormat = "EEE MMM d HH:mm:ss yyyy"
-        return format.date(from: text.split(separator: " ").joined(separator: " "))
-    }
+        return format
+    }()
 
     /// The name Claude Code gives the project folder for a working folder:
     /// every character but a letter or digit made a dash. A very long one

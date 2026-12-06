@@ -13,13 +13,6 @@ final class TerminalHostView: TerminalView {
     }
 }
 
-extension TerminalViewState {
-    /// What a terminal is called wherever it is listed, in the tab bar, the
-    /// sidebar and the Agents tab: the title its program set, or "Terminal"
-    /// until one does.
-    var tabTitle: String { title.isEmpty ? "Terminal" : title }
-}
-
 /// One terminal: a libghostty surface running the user's shell.
 @MainActor
 @Observable
@@ -74,12 +67,81 @@ final class TerminalSession: Identifiable {
     /// Whether its tab is the one on screen.
     @ObservationIgnored private var shown = true
 
+    /// The title its program set, and the folder its shell reports (OSC 7),
+    /// copied from `state` as they change. Views read these and not `state`,
+    /// which also publishes its scrollbar, grid size, focus and bell: while
+    /// output streams that is once a turn of the run loop, and every row,
+    /// tab and header watching it would be drawn again for nothing.
+    ///
+    /// The title is shown at a pace (`TitlePace`): agents animate a spinner
+    /// in it, about ten frames a second each, and every frame redraws its
+    /// rows. The status is read off `state.title`, which is never held back.
+    private(set) var title = ""
+    private(set) var reportedFolder: String?
+    @ObservationIgnored private var watching: [AnyCancellable] = []
+    /// The title not shown yet, and when one was last shown.
+    @ObservationIgnored private var heldTitle: String?
+    @ObservationIgnored private var titleShown = Date.distantPast
+    @ObservationIgnored private var titleDue = false
+
+    /// What it is called wherever it is listed, in the tab bar, the sidebar
+    /// and the Agents tab: the title its program set, or "Terminal" until one does.
+    var tabTitle: String { title.isEmpty ? "Terminal" : title }
+
+    /// The folder its header shows: the one its shell reports, else where it started.
+    var headerFolder: String? { reportedFolder ?? state.configuration.workingDirectory }
+
+    /// Shows a new title now if none was shown in the last `TitlePace.interval`,
+    /// else once that has passed; while no window of the app is on screen,
+    /// once one is. The latest title is always the one shown in the end.
+    private func retitle(_ next: String) {
+        heldTitle = next
+        guard !titleDue else { return }
+        let wait = TitlePace.interval - Date().timeIntervalSince(titleShown)
+        if wait <= 0, TitlePace.onScreen { return showHeldTitle() }
+        titleDue = true
+        if TitlePace.onScreen {
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(wait, 0)) { [weak self] in
+                MainActor.assumeIsolated { self?.showHeldTitle(due: true) }
+            }
+        } else {
+            TitlePace.whenOnScreen(self)
+        }
+    }
+
+    /// `due`: called back for a title held; one still out of sight waits on.
+    fileprivate func showHeldTitle(due: Bool = false) {
+        if due { titleDue = false }
+        guard let next = heldTitle else { return }
+        if due, !TitlePace.onScreen {
+            titleDue = true
+            return TitlePace.whenOnScreen(self)
+        }
+        heldTitle = nil
+        titleShown = Date()
+        if next != title { title = next }
+    }
+
+    fileprivate func titleBackOnScreen() {
+        titleDue = false
+        showHeldTitle()
+    }
+
     init(folder: String, controller: TerminalController) {
         state = TerminalViewState(controller: controller)
         state.configuration = TerminalSurfaceOptions(
             backend: .exec,
             workingDirectory: folder
         )
+        // `@Published` tells before it sets: the value comes with it.
+        watching = [
+            state.$title.removeDuplicates().sink { [weak self] title in
+                MainActor.assumeIsolated { self?.retitle(title) }
+            },
+            state.$workingDirectory.removeDuplicates().sink { [weak self] folder in
+                MainActor.assumeIsolated { self?.reportedFolder = folder }
+            },
+        ]
         state.makePlatformView = { [weak self] in
             let view = TerminalHostView(frame: .zero)
             view.isHidden = self?.shown == false
@@ -99,7 +161,7 @@ final class TerminalSession: Identifiable {
     /// that should have the keyboard once shown.
     func setShown(_ shown: Bool, focus: Bool) {
         self.shown = shown
-        state.isSurfaceVisible = shown
+        drawIfSeen()
         if let view = hostView {
             // Hiding the first responder has AppKit hand the keyboard to
             // whichever view is next; give it up first instead.
@@ -107,6 +169,26 @@ final class TerminalSession: Identifiable {
             view.isHidden = !shown
         }
         if shown, focus { state.requestFocus() }
+    }
+
+    /// Whether its window can be seen at all: not minimized, hidden with the
+    /// app, on another desktop or wholly covered. Set by the app delegate.
+    @ObservationIgnored private var windowSeen = true
+
+    /// The package stops drawing a window it hears go out of sight, but
+    /// takes a window to be in sight until it hears otherwise: one restored
+    /// to another desktop, or covered before it was first shown, would draw
+    /// its terminal at the display's rate for nobody. So a terminal draws
+    /// only while its tab is showing and its window can be seen.
+    func setWindowSeen(_ seen: Bool) {
+        guard seen != windowSeen else { return }
+        windowSeen = seen
+        drawIfSeen()
+    }
+
+    private func drawIfSeen() {
+        let draw = shown && windowSeen
+        if state.isSurfaceVisible != draw { state.isSurfaceVisible = draw }
     }
 
     /// libghostty's own handle. The Swift wrapper keeps it private and has
@@ -576,7 +658,7 @@ final class TerminalSession: Identifiable {
     private(set) var shellFolder: String?
 
     private func refreshShellFolder(_ group: pid_t) {
-        guard state.workingDirectory == nil, let shell = findShell(group), let folder = ProcessFiles.folder(of: shell.pid),
+        guard reportedFolder == nil, let shell = findShell(group), let folder = ProcessFiles.folder(of: shell.pid),
               folder != shellFolder else { return }
         shellFolder = folder
     }
@@ -584,7 +666,50 @@ final class TerminalSession: Identifiable {
     /// Where the shell is now (it reports each `cd`, or the kernel says),
     /// else where it started.
     var cwd: String {
-        state.workingDirectory ?? shellFolder ?? state.configuration.workingDirectory ?? NSHomeDirectory()
+        reportedFolder ?? shellFolder ?? state.configuration.workingDirectory ?? NSHomeDirectory()
+    }
+}
+
+/// How often a terminal's title is shown again when it keeps changing, and
+/// whether there is anywhere to show it (`TerminalSession.retitle`).
+@MainActor
+enum TitlePace {
+    /// At most four times a second: an agent's spinner turns more slowly in
+    /// the sidebar and the tabs than in its own screen, and its words change
+    /// as soon as they would have.
+    static let interval: TimeInterval = 0.25
+
+    /// Whether any of the app's windows can be seen: not hidden, minimized,
+    /// or wholly covered by other windows.
+    static var onScreen: Bool {
+        // No app at all (the tests): nothing to wait for.
+        guard let app = NSApp as NSApplication? else { return true }
+        return !app.isHidden && app.windows.contains { $0 is MainWindow && $0.occlusionState.contains(.visible) }
+    }
+
+    /// The terminals whose titles wait for a window to be seen.
+    private static let waiting = NSHashTable<TerminalSession>.weakObjects()
+    private static var watching: [NSObjectProtocol] = []
+
+    static func whenOnScreen(_ terminal: TerminalSession) {
+        waiting.add(terminal)
+        guard watching.isEmpty else { return }
+        let center = NotificationCenter.default
+        let check: @Sendable (Notification) -> Void = { _ in MainActor.assumeIsolated { flushIfOnScreen() } }
+        watching = [
+            center.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: nil, queue: .main, using: check),
+            center.addObserver(forName: NSApplication.didUnhideNotification, object: nil, queue: .main, using: check),
+            center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main, using: check),
+        ]
+    }
+
+    private static func flushIfOnScreen() {
+        guard onScreen else { return }
+        let terminals = waiting.allObjects
+        waiting.removeAllObjects()
+        watching.forEach(NotificationCenter.default.removeObserver)
+        watching = []
+        for terminal in terminals { terminal.titleBackOnScreen() }
     }
 }
 

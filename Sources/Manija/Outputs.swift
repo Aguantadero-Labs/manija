@@ -798,7 +798,7 @@ struct OutputsPanel: View {
             toggled = []
             while !Task.isCancelled {
                 await refresh()
-                try? await Task.sleep(for: .seconds(2))
+                await Refresh.pause(2)
             }
         }
     }
