@@ -1,0 +1,125 @@
+# Keeping Manija fast
+
+What to check before a feature that runs often, shows something that
+changes, or reads what an agent writes. Each rule here comes from a cost
+that was measured in the app, and from a fix that was measured again.
+Limits that only libghostty-spm can lift are in [gaps.md](gaps.md#performance).
+
+## The main thread draws the terminal
+
+libghostty-spm draws the terminal in view on the main thread, from a display
+link. Any work there (SwiftUI layout, a timer, parsing a file) can delay the
+next frame. Keep each turn of the run loop short: a turn over 16 ms drops a
+frame of whatever terminal is in front.
+
+## Rules
+
+### What a view reads
+
+- **Do not observe `TerminalViewState` from the app's views.** It publishes
+  scrollbar, grid size, focus and bell about once a run-loop turn while
+  output streams, so every view that reads any of it is recomputed that
+  often. Read what `TerminalSession` keeps instead: `title`,
+  `reportedFolder`, `tabTitle`, `headerFolder`. If a view needs something
+  else from the state, add a copy to `TerminalSession` and set it only when
+  it changes.
+- **Set an observed property only when its value changes**
+  (`if next != title { title = next }`). Observation tells every reader on
+  every set, even when the value is the same.
+- **Show an agent's title through `TerminalSession.title`, which is paced**
+  (`TitlePace`). Agents animate a spinner in their title about ten times a
+  second, and every row, tab and header that shows it was laid out each
+  time. Logic that has to see every change, such as the agent's status or
+  the quit warning, reads the raw title.
+
+### Timers and things that change together
+
+- **Do not give many items a timer each when they update the UI.** Timers
+  that start at different times end up firing together, and the updates
+  are laid out in one turn. With eight agents, titles each released on
+  their own timer took 17 to 33 ms in one turn in the VM, about one dropped
+  frame a second. Send them through one scheduler that spreads them over
+  turns, as `TitlePace` does.
+- **Do not go to the other extreme, one update per turn.** Each turn has a
+  fixed SwiftUI cost: one title per turn removed the stalls but used a
+  third more CPU than three per turn, 50 ms apart.
+- **Pace what can wait with `Refresh.pause`.** The Git and Outputs tabs
+  look again every 20 seconds while another app is in front, and at once
+  when Manija comes back. A new periodic look should wait the same way
+  rather than on a timer of its own.
+- **Skip what nobody can see.** The agents' timer reads a terminal's screen
+  only while its window can be seen (`AppDelegate.canBeSeen`), and has
+  0.1 s of tolerance so the system can group its wake-ups.
+
+### Windows and animation
+
+- **Tell every window that holds terminals when it can be seen**
+  (`TerminalSession.setWindowSeen`, from
+  `AppDelegate.windowDidChangeOcclusionState`). libghostty-spm assumes a
+  new window can be seen until told otherwise. A window hidden, covered or
+  on another desktop before its first occlusion change drew at the
+  display's rate and held its graphics memory: 489 MB instead of 213 MB
+  with eight agents.
+- **Animate anything that keeps moving with Core Animation**, as the
+  spinner icon does (`CABasicAnimation`). A SwiftUI `repeatForever`
+  animation recomputes its view on the main thread every frame, for as
+  long as it is on screen.
+
+### Reading what an agent writes
+
+- **Read a file an agent keeps appending to with `TailLog`**
+  (`Sources/Manija/Support.swift`). It reads back from the end until it
+  finds a line with one of its markers, then reads only the bytes appended
+  since. Do not use `FileMemo` with `lastLines` on such a file. It reads a
+  fixed window again on every look while the agent writes (12 ms a look on
+  a 29 MB Codex rollout, against 46 µs with `TailLog`). It also loses the
+  answer once a long turn writes more than the window after it: Codex's
+  badges went away mid-turn that way.
+- **Match bytes before parsing JSON.** Give `TailLog` markers, so only the
+  lines that hold one reach the fold. In the fold, parse only the lines
+  that can still change the answer: past Claude Code's newest answer, only
+  an ultracode switch is parsed, because older answers are often the
+  largest lines in the file.
+- **Use the readers that already exist before writing another.** The model
+  badge, the Git tab's latest pull request (`LatestLog`) and Codex's
+  settings all read through `TailLog`. `OutputLog` reads forward from the
+  start, for outputs that need the whole conversation.
+
+### Everything else
+
+- **Never run a subprocess on the main thread, and run independent ones in
+  parallel.** `Git.state` runs its line counts and remotes concurrently.
+- **Make formatters, regular expressions and measurements once.** Date
+  formatters, `NSRegularExpression`s and the home folder are static.
+  `SelectableLabel` caches its sizes. The agents' timer runs these twice a
+  second for every terminal.
+
+## Measuring a change
+
+What found the problems above, including one introduced by the pass that
+fixed the others:
+
+- **Measure a release build.** A debug build's timings say little about
+  what people run.
+- **Measure the case people see, with a window in front and agents at
+  work.** CPU alone is not enough. Count the main-thread turns over 16 ms
+  and look at the slowest 0.1% of delays: the first title pacer used less
+  CPU than `main` but dropped a frame about once a second, which only
+  those numbers showed. Measure with the app hidden as well: agents
+  often work while another app is in front.
+- **Use a stand-in agent, not a real one.** It should animate its title at
+  about 10 Hz, redraw its screen and append answers of realistic size
+  (several KB a line, with model and effort) to a conversation in a home
+  folder of its own. Never point a benchmark at the real `~/.claude` or
+  `~/.codex`, or at the development app's state.
+- **Take runs with a window shown in the VM** (`../manija-vm`), never on
+  this Mac. Take three runs or more of each build, after a warm-up, and
+  compare ranges, not single numbers.
+- **Find out which change did what by building variants**, each with one
+  change taken back, and measuring them side by side. That is how the
+  aligned titles were found.
+- **Check for leaks by churning tabs.** Open and close many tabs (60 were
+  used), then count the sessions, views and states left, and run `leaks`
+  on the process.
+- `Tests/ManijaTests/Benchmarks.swift` times the per-terminal work in
+  isolation ([building.md](building.md)); it does not run the app.

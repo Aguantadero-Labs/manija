@@ -508,8 +508,11 @@ no badge, with no error. What follows from this:
 - **The worktree icon is looked up once per folder.** A folder that becomes
   a worktree, or stops being one, while an agent stays in it keeps its icon
   until the agent's folder changes or the app restarts.
-- **Git re-reads every 3 seconds while its tab is showing**, with no way to
-  turn that off. On a very large repository each `git status` may be felt.
+- **Git re-reads every 3 seconds while its tab is showing** and Manija is
+  the app in front, with no way to turn that off; with another app in front,
+  every 20 seconds, and at once on coming back (`Refresh.pause` in
+  `Sources/Manija/Support.swift`). On a very large repository each
+  `git status` may be felt.
   A git that has not finished after 30 seconds is stopped, and the tab then
   says it is not a repository until the next read.
 - **A repository's filter drivers still run.** The Git tab reads whatever
@@ -675,8 +678,9 @@ no badge, with no error. What follows from this:
   `/resume` the tab follows the new one; the old one's are not kept. At most
   400 of each kind are kept per file, the oldest dropped.
 - **A long conversation is read a piece at a time**: at most 8 MB a look,
-  every 2 seconds while the tab is showing, so a 70 MB one takes about 18
-  seconds to list in full, with a spinner until then. What was read is kept
+  every 2 seconds while the tab is showing (every 20 while another app is in
+  front), so a 70 MB one takes about 18 seconds to list in full, with a
+  spinner until then. What was read is kept
   in memory until the app quits; once caught up a look reads only what was
   added since.
 - **The record names are Claude Code 2.1.334's** (`pr-link`, `gitOperation`,
@@ -689,8 +693,9 @@ no badge, with no error. What follows from this:
   Dark and Light, in a panel 330 and 480 points wide. The other fourteen
   themes, and how the badges give way in a panel narrower than that (the
   space's name cut first, then the agent's, the mode never), were not
-  looked at. The model badge, which moves to a line of its own when the
-  line is full (`ViewThatFits`), compiles and has not been seen at all.
+  looked at. The model badge has been seen on the badges' line ("Opus 5.5 ·
+  high", in a dark theme, a panel 400 points wide); on the line of its own
+  it moves to when that line is full (`ViewThatFits`), it has not.
 - **An agent that does not title its terminal has a row led by whatever the
   title is**: the shell's title (often the folder or the command), or
   "Terminal" when nothing set one. Which agent it is is still in its badge.
@@ -720,6 +725,51 @@ no badge, with no error. What follows from this:
   first as the system picker has it.
 - **Names are Unicode's own**, so a few read oddly as a space's name ("Ear Of
   Maize").
+
+### Performance
+
+#### Most of the memory is the terminals' graphics, which libghostty keeps
+
+With twelve terminals open, about 490 MB of the app's footprint was
+measured, of which some 400 MB is graphics memory (IOSurfaces and Metal
+buffers) that libghostty allocates for each surface: around 30 MB a
+terminal, more for one whose screen has shown many different characters.
+A terminal in a tab out of view stops drawing (`isSurfaceVisible`) but keeps
+that memory; with the whole window out of sight the footprint was about
+215 MB. The app's own heap was about 40 MB. Releasing a hidden
+terminal's buffers would have to happen in libghostty, or by taking its
+surface down and making it again, which loses nothing of the session but
+costs a redraw on showing it; neither has been tried.
+
+#### The terminal in view is drawn on the main thread
+
+The package draws a surface from a display link delivered to the main
+thread (`TerminalSurfaceCoordinator.tick`, then `ghostty_surface_draw`):
+with a busy agent on screen that was 5 to 18% of the main thread's time.
+Ghostty's own app draws on a renderer thread. Anything else the main thread
+does (SwiftUI, the agents' timer) delays the next frame, which is why the
+rest of the app keeps its work there small; moving the drawing itself would
+have to happen in libghostty-spm.
+
+#### An agent's title still costs a little while it animates
+
+Coding agents animate a spinner in their window title, about ten frames a
+second while they work. The sidebar, the tabs and the Agents tab show a
+changing title at most four times a second, and not at all while no window
+of the app can be seen (`TitlePace` in `Sources/Manija/Model.swift`). Each
+change still reaches the package's own `TerminalSurfaceView`, which observes
+the whole `TerminalViewState`: with eight agents at work and the app hidden
+that was about 4% of a CPU of the 7% left. Only libghostty-spm can narrow what
+that view observes.
+
+#### No benchmark of the running app is kept
+
+The numbers in [performance.md](performance.md) came from a harness that is
+not in the repository: a probe built into a copy of the app that timed the
+main thread, a stand-in agent, and scripts that ran each build in the VM and
+on this Mac. A change that slows the app down is found only if someone
+measures it by hand. A start would be the probe behind a build flag and the
+stand-in agent under `scripts/`, run through `../manija-vm`.
 
 ### Not verified
 
@@ -977,6 +1027,60 @@ in `docs/gaps.md` there.
 
 ## Decisions
 
+- **The agents' spinners turn in Core Animation, not in SwiftUI.** A
+  SwiftUI animation that repeats forever has SwiftUI compute every frame on
+  the main thread, for every agent at work, in the sidebar and the Agents
+  tab alike. With eight agents at work and the other changes here in
+  place, handing the turn to Core Animation (`Spinner` in
+  `Sources/Manija/Agents.swift`), which runs it outside the app, took the
+  app from about 27% of a CPU to 20%, and the main thread from half busy to
+  a third.
+- **A terminal draws only while its tab shows and its window can be seen.**
+  The package stops drawing a window it hears go out of sight (minimized,
+  hidden, covered), but takes every new window to be in sight until it
+  hears otherwise. A window restored to another desktop, or covered before
+  it was first drawn, never told it, and drew its terminal at the display's
+  rate for nobody: with an agent at work that was a tenth of the main
+  thread and the graphics memory of a drawn terminal. `TerminalSession.setWindowSeen`
+  (`Sources/Manija/Model.swift`) adds the window's own word, from
+  `windowDidChangeOcclusionState` and, in case a change goes unheard, from
+  the agents' timer every half second.
+- **A terminal's title is shown at most four times a second, and not while
+  no window can be seen.** With eight agents animating their titles, the
+  redraws cost about a fifth of a CPU, hidden or not; paced, about 4%. The
+  spinner in an agent's title turns more slowly in the sidebar and the tabs
+  than in its own screen; its words show within a quarter of a second, and
+  everything held back shows as soon as a window is seen again. The status
+  is read from the title as it is, never from the paced one.
+- **Titles held back are shown at most three in a turn, turns 50 ms
+  apart** (`TitlePace`). Each on its own timer, the titles of all the
+  agents came due in the same turn of the run loop, and laying out all
+  their rows at once took 17 to 33 ms in the VM, a dropped frame of the
+  terminal about once a second. One a turn, no turn was long, but each
+  turn's fixed cost added up to a third more CPU. Three a turn kept both:
+  in the VM, with eight agents and the window in front, 26% of a CPU and
+  no stall over 16 ms, against 41% unpaced and 44% before this pass. With
+  more than fifteen agents at work, each title is shown less often.
+- **Views read a terminal's title and folder from `TerminalSession`, not
+  from `TerminalViewState`.** The package's state object also publishes its
+  scrollbar, grid size, focus, bell and font size, and SwiftUI redraws every
+  view that observes it on any of them: while output streams, every turn of
+  the run loop. `TerminalSession` copies the two values the views show
+  (`title`, `reportedFolder`) as they change, and the rows, tabs and
+  headers read those.
+- **The Git and Outputs tabs slow down while another app is in front.**
+  Nobody is reading them then, and each look runs git several times and
+  reads the agent's conversation. They look every 20 seconds instead of
+  every 2 or 3, and at once when Manija comes back to the front. The agents'
+  status is not slowed: a turn that ends while the person is elsewhere is
+  what the "done" status is for.
+- **The libghostty surface handle is still looked up by reflection on every
+  use.** Caching it would save a little of each agent look, but the package
+  can free the surface (`TerminalSurface.free`) while the object that held
+  it lives on, and a kept pointer would then point at freed memory. The
+  whole timer took about 0.3% of the main thread's time with twelve
+  terminals.
+
 - **The search lists the window it was opened in first, whatever matches
   better elsewhere.** A better match in another window comes after the
   poorest one here: what is in front of the person is what they most likely
@@ -1016,7 +1120,7 @@ in `docs/gaps.md` there.
   in front stays in front.
 - **An agent's row leads with its terminal's title, not the agent's name.**
   Ten Claude Code agents all said "Claude Code" first, and what tells them
-  apart is what each is doing. The title is `TerminalViewState.tabTitle`
+  apart is what each is doing. The title is `TerminalSession.tabTitle`
   (`Sources/Manija/Model.swift`), the one rule the tab bar, the sidebar and
   the row share, so the three cannot disagree. The name moved to a badge.
 - **The agent's badge shows the mark of the company or project behind it,

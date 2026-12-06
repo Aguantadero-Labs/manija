@@ -49,11 +49,15 @@ final class MainWindow: NSWindow {
               let container = bar.superview
         else { return }
         let height = max(Theme.brandHeight, Theme.tabBarHeight)
-        container.frame = NSRect(x: 0, y: frame.height - height, width: frame.width, height: height)
+        let place = NSRect(x: 0, y: frame.height - height, width: frame.width, height: height)
+        if container.frame != place { container.frame = place }
         // Centred on the brand row, whatever size this macOS draws the buttons at.
         let y = height - (Theme.brandHeight + close.frame.height) / 2
         for (index, button) in [close, mini, zoom].enumerated() {
-            button.setFrameOrigin(NSPoint(x: Theme.trafficLights.x + CGFloat(index) * 20, y: y))
+            // This runs after every layout of the window: a button already in
+            // place is left alone, so as not to have AppKit lay it out again.
+            let origin = NSPoint(x: Theme.trafficLights.x + CGFloat(index) * 20, y: y)
+            if button.frame.origin != origin { button.setFrameOrigin(origin) }
         }
     }
 
@@ -216,6 +220,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         agentTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshAgents() }
         }
+        // Leeway to fire with the system's other wakeups rather than on its own.
+        agentTimer?.tolerance = 0.1
     }
 
     // MARK: Agents
@@ -227,13 +233,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func refreshAgents() {
         for window in app.windows {
             let front = NSApp.isActive && windows[window.id]?.isKeyWindow == true
+            // Kept in step here too, in case a change of sight went unheard.
+            let seen = windows[window.id].map(Self.canBeSeen) ?? true
             for space in window.spaces {
                 let shown = front && space.id == window.activeSpaceID
                 for terminal in space.terminals {
+                    terminal.setWindowSeen(seen)
                     terminal.refreshAgent(seen: shown && terminal.id == space.activeTerminalID)
                 }
             }
         }
+    }
+
+    /// Whether any of a window can be seen: AppKit counts a window minimized,
+    /// hidden with the app, on another desktop or wholly covered as occluded.
+    private static func canBeSeen(_ window: NSWindow) -> Bool {
+        window.occlusionState.contains(.visible)
+    }
+
+    /// A window out of sight draws none of its terminals; back in sight, the
+    /// one showing draws again at once.
+    func windowDidChangeOcclusionState(_ note: Notification) {
+        guard let window = note.object as? MainWindow else { return }
+        let seen = Self.canBeSeen(window)
+        for terminal in window.state.spaces.flatMap(\.terminals) { terminal.setWindowSeen(seen) }
     }
 
     // MARK: Saved state

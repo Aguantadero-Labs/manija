@@ -381,7 +381,7 @@ struct TerminalSearch: SearchSource {
                 id: "terminal:\(terminalID)",
                 // As the sidebar draws it: alone in its tab, or one of a split.
                 icon: .symbol(place.split ? "square.grid.2x2" : "terminal"),
-                title: place.terminal.state.tabTitle,
+                title: place.terminal.tabTitle,
                 window: place.window,
                 position: [place.windowIndex, place.spaceIndex, place.index],
                 open: { app.reveal(window: windowID, space: spaceID, terminal: terminalID) }
@@ -403,7 +403,7 @@ struct AgentSearch: SearchSource {
                 target: "terminal:\(terminalID)",
                 precedence: 1,
                 icon: .agent(agent, place.terminal.agentStatus),
-                title: place.terminal.state.tabTitle,
+                title: place.terminal.tabTitle,
                 aliases: [agent.name],
                 window: place.window,
                 position: [place.windowIndex, place.spaceIndex, place.index],

@@ -169,11 +169,12 @@ struct ModelSpec {
 /// `/effort ultracode on` prints is written down.
 enum ClaudeModels {
     static let log = TailLog<AgentModel?>(
-        markers: [assistant, ultracode], until: assistant, initial: nil, fold: fold
+        markers: [assistant, ultracode], until: [assistant], initial: nil, fold: fold
     )
 
     private static let assistant = #""type":"assistant""#
     private static let ultracode = "<local-command-stdout>Ultracode o"
+    private static let ultracodeMarker = Data(ultracode.utf8)
 
     /// What the conversation in `file` says, as of its last answer.
     /// `since`: when the process started; ultracode lasts only as long as it.
@@ -188,6 +189,9 @@ enum ClaudeModels {
         var answer: AgentModel?
         var switched: Bool?
         for line in lines.reversed() {
+            // Past the newest answer only a switch can still count: an older
+            // answer, often the largest lines in the file, is not parsed.
+            if answer != nil, line.range(of: ultracodeMarker) == nil { continue }
             guard let entry = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
             if switched == nil, let on = ultracodeSwitch(entry, since: started) { switched = on }
             if answer == nil { answer = self.answer(entry) }
@@ -225,90 +229,4 @@ enum ClaudeModels {
         format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return format
     }()
-}
-
-/// A file of JSON lines read from its end: the first time back from the
-/// end, a step at a time, until a line holds `until` (at most `reach`), and
-/// after that only what was added. The lines that hold one of `markers` are
-/// handed to `fold`, oldest first, with what it made of those before. So a
-/// setting written with every answer is had at once, however long the
-/// conversation, and following it costs only what is added.
-final class TailLog<State>: @unchecked Sendable {
-    typealias Fold = (_ state: inout State, _ lines: [Data], _ context: Date?) -> Void
-
-    private struct Progress {
-        var offset: UInt64
-        /// A line not yet ended when the file was last read.
-        var carry = Data()
-        var state: State
-    }
-
-    private let markers: [Data]
-    private let until: Data
-    private let initial: State
-    private let reach: UInt64
-    private let step: UInt64
-    private let fold: Fold
-    private let progress = OSAllocatedUnfairLock(initialState: [String: Progress]())
-
-    init(markers: [String], until: String, initial: State, reach: UInt64 = 4 << 20, step: UInt64 = 256 << 10, fold: @escaping Fold) {
-        self.markers = markers.map { Data($0.utf8) }
-        self.until = Data(until.utf8)
-        self.initial = initial
-        self.reach = reach
-        self.step = step
-        self.fold = fold
-    }
-
-    /// What the file says as of now; nil when it cannot be read.
-    func read(_ path: String, context: Date? = nil) -> State? {
-        guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
-        defer { try? handle.close() }
-        let size = (try? handle.seekToEnd()) ?? 0
-        var known = progress.withLockUnchecked { $0[path] }
-        // Smaller than where it stopped: written again from the start.
-        if let kept = known, size < kept.offset { known = nil }
-        var data: Data
-        var state: Progress
-        if var kept = known {
-            guard size > kept.offset else { return kept.state }
-            try? handle.seek(toOffset: kept.offset)
-            data = kept.carry
-            data.append((try? handle.read(upToCount: Int(size - kept.offset))) ?? Data())
-            kept.offset = size
-            state = kept
-        } else {
-            // Begun inside a line, that part is not one.
-            var start = size
-            var read = Data()
-            data = Data()
-            while start > 0, size - start < reach, data.range(of: until) == nil {
-                let from = start - min(step, start)
-                try? handle.seek(toOffset: from)
-                var chunk = (try? handle.read(upToCount: Int(start - from))) ?? Data()
-                chunk.append(read)
-                read = chunk
-                start = from
-                data = start == 0 ? read : read.firstIndex(of: UInt8(ascii: "\n")).map { Data(read[($0 + 1)...]) } ?? Data()
-            }
-            state = Progress(offset: size, state: initial)
-        }
-        var lines: [Data] = []
-        var start = data.startIndex
-        while let end = data[start...].firstIndex(of: UInt8(ascii: "\n")) {
-            let line = data[start ..< end]
-            start = end + 1
-            if markers.contains(where: { line.range(of: $0) != nil }) { lines.append(Data(line)) }
-        }
-        state.carry = Data(data[start...])
-        if !lines.isEmpty { fold(&state.state, lines, context) }
-        progress.withLockUnchecked { all in
-            if all.count > 64 { all.removeAll() }
-            all[path] = state
-        }
-        return state.state
-    }
-
-    /// Forgets every file, for the tests.
-    func reset() { progress.withLockUnchecked { $0.removeAll() } }
 }

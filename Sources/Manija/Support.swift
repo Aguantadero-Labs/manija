@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import os
 
@@ -12,8 +13,11 @@ func isDirectory(_ path: String) -> Bool {
     return FileManager.default.fileExists(atPath: path, isDirectory: &directory) && directory.boolValue
 }
 
+/// The home folder, read once: paths are shortened with it on every redraw.
+let homeFolder = NSHomeDirectory()
+
 /// A path with the home folder as "~".
-func shortPath(_ path: String, home: String = NSHomeDirectory()) -> String {
+func shortPath(_ path: String, home: String = homeFolder) -> String {
     path == home ? "~" : path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
 }
 
@@ -65,6 +69,92 @@ final class FileMemo<Value> {
     }
 }
 
+/// A file of JSON lines read from its end: the first time back from the
+/// end, a step at a time, until a line holds one of `until` (at most
+/// `reach`), and after that only what was added. The lines that hold one of `markers` are
+/// handed to `fold`, oldest first, with what it made of those before. So a
+/// setting written with every answer is had at once, however long the
+/// conversation, and following it costs only what is added.
+final class TailLog<State>: @unchecked Sendable {
+    typealias Fold = (_ state: inout State, _ lines: [Data], _ context: Date?) -> Void
+
+    private struct Progress {
+        var offset: UInt64
+        /// A line not yet ended when the file was last read.
+        var carry = Data()
+        var state: State
+    }
+
+    private let markers: [Data]
+    private let until: [Data]
+    private let initial: State
+    private let reach: UInt64
+    private let step: UInt64
+    private let fold: Fold
+    private let progress = OSAllocatedUnfairLock(initialState: [String: Progress]())
+
+    init(markers: [String], until: [String], initial: State, reach: UInt64 = 4 << 20, step: UInt64 = 256 << 10, fold: @escaping Fold) {
+        self.markers = markers.map { Data($0.utf8) }
+        self.until = until.map { Data($0.utf8) }
+        self.initial = initial
+        self.reach = reach
+        self.step = step
+        self.fold = fold
+    }
+
+    /// What the file says as of now; nil when it cannot be read.
+    func read(_ path: String, context: Date? = nil) -> State? {
+        guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
+        defer { try? handle.close() }
+        let size = (try? handle.seekToEnd()) ?? 0
+        var known = progress.withLockUnchecked { $0[path] }
+        // Smaller than where it stopped: written again from the start.
+        if let kept = known, size < kept.offset { known = nil }
+        var data: Data
+        var state: Progress
+        if var kept = known {
+            guard size > kept.offset else { return kept.state }
+            try? handle.seek(toOffset: kept.offset)
+            data = kept.carry
+            data.append((try? handle.read(upToCount: Int(size - kept.offset))) ?? Data())
+            kept.offset = size
+            state = kept
+        } else {
+            // Begun inside a line, that part is not one.
+            var start = size
+            var read = Data()
+            data = Data()
+            while start > 0, size - start < reach, !until.contains(where: { data.range(of: $0) != nil }) {
+                let from = start - min(step, start)
+                try? handle.seek(toOffset: from)
+                var chunk = (try? handle.read(upToCount: Int(start - from))) ?? Data()
+                chunk.append(read)
+                read = chunk
+                start = from
+                data = start == 0 ? read : read.firstIndex(of: UInt8(ascii: "\n")).map { Data(read[($0 + 1)...]) } ?? Data()
+            }
+            state = Progress(offset: size, state: initial)
+        }
+        var lines: [Data] = []
+        var start = data.startIndex
+        while let end = data[start...].firstIndex(of: UInt8(ascii: "\n")) {
+            let line = data[start ..< end]
+            start = end + 1
+            if markers.contains(where: { line.range(of: $0) != nil }) { lines.append(Data(line)) }
+        }
+        state.carry = Data(data[start...])
+        if !lines.isEmpty { fold(&state.state, lines, context) }
+        progress.withLockUnchecked { all in
+            if all.count > 64 { all.removeAll() }
+            all[path] = state
+        }
+        return state.state
+    }
+
+    /// Forgets every file, for the tests.
+    func reset() { progress.withLockUnchecked { $0.removeAll() } }
+}
+
 /// Runs another program and waits for it, with a limit.
 enum Subprocess {
     struct Result {
@@ -98,5 +188,29 @@ enum Subprocess {
         stop.cancel()
         guard process.terminationReason == .exit else { return nil }
         return Result(status: process.terminationStatus, output: data)
+    }
+}
+
+/// How the panels that look again every few seconds (the Git and Outputs
+/// tabs) pace themselves. While the app is in front they look as often as
+/// they ask; while it is not, nobody is reading them, so they wait until it
+/// comes back to the front, and at most `away` seconds. Coming back, they
+/// look at once.
+enum Refresh {
+    static let away: Double = 20
+
+    @MainActor static func pause(_ seconds: Double) async {
+        guard let app = NSApp as NSApplication?, !app.isActive else {
+            try? await Task.sleep(for: .seconds(seconds))
+            return
+        }
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { try? await Task.sleep(for: .seconds(max(seconds, away))) }
+            group.addTask {
+                for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) { break }
+            }
+            await group.next()
+            group.cancelAll()
+        }
     }
 }

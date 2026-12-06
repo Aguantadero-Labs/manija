@@ -466,10 +466,10 @@ final class OutputLog: @unchecked Sendable {
 }
 
 /// The records a conversation writes again and again (`OutputsSpec.recurring`),
-/// read from the end of its file: the first time back from the end until
-/// one is found, at most `reach`, and after that only what was added. So
-/// the Git tab has the latest pull request at once, however long the
-/// conversation, without the reading the Outputs tab does.
+/// read from the end of its file (`TailLog`): the first time back from the
+/// end until one is found, at most `reach`, and after that only what was
+/// added. So the Git tab has the latest pull request at once, however long
+/// the conversation, without the reading the Outputs tab does.
 final class LatestLog: @unchecked Sendable {
     static let shared = LatestLog()
     /// The most read back from the end, the first time.
@@ -477,70 +477,31 @@ final class LatestLog: @unchecked Sendable {
     /// Read back this much at a time, until a record is in it.
     static let step = 256 << 10
 
-    private struct Progress {
-        var offset: UInt64 = 0
-        /// A line not yet ended when the file was last read.
-        var carry = Data()
-        var found: [String: AgentOutput] = [:]
-    }
-
-    private let progress = OSAllocatedUnfairLock(initialState: [String: Progress]())
+    /// One reader for each kind of record, made the first time it is asked for.
+    private let logs = OSAllocatedUnfairLock(initialState: [String: TailLog<[String: AgentOutput]>]())
 
     func read(_ path: String, spec: OutputsSpec) -> [AgentOutput] {
-        guard let recurring = spec.recurring, let handle = FileHandle(forReadingAtPath: path) else { return [] }
-        defer { try? handle.close() }
-        let marker = Data(recurring.utf8)
-        let size = (try? handle.seekToEnd()) ?? 0
-        var state = progress.withLockUnchecked { $0[path] }
-        // Smaller than where it stopped: written again from the start.
-        if let known = state, size < known.offset { state = nil }
-        var data: Data
-        if var known = state {
-            guard size > known.offset else { return Array(known.found.values) }
-            try? handle.seek(toOffset: known.offset)
-            data = known.carry
-            data.append((try? handle.read(upToCount: Int(size - known.offset))) ?? Data())
-            known.offset = size
-            state = known
-        } else {
-            // Back from the end a step at a time, until a whole line read
-            // holds a record. Begun inside a line, that part is not one.
-            var start = size
-            var read = Data()
-            data = Data()
-            while start > 0, size - start < UInt64(Self.reach), data.range(of: marker) == nil {
-                let from = start - min(UInt64(Self.step), start)
-                try? handle.seek(toOffset: from)
-                var chunk = (try? handle.read(upToCount: Int(start - from))) ?? Data()
-                chunk.append(read)
-                read = chunk
-                start = from
-                data = start == 0 ? read : read.firstIndex(of: UInt8(ascii: "\n")).map { Data(read[($0 + 1)...]) } ?? Data()
+        guard let recurring = spec.recurring else { return [] }
+        let log = logs.withLockUnchecked { logs in
+            if let log = logs[recurring] { return log }
+            let log = TailLog<[String: AgentOutput]>(
+                markers: [recurring], until: [recurring], initial: [:], reach: UInt64(Self.reach), step: UInt64(Self.step)
+            ) { found, lines, _ in
+                for line in lines {
+                    guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
+                    for output in spec.latest(object) {
+                        found[output.id] = found[output.id].map { $0.merged(with: output) } ?? output
+                    }
+                }
             }
-            state = Progress(offset: size)
+            logs[recurring] = log
+            return log
         }
-        guard var state else { return [] }
-        var start = data.startIndex
-        while let end = data[start...].firstIndex(of: UInt8(ascii: "\n")) {
-            let line = data[start ..< end]
-            start = end + 1
-            guard line.range(of: marker) != nil,
-                  let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
-            for output in spec.latest(object) {
-                state.found[output.id] = state.found[output.id].map { $0.merged(with: output) } ?? output
-            }
-        }
-        state.carry = Data(data[start...])
-        let found = Array(state.found.values)
-        progress.withLockUnchecked { all in
-            if all.count > 64 { all.removeAll() }
-            all[path] = state
-        }
-        return found
+        return Array((log.read(path) ?? [:]).values)
     }
 
     /// Forgets every file, for the tests.
-    func reset() { progress.withLockUnchecked { $0.removeAll() } }
+    func reset() { logs.withLockUnchecked { $0.values.forEach { $0.reset() } } }
 }
 
 /// Claude Code's conversation, `projects/<folder>/<session>.jsonl`, and its
@@ -798,7 +759,7 @@ struct OutputsPanel: View {
             toggled = []
             while !Task.isCancelled {
                 await refresh()
-                try? await Task.sleep(for: .seconds(2))
+                await Refresh.pause(2)
             }
         }
     }
