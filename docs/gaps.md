@@ -336,6 +336,46 @@ screens. What follows from this:
 - **The tag is only in the right panel's Agents tab**, not in the sidebar or
   on the terminal's header.
 
+#### The model badge is read from records no agent documents
+
+`ModelSpec` in `Sources/Manija/AgentModel.swift` says, for each agent, where
+its model and effort are found. Claude Code's (2.1.337) and Codex's (0.172.0)
+come from their files, Pi's (1.7.0) and OpenCode's (2.3.0) from their
+screens; the field names were taken from real files and screens, and from
+Pi's footer source, and none of it was seen in the app. A renamed field shows
+no badge, with no error. What follows from this:
+
+- **Claude Code's badge follows its answers.** After `/model` or `/effort`
+  it changes with the next answer, not at once. A new conversation (`/clear`)
+  keeps the last one's until it answers. Before the first answer it shows
+  `--model` and `--effort` if given, else nothing: the default in its
+  settings, and `ANTHROPIC_MODEL`, are not read.
+- **Claude Code's fast mode is taken from `usage.speed` being "fast"**, a value
+  not seen here: every answer read had "standard". If fast mode writes
+  something else, it is never shown.
+- **Ultracode is read from what `/effort ultracode on` prints**, the only
+  record of it ("Ultracode on (this session only)…", "Ultracode off"). It is
+  counted from when the process started, as it lasts no longer. Turned on
+  over Remote Control, or by the word "ultracode" in a prompt (for that one
+  turn), nothing is printed and it is not shown. The first look at a
+  conversation reads back from its end only to the newest answer, so one
+  turned on before that answer is missed; an agent started in Manija is
+  looked at within a second of starting, before it answers, so this takes
+  one that was running before it was recognized.
+- **Codex's effort is shown only when written down.** A turn without one uses
+  the model's default, which Codex does not record, and then no effort is
+  shown. Its fast tier is taken from `service_tier` being "fast" or
+  "priority"; only "default" was seen.
+- **Pi's and OpenCode's come off the screen.** Pi's footer cuts the model
+  when the terminal is narrow, and the cut name is shown. OpenCode's effort
+  (its "variant") was not seen on screen or in its database, so none is
+  shown; its model is read from the line its mode is.
+- **Gemini CLI, Cursor Agent and the others show no model.** None was found
+  in a file per session: Cursor keeps only a default for new chats
+  (`cli-config.json`), Gemini CLI's chat files have no model. Their footers
+  may show it; each is one more entry in `ModelSpec.all`, written from its
+  real screen.
+
 ### Usage
 
 - **The card has not been seen in a running app.** It compiles. The reading
@@ -649,7 +689,8 @@ screens. What follows from this:
   Dark and Light, in a panel 330 and 480 points wide. The other fourteen
   themes, and how the badges give way in a panel narrower than that (the
   space's name cut first, then the agent's, the mode never), were not
-  looked at.
+  looked at. The model badge, which moves to a line of its own when the
+  line is full (`ViewThatFits`), compiles and has not been seen at all.
 - **An agent that does not title its terminal has a row led by whatever the
   title is**: the shell's title (often the folder or the command), or
   "Terminal" when nothing set one. Which agent it is is still in its badge.

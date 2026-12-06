@@ -4,32 +4,35 @@ The one place that says, agent by agent, what Manija can do with it. Each
 column is a table in the code; adding an agent to a column is one more entry
 there, and one more mark here in the same change.
 
-| Agent | Recognized, with status | Mode | Sub-agents | Resume | Usage | Outputs |
-| --- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Claude Code | yes | yes | yes | yes | yes | yes |
-| Codex | yes ¹ | yes ¹ | yes ¹ | yes ¹ | yes ² | – |
-| Pi | yes ¹ | yes ¹ | yes ¹ | yes ¹ | – | – |
-| OpenCode | yes ¹ | yes ¹ | yes ¹ | yes ¹ | – | – |
-| Cursor Agent | yes | – | – | yes | – | – |
-| Gemini CLI | yes | – | – | – | – | – |
-| Amp | yes | – | – | – | – | – |
-| Copilot CLI | yes | – | – | – | – | – |
-| Aider | yes | – | – | – | – | – |
-| Droid | yes | – | – | – | – | – |
-| Qwen Code | yes | – | – | – | – | – |
-| Goose | yes | – | – | – | – | – |
-| Crush | yes | – | – | – | – | – |
+| Agent | Recognized, with status | Mode | Model | Sub-agents | Resume | Usage | Outputs |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Claude Code | yes | yes | yes ³ | yes | yes | yes | yes |
+| Codex | yes ¹ | yes ¹ | yes ² | yes ¹ | yes ¹ | yes ² | – |
+| Pi | yes ¹ | yes ¹ | yes ³ | yes ¹ | yes ¹ | – | – |
+| OpenCode | yes ¹ | yes ¹ | yes ³ | yes ¹ | yes ¹ | – | – |
+| Cursor Agent | yes | – | – | – | yes | – | – |
+| Gemini CLI | yes | – | – | – | – | – | – |
+| Amp | yes | – | – | – | – | – | – |
+| Copilot CLI | yes | – | – | – | – | – | – |
+| Aider | yes | – | – | – | – | – | – |
+| Droid | yes | – | – | – | – | – | – |
+| Qwen Code | yes | – | – | – | – | – | – |
+| Goose | yes | – | – | – | – | – | – |
+| Crush | yes | – | – | – | – | – | – |
 
 ¹ Checked against Codex 0.172.0, OpenCode 2.3.0 and Pi 1.5.2 run in a
 terminal outside the app: what their screens show, the files they write and
 the keys they take are as described here, but the app has not been seen
 reading them. ² Read from files a real Codex wrote; not seen in the app.
+³ Read from a real conversation (Claude Code 2.1.337), screen (OpenCode 2.3)
+or the footer's source (Pi 1.7.0); not seen in the app.
 What is unverified, and every other limit, is in [gaps.md](gaps.md).
 
 | Column | Where it is in the code | An entry says |
 | --- | --- | --- |
 | Recognized, with status | `Agent.known` and `AgentScreen` in `Sources/Manija/Agents.swift` | the names its program goes by, and the variables it sets for the programs it runs; status uses one set of rules for all |
 | Mode | `ModeSpec.all` in `Sources/Manija/Modes.swift` | what its screen shows in a mode, the options that start it in one, and where its session's file says which it is in |
+| Model | `ModelSpec.all` in `Sources/Manija/AgentModel.swift` | what its screen shows of its model and effort, the options that set them, and where its session's file says them |
 | Sub-agents | `SubAgentSpec.all` in `Sources/Manija/SubAgents.swift` | where its running sub-agents are recorded, and how a person has it show one |
 | Resume | `ResumeSpec.all` in `Sources/Manija/Resume.swift` | where its sessions are, how the running one is found, where it says it works, what resumes it |
 | Usage | `UsageSpec.all` in `Sources/Manija/Usage.swift` | who the account is, where its plan's limits are read, and the variables that mean it is not on its plan |
@@ -64,6 +67,21 @@ title and the bottom of its screen.
 | Codex | plan; read only, approve for me, full access (nothing for its default, ask for approval) | its screen for plan; for the rest, the permissions it writes to its rollout, else its command line |
 | OpenCode | build, plan, with "auto" when it accepts permissions itself | its footer |
 | Pi | plan, when its plan-mode extension is loaded | its footer |
+
+## Model
+
+The model the agent answers with and its effort, as one badge in its row
+("Opus 5.5 · high"), with "fast" or "ultracode" after them when on. A Claude
+model is named as people say it; any other as the agent names it, which the
+tooltip always gives. Before the agent has said anything, the options it was
+started with are shown, if any.
+
+| Agent | Shown | Read from |
+| --- | --- | --- |
+| Claude Code | model, effort, fast mode, ultracode | the newest answer of the main conversation in its `<session>.jsonl` (`message.model`, `effort`, `message.usage.speed`), read back from the end once and then only what is added; ultracode from what `/effort ultracode on` and `off` print, since its process started |
+| Codex | model, reasoning effort, fast service tier | the latest `turn_context` or `thread_settings_applied` in its rollout, the same line its permissions are read from |
+| Pi | model, thinking level | its footer: `qwen3:1.7b • medium` |
+| OpenCode | model | the line under its prompt: `Build · qwen3:1.7b` |
 
 ## Sub-agents
 

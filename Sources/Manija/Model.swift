@@ -36,6 +36,9 @@ final class TerminalSession: Identifiable {
     private(set) var statusSince = Date()
     /// The mode that agent is in, for the agents that have and show one.
     private(set) var agentMode: AgentMode?
+    /// The model that agent answers with and its effort, for the agents
+    /// that say so on screen or in their session's file.
+    private(set) var agentModel: AgentModel?
     /// The account that agent runs under, when its usage can be read and
     /// usage is on in Settings; read once per process.
     private(set) var agentAccount: AgentAccount?
@@ -66,6 +69,13 @@ final class TerminalSession: Identifiable {
     @ObservationIgnored private var launchedMode: (pid: pid_t, mode: AgentMode?)?
     /// The mode its session's file says it is in, read with the sub-agents.
     @ObservationIgnored private var storedMode = ModeReading.unknown
+    /// The model its command line started it on, read once per process.
+    @ObservationIgnored private var launchedModel: (pid: pid_t, model: AgentModel?)?
+    /// The model its session's file says, read with the sub-agents; kept
+    /// while a new conversation (`/clear`) has not answered yet.
+    @ObservationIgnored private var storedModel: AgentModel?
+    /// The model its screen last showed, kept while something covers it.
+    @ObservationIgnored private var shownModel: AgentModel?
     /// Keeps its tab's focus in step with the keyboard; set by the space.
     @ObservationIgnored var focusObserver: AnyCancellable?
 
@@ -273,6 +283,10 @@ final class TerminalSession: Identifiable {
             if agentAccount != nil { agentAccount = nil }
             readPID = nil
             storedMode = .unknown
+            launchedModel = nil
+            storedModel = nil
+            shownModel = nil
+            if agentModel != nil { agentModel = nil }
             if !subAgents.isEmpty { subAgents = [] }
             if agentFolder != nil { agentFolder = nil }
             return
@@ -290,7 +304,9 @@ final class TerminalSession: Identifiable {
         checkWorktree()
 
         let screen = screenText(raw)
-        refreshMode(of: agent, pid: pid, screen: screen, arguments: details.arguments)
+        let recent = AgentScreen.recent(screen)
+        refreshMode(of: agent, pid: pid, lines: recent, arguments: details.arguments)
+        refreshModel(of: agent, pid: pid, lines: recent, arguments: details.arguments)
         var next = AgentScreen.status(title: state.title, screen: screen)
         // A redraw can blank the busy line for a frame: calming down has to
         // show twice in a row, while starting work or asking shows at once.
@@ -314,7 +330,10 @@ final class TerminalSession: Identifiable {
     /// same agent is there.
     private func readFiles(of agent: Agent, pid: pid_t, environment: [String: String]) {
         guard reading == nil else { return }
-        if readPID != pid { storedMode = .unknown }
+        if readPID != pid {
+            storedMode = .unknown
+            storedModel = nil
+        }
         readPID = pid
         // Held for the few milliseconds the reading takes, no longer.
         reading = Task.detached(priority: .utility) { [self] in
@@ -346,6 +365,13 @@ final class TerminalSession: Identifiable {
         if files.subAgents != subAgents { subAgents = files.subAgents }
         if files.folder != agentFolder { agentFolder = files.folder }
         storedMode = files.mode
+        if let read = files.model {
+            // A conversation that has not answered yet says nothing of the
+            // model, and one that has not switched ultracode nothing of that.
+            var next = read.model != nil ? read : storedModel ?? read
+            next.ultracode = read.ultracode ?? storedModel?.ultracode
+            storedModel = next
+        }
     }
 
     // MARK: Its agent's sub-agents
@@ -470,7 +496,7 @@ final class TerminalSession: Identifiable {
 
     /// Reads the agent's mode off its screen, or failing that off its
     /// session's file, or off how it was started.
-    private func refreshMode(of agent: Agent, pid: pid_t, screen: String, arguments: [String]) {
+    private func refreshMode(of agent: Agent, pid: pid_t, lines: [String], arguments: [String]) {
         let spec = ModeSpec.all[agent]
         var held = agentMode
         if launchedMode?.pid != pid {
@@ -479,7 +505,7 @@ final class TerminalSession: Identifiable {
             held = nil
         }
         let next: AgentMode?
-        switch (spec?.read(AgentScreen.recent(screen)) ?? .unknown, storedMode) {
+        switch (spec?.read(lines) ?? .unknown, storedMode) {
         case let (.mode(mode), _): next = mode
         case (.none, _): next = nil
         case let (.unknown, .mode(mode)): next = mode
@@ -487,6 +513,22 @@ final class TerminalSession: Identifiable {
         case (.unknown, .unknown): next = (spec?.alwaysShown == true ? held : nil) ?? launchedMode?.mode
         }
         if next != agentMode { agentMode = next }
+    }
+
+    /// Reads the agent's model off its screen, or failing that off its
+    /// session's file, or off how it was started.
+    private func refreshModel(of agent: Agent, pid: pid_t, lines: [String], arguments: [String]) {
+        guard let spec = ModelSpec.all[agent] else {
+            if agentModel != nil { agentModel = nil }
+            return
+        }
+        if launchedModel?.pid != pid {
+            launchedModel = (pid, spec.launched(arguments))
+            shownModel = nil
+        }
+        if let shown = spec.read(lines) { shownModel = shown }
+        let next = (shownModel ?? storedModel ?? launchedModel?.model).flatMap { $0.isEmpty ? nil : $0 }
+        if next != agentModel { agentModel = next }
     }
 
     /// `pid`: the program in front (`program(inFront:)`), so never the shell
