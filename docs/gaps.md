@@ -762,6 +762,15 @@ the whole `TerminalViewState`: with eight agents at work and the app hidden
 that was about 4% of a CPU of the 7% left. Only libghostty-spm can narrow what
 that view observes.
 
+#### No benchmark of the running app is kept
+
+The numbers in [performance.md](performance.md) came from a harness that is
+not in the repository: a probe built into a copy of the app that timed the
+main thread, a stand-in agent, and scripts that ran each build in the VM and
+on this Mac. A change that slows the app down is found only if someone
+measures it by hand. A start would be the probe behind a build flag and the
+stand-in agent under `scripts/`, run through `../manija-vm`.
+
 ### Not verified
 
 - **macOS 14, 15 and 26.** The deployment target is macOS 14 and the compiler
