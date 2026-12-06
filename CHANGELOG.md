@@ -5,6 +5,15 @@ heading for the release notes and for the update window, so each item is one
 line of plain text. [docs/releasing.md](docs/releasing.md) says when it is
 written.
 
+## 0.1.5-alpha
+
+- Each agent in the Agents tab shows the model it answers with and its effort as a badge, such as "Opus 5.5 · high", with fast or ultracode after them when on. For Claude Code, Codex, Pi and OpenCode.
+- An agent started by a launcher, a script or a pipeline, such as ollama launch pi or npx codex, is recognized as an agent.
+- With shells that do not mark their prompt, such as macOS's bash, sh, dash, ksh and tcsh, closing a terminal at its prompt no longer asks about a running program, and a new tab opens in the terminal's folder.
+- Elvish, PowerShell and xonsh as the login shell are read correctly, and a shell busy with a builtin such as read counts as busy.
+- The line that resumes an agent after a restart works in tcsh and fish, and fish no longer keeps it in its history.
+- Agents at work and windows out of sight take less of the computer: less CPU with many agents, and changing titles no longer make the terminal skip frames.
+
 ## 0.1.4-alpha
 
 - The right panel opens wide enough for its four tabs; made narrower, the tabs shrink to icons and counts instead of scrolling out of sight.
