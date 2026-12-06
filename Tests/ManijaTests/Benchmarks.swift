@@ -44,6 +44,26 @@ struct Benchmarks {
         time("working folder") { _ = AgentResume.workingFolder(agent: agent, pid: pid, environment: environment) }
         time("sub-agents") { _ = SubAgents.running(under: agent, pid: pid, environment: environment) }
         time("capture for resume", 20) { _ = AgentResume.capture(agent: agent, pid: pid) }
+        if agent == .claudeCode, let file = AgentResume.current(agent: agent, pid: pid)?.file {
+            time("model, first look at this conversation", 50) {
+                ClaudeModels.log.reset()
+                _ = ClaudeModels.read(file, since: nil)
+            }
+            time("model, each later look") { _ = ClaudeModels.read(file, since: nil) }
+            print("BENCH model now: \(ClaudeModels.read(file, since: ProcessFiles.started(pid))?.label ?? "none")")
+        }
+        if agent == .claudeCode, let root = AgentConfig.all[agent]?.root(in: environment) {
+            let conversations = FileManager.default.enumerator(atPath: root + "/projects")?.compactMap { $0 as? String }
+                .filter { $0.hasSuffix(".jsonl") && !$0.contains("/subagents/") }.map { "\(root)/projects/\($0)" } ?? []
+            let sizes = conversations.map { ($0, (try? FileManager.default.attributesOfItem(atPath: $0)[.size] as? NSNumber)?.intValue ?? 0) }
+            if let (largest, size) = sizes.max(by: { $0.1 < $1.1 }) {
+                print("BENCH largest conversation: \(size >> 20) MB")
+                time("model, first look at the largest conversation", 50) {
+                    ClaudeModels.log.reset()
+                    _ = ClaudeModels.read(largest, since: nil)
+                }
+            }
+        }
 
         // TerminalShell, against the terminal's own shell above the agent
         // (one started by `login`, when these run in a terminal).

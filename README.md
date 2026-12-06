@@ -62,8 +62,9 @@ want to know at a glance which one needs them.
 
 The Agents tab lists every coding agent in the window, sorted by who needs
 you most: failed, asking, done, working, idle. Each row shows what the agent
-is up to, its status and its folder, with badges for its space, the agent and
-its mode (plan, manual, auto). Sub-agents show up under their parent; click
+is up to, its status and its folder, with badges for its space, the agent,
+its mode (plan, manual, auto) and the model it answers with and its effort
+("Opus 5.5 · high"). Sub-agents show up under their parent; click
 one and Claude Code, Codex or OpenCode opens it in its terminal.
 
 Quit with agents running and open the app again: each one picks up its
@@ -150,6 +151,7 @@ Copilot CLI, Aider, Droid, Qwen Code, Goose, Crush and Pi.
 | Feature | Agents |
 | --- | --- |
 | Mode | Claude Code, Codex, OpenCode, Pi |
+| Model | Claude Code, Codex, Pi, OpenCode |
 | Sub-agents | Claude Code, Codex, OpenCode, Pi |
 | Resume | Claude Code, Codex, Pi, OpenCode, Cursor Agent |
 | Usage | Claude Code, Codex |
