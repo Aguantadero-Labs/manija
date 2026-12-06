@@ -188,6 +188,25 @@ import Testing
         }
     }
 
+    @Test func codexSettingsThroughALongTurn() throws {
+        try Scratch.folder { root in
+            let path = "\(root)/rollout.jsonl"
+            let output = #"{"type":"response_item","payload":{"type":"function_call_output","output":"\#(String(repeating: "x", count: 4000))"}}"#
+            let turn = #"{"type":"turn_context","payload":{"approval_policy":"on-request","model":"gpt-6-luna","effort":"high"}}"#
+            // More of the turn after its settings than the last 256 KB holds.
+            Scratch.write(([turn] + Array(repeating: output, count: 100)).joined(separator: "\n") + "\n", to: path)
+            #expect(CodexSettings.model(inRollout: path)?.model == "gpt-6-luna", "found however far back")
+            let handle = try #require(FileHandle(forWritingAtPath: path))
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data((output + "\n" + output + "\n").utf8))
+            #expect(CodexSettings.model(inRollout: path)?.model == "gpt-6-luna", "kept while the turn goes on")
+            let changed = #"{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-6-sol","reasoning_effort":"low"}}}"#
+            try handle.write(contentsOf: Data((changed + "\n").utf8))
+            try handle.close()
+            #expect(CodexSettings.model(inRollout: path) == AgentModel(model: "gpt-6-sol", effort: "low"), "a change as soon as it is written")
+        }
+    }
+
     @Test func fromScreens() {
         #expect(read(.claudeCode, ["⏸ plan mode on (shift+tab to cycle)"]) == AgentMode(kind: .plan, label: "plan"))
         #expect(read(.claudeCode, ["⏵⏵ accept edits on (shift+tab to cycle)"]) == AgentMode(kind: .edits, label: "accept edits"))

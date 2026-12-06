@@ -174,28 +174,30 @@ struct ModeSpec {
 /// (`thread_settings_applied`). Its permissions and its model are read from
 /// the same line, in one look.
 enum CodexSettings {
-    private static let read = FileMemo<(mode: ModeReading, model: AgentModel?)>()
+    private static let applied = #""type":"thread_settings_applied""#
+    private static let turn = #""type":"turn_context""#
+
+    /// Read from the end back to the last settings, then only what is added:
+    /// a long turn writes far more after its settings than a window from the
+    /// end would hold, and the rollout grows with every look while it works.
+    private static let log = TailLog<(mode: ModeReading, model: AgentModel?)>(
+        markers: [applied, turn], until: [applied, turn], initial: (.unknown, nil)
+    ) { found, lines, _ in
+        for line in lines.reversed() {
+            guard let entry = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+                  let payload = entry["payload"] as? [String: Any] else { continue }
+            let settings = line.range(of: Data(applied.utf8)) != nil ? payload["thread_settings"] as? [String: Any] ?? [:] : payload
+            found = (CodexSettings.mode(settings), CodexSettings.model(settings))
+            return
+        }
+    }
 
     static func mode(inRollout path: String) -> ModeReading {
-        settings(inRollout: path)?.mode ?? .unknown
+        log.read(path)?.mode ?? .unknown
     }
 
     static func model(inRollout path: String) -> AgentModel? {
-        settings(inRollout: path)?.model
-    }
-
-    private static func settings(inRollout path: String) -> (mode: ModeReading, model: AgentModel?)? {
-        read.value(for: path) { path in
-            for line in lastLines(of: path, bytes: 256 << 10) {
-                let applied = line.contains(#""type":"thread_settings_applied""#)
-                guard applied || line.contains(#""type":"turn_context""#),
-                      let entry = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
-                      let payload = entry["payload"] as? [String: Any] else { continue }
-                let settings = applied ? payload["thread_settings"] as? [String: Any] ?? [:] : payload
-                return (mode(settings), model(settings))
-            }
-            return (.unknown, nil)
-        }
+        log.read(path)?.model
     }
 
     /// Its model and reasoning effort, under the names a turn gives them
