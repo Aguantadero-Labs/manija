@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 // The search behind ⌘P. Each kind of thing that can be found is a
 // `SearchSource`. When the search opens, every source lists what it has, once,
@@ -14,6 +14,11 @@ struct FuzzyMatch: Equatable, Sendable {
     let score: Int
     /// The matched characters, as offsets into the text's `Character`s.
     let positions: [Int]
+    /// Whether each word of the query began where a word of the text does.
+    var startsWords = false
+    /// Whether each word of the query is in the text as typed, its letters
+    /// together; worked out for actions only (`SearchIndex.search`).
+    var literal = false
 
     static let everything = FuzzyMatch(score: 0, positions: [])
 }
@@ -74,19 +79,37 @@ enum Fuzzy {
         guard !query.isEmpty else { return .everything }
         var score = 0
         var positions: [Int] = []
+        var startsWords = true
         for word in query.words {
             var best: FuzzyMatch?
             var inTitle = false
+            var starts = false
             for (index, text) in texts.enumerated() {
                 guard let found = match(word, in: text), found.score > best?.score ?? Int.min else { continue }
                 (best, inTitle) = (found, index == 0)
+                starts = found.positions.first.map { text.bonuses[$0] > 0 } ?? false
             }
             guard let best else { return nil }
             score += best.score
+            startsWords = startsWords && starts
             if inTitle { positions += best.positions }
         }
         if query.words.count > 1 { positions = Array(Set(positions)).sorted() }
-        return FuzzyMatch(score: score, positions: positions)
+        return FuzzyMatch(score: score, positions: positions, startsWords: startsWords)
+    }
+
+    /// Whether each word of the query is in one of the texts as it is, its
+    /// letters together.
+    static func contains(_ query: Query, in texts: [Prepared]) -> Bool {
+        query.words.allSatisfy { word in
+            texts.contains { text in
+                let chars = text.folded
+                guard word.count <= chars.count else { return false }
+                return (0 ... chars.count - word.count).contains { start in
+                    word.indices.allSatisfy { chars[start + $0] == word[$0] }
+                }
+            }
+        }
     }
 
     /// A character as it is compared: lowercase, without accents, as the
@@ -190,6 +213,20 @@ struct SearchResult: Identifiable, Sendable {
         case agent(Agent, AgentStatus?)
         /// A window, in its theme's accent: it needs no window named on its right.
         case window(UInt32)
+        /// A theme, as the Theme menu shows it: its bars with a dot of its accent.
+        case swatch(fill: UInt32, dot: UInt32)
+    }
+
+    /// Whether it goes somewhere, or does something.
+    enum Kind: Sendable {
+        /// A window, space, terminal or agent: opening it goes there.
+        case place
+        /// Something done to the window the search is open in, such as
+        /// switching its theme. Actions come after every place, and only
+        /// for a query that matches where their words start: an empty
+        /// query, or a letter inside a word, lists none. Those with the
+        /// query in them as typed come before those it is spread over.
+        case action
     }
 
     /// Unique among every source's results.
@@ -198,12 +235,15 @@ struct SearchResult: Identifiable, Sendable {
     /// several match, the one of highest `precedence` is shown.
     let target: String
     let precedence: Int
+    let kind: Kind
     let icon: Icon
     /// What is shown, and what the query is matched against first.
     let title: String
     /// Other names it is found by, which are not shown.
     let aliases: [String]
     let window: SearchWindow
+    /// The keys that do the same, shown on its right, as the menus show them.
+    let shortcut: String?
     /// Where it comes, among results that match equally well: the order
     /// things are in on screen, compared element by element.
     let position: [Int]
@@ -212,29 +252,35 @@ struct SearchResult: Identifiable, Sendable {
     let open: @MainActor @Sendable () -> Void
 
     init(
-        id: String, target: String? = nil, precedence: Int = 0, icon: Icon = .none, title: String, aliases: [String] = [],
-        window: SearchWindow, position: [Int], match: FuzzyMatch = .everything, open: @escaping @MainActor @Sendable () -> Void
+        id: String, target: String? = nil, precedence: Int = 0, kind: Kind = .place, icon: Icon = .none,
+        title: String, aliases: [String] = [],
+        window: SearchWindow, shortcut: String? = nil, position: [Int], match: FuzzyMatch = .everything, open: @escaping @MainActor @Sendable () -> Void
     ) {
         self.id = id
         self.target = target ?? id
         self.precedence = precedence
+        self.kind = kind
         self.icon = icon
         self.title = title
         self.aliases = aliases
         self.window = window
+        self.shortcut = shortcut
         self.position = position
         self.match = match
         self.open = open
     }
 
-    /// The current window's first, then the best matches, then the order
-    /// they are in on screen.
+    /// Places before actions; the current window's first; among actions,
+    /// those with the query in them as typed before those it is spread
+    /// over; then the best matches, then the order they are in on screen.
     static func ordered(_ results: [SearchResult]) -> [SearchResult] {
         results.sorted(by: precedes)
     }
 
     static func precedes(_ a: SearchResult, _ b: SearchResult) -> Bool {
+        if a.kind != b.kind { return a.kind == .place }
         if a.window.isCurrent != b.window.isCurrent { return a.window.isCurrent }
+        if a.kind == .action, a.match.literal != b.match.literal { return a.match.literal }
         if a.match.score != b.match.score { return a.match.score > b.match.score }
         return a.position.lexicographicallyPrecedes(b.position)
     }
@@ -279,9 +325,13 @@ struct SearchIndex: Sendable {
         for (step, index) in (among ?? Array(items.indices)).enumerated() {
             if step % 64 == 0, Task.isCancelled { return nil }
             guard let match = Fuzzy.match(query, in: prepared[index]) else { continue }
+            // Every match is kept for narrowing, actions too: one hidden now
+            // may show once the query reaches a word's start.
             matched.append(index)
+            if items[index].kind == .action, query.isEmpty || !match.startsWords { continue }
             var result = items[index]
             result.match = match
+            if result.kind == .action { result.match.literal = Fuzzy.contains(query, in: prepared[index]) }
             if let other = shown[result.target] {
                 if result.outranks(found[other]) { found[other] = result }
             } else {
@@ -331,7 +381,9 @@ protocol SearchSource: Sendable {
 }
 
 enum SearchSources {
-    static let all: [any SearchSource] = [WindowSearch(), SpaceSearch(), TerminalSearch(), AgentSearch()]
+    static let all: [any SearchSource] = [
+        WindowSearch(), SpaceSearch(), TerminalSearch(), AgentSearch(), AppActionSearch(), ThemeSearch(),
+    ]
 }
 
 /// The other windows, by the name they go by in the Window menu. The one
@@ -413,6 +465,66 @@ struct AgentSearch: SearchSource {
     }
 }
 
+/// What the File menu does to the window the search is open in: a new
+/// window, space or terminal, and the splits that place can still take.
+/// Each is sent as the menu sends it, to the app delegate, which acts on
+/// the key window: the one the search is in.
+struct AppActionSearch: SearchSource {
+    @MainActor func items(in context: SearchContext) async -> [SearchResult] {
+        guard let current = context.windows.first(where: { $0.shown.isCurrent }) else { return [] }
+        let tab = current.state.activeSpace?.activeTab
+        let actions: [(id: String, symbol: String, title: String, aliases: [String], shortcut: String, action: Selector, shown: Bool)] = [
+            ("new-window", "macwindow.badge.plus", "New Window", [], "⇧⌘N", #selector(AppDelegate.newWindow), true),
+            ("new-space", "plus.square.on.square", "New Space", [], "⌘N", #selector(AppDelegate.newSpace), true),
+            ("new-terminal", "plus.rectangle", "New Terminal", ["New Tab"], "⌘T", #selector(AppDelegate.newTab), true),
+            ("split-right", "rectangle.split.2x1", "Split Right", [], "⌘D", #selector(AppDelegate.splitRight),
+             tab?.canSplit(.horizontal) ?? false),
+            ("split-down", "rectangle.split.1x2", "Split Down", [], "⇧⌘D", #selector(AppDelegate.splitDown),
+             tab?.canSplit(.vertical) ?? false),
+        ]
+        return actions.enumerated().filter(\.element.shown).map { index, action in
+            let selector = action.action
+            return SearchResult(
+                id: "action:\(action.id)",
+                kind: .action,
+                icon: .symbol(action.symbol),
+                title: action.title,
+                aliases: action.aliases,
+                window: current.shown,
+                shortcut: action.shortcut,
+                position: [0, index],
+                open: { NSApp.sendAction(selector, to: nil, from: nil) }
+            )
+        }
+    }
+}
+
+/// The themes, as actions on the window the search is open in: "Switch
+/// Theme: Blue Dark", found by its name, its color or the words before it.
+struct ThemeSearch: SearchSource {
+    @MainActor func items(in context: SearchContext) async -> [SearchResult] {
+        guard let current = context.windows.first(where: { $0.shown.isCurrent }) else { return [] }
+        let (app, windowID) = (context.app, current.state.id)
+        return Palette.all.enumerated().map { index, palette in
+            let id = palette.id
+            return SearchResult(
+                id: "theme:\(id)",
+                kind: .action,
+                icon: .swatch(fill: palette.chrome, dot: palette.accent),
+                title: "Switch Theme: \(palette.name)",
+                // Grey by its other spelling.
+                aliases: palette.name.contains("Grey") ? [palette.name.replacingOccurrences(of: "Grey", with: "Gray")] : [],
+                window: current.shown,
+                // After the app's actions, where they match as well.
+                position: [1, index],
+                open: {
+                    guard let palette = Palette.named(id) else { return }
+                    app.windows.first { $0.id == windowID }?.palette = palette
+                }
+            )
+        }
+    }
+}
 
 // MARK: - The search in a window
 
@@ -486,7 +598,8 @@ final class SearchModel {
     /// Goes to a result, or to the one picked, and closes the search.
     func open(_ result: SearchResult? = nil) {
         guard let result = result ?? selected else { return }
-        close(refocus: false)
+        // A place takes the keyboard where it goes; an action leaves it here.
+        close(refocus: result.kind == .action)
         result.open()
     }
 

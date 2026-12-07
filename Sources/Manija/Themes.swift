@@ -47,49 +47,94 @@ struct Palette: Identifiable, Equatable {
 }
 
 extension Palette {
-    /// Dark: Herdr's graphite, as the app first shipped.
+    /// Dark: black and white, with a subtle grey for the bars and edges.
     static let dark = Palette(
         id: "dark", name: "Dark", isDark: true,
-        background: 0x131619, canvas: 0x0E1013, chrome: 0x111316, raised: 0x202225, border: 0x25282C,
-        accent: 0x3B82F6, foreground: 0xE8E9EB, muted: 0xA9ADB3, dim: 0x8B8F95, selection: 0x264F78
+        background: 0x000000, canvas: 0x0A0A0A, chrome: 0x0D0D0D, raised: 0x1C1C1C, border: 0x2A2A2A,
+        accent: 0xFFFFFF, foreground: 0xFFFFFF, muted: 0xA6A6A6, dim: 0x7A7A7A, selection: 0x333333
     )
 
-    static let light = tinted(id: "light", name: "Light", dark: false, hue: 220, tint: 0.12, accent: 0x2563EB)
+    /// Light: white and black, the same way round.
+    static let light = Palette(
+        id: "light", name: "Light", isDark: false,
+        background: 0xFFFFFF, canvas: 0xF0F0F0, chrome: 0xF5F5F5, raised: 0xFFFFFF, border: 0xDCDCDC,
+        accent: 0x000000, foreground: 0x000000, muted: 0x4D4D4D, dim: 0x737373, selection: 0xD0D0D0
+    )
 
-    /// The plain pair, then a dark and a light theme around each color.
-    static let all: [Palette] = [dark, light] + colors.flatMap { color in
+    /// Grey: mid greys and nothing else, well off black and white, but for
+    /// the light one's terminals, near-white as in the other light themes.
+    static let greyDark = Palette(
+        id: "grey-dark", name: "Grey Dark", isDark: true,
+        background: 0x262626, canvas: 0x1E1E1E, chrome: 0x222222, raised: 0x363636, border: 0x404040,
+        accent: 0xD4D4D4, foreground: 0xEEEEEE, muted: 0xB4B4B4, dim: 0x929292, selection: 0x525252
+    )
+
+    static let greyLight = Palette(
+        id: "grey-light", name: "Grey Light", isDark: false,
+        background: 0xF8F8F8, canvas: 0xCCCCCC, chrome: 0xD6D6D6, raised: 0xFFFFFF, border: 0xB3B3B3,
+        accent: 0x2B2B2B, foreground: 0x121212, muted: 0x383838, dim: 0x525252, selection: 0xD0D0D0
+    )
+
+    /// The plain pair and the grey one, then a dark and a light theme around
+    /// each color.
+    static let all: [Palette] = [dark, light, greyDark, greyLight] + colors.flatMap { color in
         [true, false].map { dark in
             tinted(
                 id: "\(color.name.lowercased())-\(dark ? "dark" : "light")",
                 name: "\(color.name) \(dark ? "Dark" : "Light")",
-                dark: dark, hue: color.hue, tint: color.tint
+                dark: dark, tone: (dark ? color.dark : color.light) ?? color.tone
             )
         }
     }
 
-    /// `tint`: how much of the hue the surfaces take; brown is orange, muted.
-    private static let colors: [(name: String, hue: Double, tint: Double)] = [
-        ("Blue", 215, 1), ("Purple", 268, 1), ("Orange", 24, 1), ("Red", 356, 1),
-        ("Green", 140, 1), ("Brown", 30, 0.55), ("Yellow", 48, 1), ("Pink", 330, 1),
-        ("Cyan", 188, 1),
+    /// A color as a theme takes it. `tint`: how much of the hue the surfaces
+    /// take. `accent`: the accent's own saturation and lightness, where the
+    /// usual ones would not tell it from a neighbor's.
+    private struct Tone {
+        var hue: Double
+        var tint = 1.0
+        var accent: (saturation: Double, lightness: Double)?
+    }
+
+    /// Brown is orange, muted, and ash the faint sage of ash grey (#B2BEB5).
+    /// `dark` and `light`: where one of the pair differs from the color's
+    /// own tone. On a dark surface red and pink, and orange and brown, came
+    /// out alike: pink leans to magenta with a lighter accent, orange is
+    /// brighter, brown duller. On a light one, red came out pink and green
+    /// and cyan glaring: red is warmer and greyer, green and cyan greyer.
+    private static let colors: [(name: String, tone: Tone, dark: Tone?, light: Tone?)] = [
+        ("Ash", Tone(hue: 135, tint: 0.15), nil, nil),
+        ("Blue", Tone(hue: 215), nil, nil),
+        ("Purple", Tone(hue: 268), nil, nil),
+        ("Orange", Tone(hue: 24), Tone(hue: 26, accent: (0.90, 0.58)), nil),
+        ("Red", Tone(hue: 356), nil, Tone(hue: 4, tint: 0.75, accent: (0.75, 0.44))),
+        ("Green", Tone(hue: 140), nil, Tone(hue: 135, tint: 0.60, accent: (0.60, 0.34))),
+        ("Brown", Tone(hue: 30, tint: 0.55), Tone(hue: 28, tint: 0.40, accent: (0.42, 0.56)), nil),
+        ("Yellow", Tone(hue: 48), nil, nil),
+        ("Pink", Tone(hue: 330), Tone(hue: 318, accent: (0.90, 0.72)), nil),
+        ("Cyan", Tone(hue: 188), nil, Tone(hue: 190, tint: 0.75, accent: (0.70, 0.36))),
     ]
 
     /// Every surface is the one hue at a fixed lightness, so the themes
     /// differ in color and not in contrast.
-    private static func tinted(id: String, name: String, dark: Bool, hue: Double, tint: Double, accent: UInt32? = nil) -> Palette {
+    private static func tinted(id: String, name: String, dark: Bool, tone: Tone) -> Palette {
+        let (hue, tint) = (tone.hue, tone.tint)
         func c(_ saturation: Double, _ lightness: Double) -> UInt32 { hsl(hue, saturation * tint, lightness) }
         return dark
             ? Palette(
                 id: id, name: name, isDark: true,
                 background: c(0.58, 0.115), canvas: c(0.62, 0.070), chrome: c(0.60, 0.092), raised: c(0.50, 0.190), border: c(0.45, 0.240),
-                accent: accent ?? hsl(hue, 0.35 + 0.55 * tint, 0.64), foreground: c(0.45, 0.93), muted: c(0.30, 0.72), dim: c(0.26, 0.58),
-                selection: c(0.60, 0.32), washed: accent == nil
+                accent: hsl(hue, tone.accent?.saturation ?? 0.35 + 0.55 * tint, tone.accent?.lightness ?? 0.64),
+                foreground: c(0.45, 0.93), muted: c(0.30, 0.72), dim: c(0.26, 0.58),
+                selection: c(0.60, 0.32), washed: true
             )
             : Palette(
                 id: id, name: name, isDark: false,
-                background: c(0.75, 0.972), canvas: c(0.55, 0.860), chrome: c(0.58, 0.915), raised: c(0.80, 0.990), border: c(0.42, 0.780),
-                accent: accent ?? hsl(hue, 0.30 + 0.55 * tint, 0.42), foreground: c(0.50, 0.14), muted: c(0.32, 0.36), dim: c(0.24, 0.46),
-                selection: c(0.80, 0.82), washed: accent == nil
+                // Near-white where text is read, the color plain around it.
+                background: c(0.75, 0.972), canvas: c(0.68, 0.830), chrome: c(0.72, 0.895), raised: c(0.80, 0.990), border: c(0.56, 0.740),
+                accent: hsl(hue, tone.accent?.saturation ?? 0.42 + 0.48 * tint, tone.accent?.lightness ?? 0.41),
+                foreground: c(0.55, 0.13), muted: c(0.40, 0.34), dim: c(0.32, 0.44),
+                selection: c(0.90, 0.80), washed: true
             )
     }
 
@@ -139,13 +184,13 @@ extension EnvironmentValues {
 }
 
 extension Palette {
-    /// The theme in small, for its entry in the Theme menu: a square of its
+    /// The theme in small, for its swatch in the Theme menu: a square of its
     /// sidebar and bars with a dot of its accent, so a pair that shares a color
     /// still tells dark from light.
     var swatch: NSImage {
         let fill = NSColor(Color(hex: chrome)), dot = NSColor(Color(hex: accent))
-        return NSImage(size: NSSize(width: 14, height: 14), flipped: false) { rect in
-            let square = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 3.5, yRadius: 3.5)
+        return NSImage(size: NSSize(width: 20, height: 20), flipped: false) { rect in
+            let square = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 5, yRadius: 5)
             fill.setFill()
             square.fill()
             // Half-strength grey edges the square on a light menu and a dark
@@ -153,25 +198,12 @@ extension Palette {
             NSColor(white: 0.5, alpha: 0.5).setStroke()
             square.stroke()
             dot.setFill()
-            NSBezierPath(ovalIn: rect.insetBy(dx: 4, dy: 4)).fill()
+            NSBezierPath(ovalIn: rect.insetBy(dx: 6, dy: 6)).fill()
             return true
         }
     }
 
-    /// The Theme menu, in the View menu and under the palette button at the
-    /// end of the window's title row. Its items go up the responder chain to the app
-    /// delegate, which themes the key window and ticks its theme.
-    @MainActor static func menu() -> NSMenu {
-        let menu = NSMenu(title: "Theme")
-        for (index, palette) in all.enumerated() {
-            // The plain pair, then each color's pair, set apart.
-            if index >= 2, index % 2 == 0 { menu.addItem(.separator()) }
-            let item = menu.addItem(withTitle: palette.name, action: #selector(AppDelegate.selectTheme(_:)), keyEquivalent: "")
-            item.representedObject = palette.id
-            item.image = palette.swatch
-        }
-        return menu
-    }
+    @MainActor static func menu() -> NSMenu { ThemeMenu() }
 
     static func named(_ id: String?) -> Palette? { all.first { $0.id == id } }
 
@@ -205,6 +237,57 @@ extension Palette {
                 b.withCustom("clipboard-read", "ask")
             }
         }
+    }
+}
+
+/// The Theme menu, in the View menu and under the palette button at the end
+/// of the window's title row: the dark themes in one row of swatches and the
+/// light ones in another, and a line under them that names the theme under
+/// the pointer, or the window's own. Its items go up the responder chain to
+/// the app delegate, which themes the key window and ticks its theme.
+@MainActor
+final class ThemeMenu: NSMenu, NSMenuDelegate {
+    private let name = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private var rows: [NSMenu] = []
+
+    init() {
+        super.init(title: "Theme")
+        for dark in [true, false] {
+            let kind = dark ? "Dark" : "Light"
+            addItem(.sectionHeader(title: kind))
+            let row = NSMenu(title: kind)
+            row.presentationStyle = .palette
+            row.selectionMode = .selectOne
+            row.delegate = self
+            for palette in Palette.all where palette.isDark == dark {
+                let item = row.addItem(withTitle: palette.name, action: #selector(AppDelegate.selectTheme(_:)), keyEquivalent: "")
+                item.representedObject = palette.id
+                item.image = palette.swatch
+            }
+            addItem(withTitle: kind, action: nil, keyEquivalent: "").submenu = row
+            rows.append(row)
+        }
+        addItem(.separator())
+        name.isEnabled = false
+        addItem(name)
+        delegate = self
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// The window's theme, as validation ticked it when the menu opened.
+    private var own = ""
+
+    func menuWillOpen(_ menu: NSMenu) {
+        guard menu === self else { return }
+        rows.forEach { $0.update() }
+        own = rows.flatMap(\.items).first { $0.state == .on }?.title ?? ""
+        name.title = own
+    }
+
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        name.title = item?.representedObject is String ? item?.title ?? own : own
     }
 }
 

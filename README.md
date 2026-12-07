@@ -92,7 +92,7 @@ title, theme and panels, and comes back as you left it.
 
 ![A grid of Manija's themes: dark, light, and a dark and a light variant of Blue, Purple, Orange, Red, Green, Brown, Yellow, Pink and Cyan](https://manija.sh/img/themes.png)
 
-Dark, light, and a dark and light version of nine colors. Pick one from the
+Dark, light, and a dark and light version of grey, ash and nine colors. Pick one from the
 palette at the top of the sidebar, or the View menu, and the window switches
 instantly.
 
@@ -104,7 +104,9 @@ Press ⌘P and type a few letters to jump to any window, space, terminal or
 agent, in any window. The ones in front of you come first; the rest carry
 their window's color. Return takes you there. It looks only at the names and
 titles Manija already shows, never at your agents' sessions or what's on a
-terminal's screen.
+terminal's screen. It runs a few actions too: type "new" or "split" for a
+new window, space, terminal or split, or a color or "switch theme" to change
+the window's theme.
 
 ## Processes, Outputs and Git
 

@@ -1352,8 +1352,13 @@ final class WindowState: Identifiable {
     var shortcutHints = false
     /// The window's theme, for its chrome and its terminals alike.
     var palette: Palette {
-        didSet { _ = ConfigFiles.noting { controller.setTheme(palette.terminalTheme) } }
+        didSet {
+            _ = ConfigFiles.noting { controller.setTheme(palette.terminalTheme) }
+            onPalette?()
+        }
     }
+    /// Themes what is drawn around the content; set by the window that shows it.
+    @ObservationIgnored var onPalette: (() -> Void)?
 
     @ObservationIgnored private let controller: TerminalController
 
