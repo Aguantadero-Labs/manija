@@ -315,7 +315,7 @@ struct SearchContext: Sendable {
     @MainActor var terminals: [(window: SearchWindow, windowIndex: Int, space: Space, spaceIndex: Int, terminal: TerminalSession, index: Int, split: Bool)] {
         windows.flatMap { window in
             window.state.spaces.enumerated().flatMap { spaceIndex, space in
-                space.tabs.flatMap { tab in tab.terminals.map { ($0, tab.terminals.count > 1) } }
+                space.tabs.flatMap { tab in tab.terminals.map { ($0, tab.panes.count > 1) } }
                     .enumerated().map { (window.shown, window.index, space, spaceIndex, $1.0, $0, $1.1) }
             }
         }

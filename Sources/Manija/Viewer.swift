@@ -75,7 +75,7 @@ enum ViewerLink {
     /// The file `text` names that the viewer shows, by its full path. A path
     /// that does not start at the root is looked for in each of `folders`.
     static func file(_ text: String, in folders: [String]) -> String? {
-        existing(text, in: folders) { FileFormat.of($0) != nil && !isDirectory($0) }
+        existing(text, in: folders) { FileFormat.of($0) != nil && FileText.stamp(of: $0) != nil }
     }
 
     /// The file or folder `text` names that is there and that `accept`
@@ -106,6 +106,47 @@ enum ViewerLink {
         }
         return nil
     }
+
+    /// Where a link in a page leads.
+    enum Target: Equatable {
+        /// A web or mail address, for the browser or the mail app.
+        case address(URL)
+        /// A file the viewer shows, for a tab.
+        case page(String)
+        /// Any other file there, shown in Finder and never opened: a page
+        /// is often written by an agent, and a click in it starts nothing.
+        case shown(String)
+    }
+
+    /// Where `link`, in the page at `path`, leads; nil for nowhere.
+    static func target(_ link: String, from path: String) -> Target? {
+        if let url = URL(string: link), let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) {
+            return .address(url)
+        }
+        let named = parts(link).file
+        guard !named.isEmpty else { return nil }
+        let folders = [(path as NSString).deletingLastPathComponent]
+        if let file = file(named, in: folders) { return .page(file) }
+        return existing(named, in: folders).map { .shown($0) }
+    }
+
+    /// A link in a page as its two parts: the file it names, and the place
+    /// in it after a `#`, still as the link has it.
+    static func parts(_ link: String) -> (file: String, fragment: String?) {
+        let pieces = link.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+        let file = pieces.first ?? ""
+        return (file.lowercased().hasPrefix("file:") ? file : file.removingPercentEncoding ?? file, pieces.count > 1 ? pieces[1] : nil)
+    }
+
+    /// The place in the page at `path` that `link` names, when it names
+    /// one: `#steps`, or the page's own file with a place after it.
+    static func place(_ link: String, inPage path: String) -> String? {
+        let (file, fragment) = parts(link)
+        guard let fragment else { return nil }
+        if file.isEmpty { return fragment }
+        let folder = (path as NSString).deletingLastPathComponent
+        return existing(file, in: [folder]) == (path as NSString).standardizingPath ? fragment : nil
+    }
 }
 
 /// A file's text, as much of it as the viewer shows.
@@ -126,17 +167,32 @@ struct FileText: Sendable, Equatable {
     /// The most of a file that is read and laid out.
     static let limit = 2 << 20
 
+    /// Of the file a link leads to, not of the link: nil for anything that
+    /// is not a file on disk.
     static func stamp(of path: String) -> Stamp? {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
-              let size = (attributes[.size] as? NSNumber)?.uint64Value,
-              let modified = attributes[.modificationDate] as? Date else { return nil }
-        return Stamp(size: size, modified: modified)
+        var info = stat()
+        guard stat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+        let modified = Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1e9
+        return Stamp(size: UInt64(max(info.st_size, 0)), modified: Date(timeIntervalSince1970: modified))
+    }
+
+    /// The start of a file, `count` bytes at most; nil when it is not
+    /// there. Only a file on disk is read, and what was opened is what is
+    /// asked: a name can lead to a pipe or a terminal (a link in a
+    /// repository, say), where opening waits for a writer and reading takes
+    /// what was typed for someone else.
+    static func start(of path: String, count: Int) -> Data? {
+        let descriptor = open(path, O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC)
+        guard descriptor >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+        return (try? handle.read(upToCount: count)) ?? Data()
     }
 
     static func read(_ path: String, limit: Int = limit) -> FileText {
-        guard !isDirectory(path), let handle = FileHandle(forReadingAtPath: path) else { return FileText(problem: .missing) }
-        defer { try? handle.close() }
-        var data = (try? handle.read(upToCount: limit + 1)) ?? Data()
+        guard var data = start(of: path, count: limit + 1) else { return FileText(problem: .missing) }
         let cut = data.count > limit
         if cut {
             data = data.prefix(limit)
@@ -200,14 +256,121 @@ enum PlainReader {
     }
 }
 
+/// A picture in a page, at its own size or as wide as its line has room.
+final class PagePicture: NSTextAttachment {
+    /// Its size when there is room for all of it.
+    var natural = CGSize.zero
+
+    override func attachmentBounds(for _: NSTextContainer?, proposedLineFragment line: CGRect, glyphPosition _: CGPoint,
+                                   characterIndex _: Int) -> CGRect {
+        guard natural.width > 0, line.width > 0 else { return CGRect(origin: .zero, size: natural) }
+        let fit = min(1, line.width / natural.width)
+        return CGRect(x: 0, y: 0, width: (natural.width * fit).rounded(.down), height: (natural.height * fit).rounded(.down))
+    }
+}
+
+/// The pictures a Markdown file shows in place: files on this computer
+/// only. One at a web address is never fetched, as opening a page must not
+/// tell anyone it was opened.
+enum Pictures {
+    /// The largest file read as a picture, the most pixels kept of its
+    /// longer side, and the most pictures drawn in one page.
+    static let fileLimit = 30 << 20
+    static let side = 2000
+    static let most = 100
+
+    private final class Kept {
+        let stamp: FileText.Stamp
+        let image: NSImage
+        init(stamp: FileText.Stamp, image: NSImage) { (self.stamp, self.image) = (stamp, image) }
+    }
+
+    /// Those read already, by path: a page drawn again as its file is
+    /// written does not read its pictures again.
+    private static let kept: NSCache<NSString, Kept> = {
+        let cache = NSCache<NSString, Kept>()
+        cache.totalCostLimit = 200 << 20
+        return cache
+    }()
+
+    /// The file a picture's address names, when it is one on disk.
+    static func file(_ link: String, in folder: String) -> String? {
+        let named = ViewerLink.parts(link).file
+        guard !named.isEmpty else { return nil }
+        return ViewerLink.existing(named, in: [folder]) { path in
+            FileText.stamp(of: path).map { $0.size <= UInt64(fileLimit) } ?? false
+        }
+    }
+
+    /// The picture at an address, made small enough to keep; nil for one
+    /// that is not a file here or not a picture.
+    static func load(_ link: String, in folder: String) -> NSImage? {
+        guard let path = file(link, in: folder), let stamp = FileText.stamp(of: path) else { return nil }
+        if let known = kept.object(forKey: path as NSString), known.stamp == stamp { return known.image }
+        guard let data = FileText.start(of: path, count: fileLimit),
+              let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue, width > 0, height > 0,
+              let small = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceShouldCacheImmediately: true,
+                  kCGImageSourceThumbnailMaxPixelSize: side,
+              ] as CFDictionary)
+        else { return nil }
+        // A point for each pixel, or fewer where the file says it is
+        // denser, as a screenshot of a Retina display does (144 to an inch).
+        let density = max(1, ((properties[kCGImagePropertyDPIWidth] as? NSNumber)?.doubleValue ?? 72) / 72)
+        let longer = max(width, height) / density
+        let shrink = longer / Double(max(small.width, small.height))
+        let image = NSImage(cgImage: small, size: NSSize(width: Double(small.width) * shrink, height: Double(small.height) * shrink))
+        kept.setObject(Kept(stamp: stamp, image: image), forKey: path as NSString, cost: small.bytesPerRow * small.height)
+        return image
+    }
+}
+
 /// Markdown drawn as a page of styled text. Foundation reads it
 /// (CommonMark with GitHub's tables and strikethrough) and names the block
 /// each piece of text is in; this lays those blocks out.
 enum MarkdownReader {
     /// On the text of a code block, all of it: the parser's number for the block.
     static let codeKey = NSAttributedString.Key("dev.manija.code")
+    /// On the text of a heading: its name in a link to it (`#install`).
+    static let anchorKey = NSAttributedString.Key("dev.manija.anchor")
 
-    static func render(_ source: String, look: ReaderLook) -> NSAttributedString {
+    /// A heading's name in a link to it, by GitHub's rules: in small
+    /// letters, each space a hyphen, and nothing else kept but letters,
+    /// digits, hyphens and underscores.
+    static func slug(_ heading: String) -> String {
+        var slug = String.UnicodeScalarView()
+        for scalar in heading.lowercased().unicodeScalars {
+            if scalar == " " {
+                slug.append("-")
+            } else if scalar == "-" || scalar == "_" || CharacterSet.alphanumerics.contains(scalar) {
+                slug.append(scalar)
+            }
+        }
+        return String(slug)
+    }
+
+    /// The heading of a page that the end of a link names (`install`,
+    /// `Instalaci%C3%B3n`), whatever its capitals: its text's range.
+    static func anchor(_ fragment: String, in page: NSAttributedString) -> NSRange? {
+        let wanted = (fragment.removingPercentEncoding ?? fragment).lowercased()
+        guard !wanted.isEmpty else { return nil }
+        var found: NSRange?
+        page.enumerateAttribute(anchorKey, in: NSRange(location: 0, length: page.length)) { name, range, stop in
+            guard name as? String == wanted else { return }
+            found = range
+            stop.pointee = true
+        }
+        return found
+    }
+
+    /// `folder`: where the file is, for the pictures it shows by a path
+    /// from there; with none, a picture is its description.
+    static func render(_ source: String, look: ReaderLook, folder: String? = nil) -> NSAttributedString {
         let (front, body) = frontMatter(source)
         let options = AttributedString.MarkdownParsingOptions(
             allowsExtendedAttributes: true, interpretedSyntax: .full, failurePolicy: .returnPartiallyParsedIfPossible
@@ -215,9 +378,11 @@ enum MarkdownReader {
         guard let parsed = try? AttributedString(markdown: body, options: options) else {
             return PlainReader.render(source, look: look)
         }
-        var page = Page(look: look)
+        var page = Page(look: look, folder: folder)
         if let front { page.code(front, id: -1, enclosing: [], indent: 0, color: look.muted) }
         for run in parsed.runs {
+            // Nobody waits for it any more: the file or the size changed again.
+            if Task.isCancelled { break }
             page.add(String(parsed[run.range].characters), intent: run.presentationIntent,
                      marks: run.inlinePresentationIntent ?? [], link: run.link, image: run.imageURL)
         }
@@ -253,6 +418,9 @@ enum MarkdownReader {
         private var boxes: [Int: NSTextBlock] = [:]
         /// List items that have their bullet or number already.
         private var marked: Set<Int> = []
+        /// The names its headings have so far, each with how many times
+        /// it has come again.
+        private var names: [String: Int] = [:]
         /// Whether the last block was a list item's.
         private var afterItem = false
         /// Room owed above the next block, by the one before it.
@@ -271,10 +439,17 @@ enum MarkdownReader {
 
         private var table: TableProgress?
 
+        /// How many quotes, one in another, are drawn as such.
+        private static let quoteDepth = 8
+
         /// How far a list item is set in from the one around it.
         private var step: CGFloat { 26 * look.scale }
 
-        init(look: ReaderLook) { self.look = look }
+        /// Where the file is, and how many of its pictures are drawn so far.
+        let folder: String?
+        private var pictures = 0
+
+        init(look: ReaderLook, folder: String? = nil) { (self.look, self.folder) = (look, folder) }
 
         /// A box around paragraphs: a quote's bar, a code block's
         /// background, a rule's line. A table of one cell, as the layout
@@ -299,7 +474,27 @@ enum MarkdownReader {
                 blockID = inner.identity
                 components = intent.components
             }
+            if let image, let picture = picture(image, described: text, link: link) {
+                line.append(picture)
+                return
+            }
             line.append(inline(text, marks: marks, link: link, image: image))
+        }
+
+        /// A picture from a file on this computer, in place. Any other is
+        /// left to be its description, linked to it.
+        private mutating func picture(_ address: URL, described text: String, link: URL?) -> NSAttributedString? {
+            guard let folder, pictures < Pictures.most, let image = Pictures.load(address.absoluteString, in: folder) else { return nil }
+            pictures += 1
+            let attachment = PagePicture()
+            attachment.image = image
+            attachment.natural = CGSize(width: image.size.width * look.scale, height: image.size.height * look.scale)
+            let placed = NSMutableAttributedString(attachment: attachment)
+            var attributes: [NSAttributedString.Key: Any] = [.font: look.body]
+            if !text.isEmpty { attributes[.toolTip] = text }
+            if let link { attributes[.link] = link }
+            placed.addAttributes(attributes, range: NSRange(location: 0, length: placed.length))
+            return placed
         }
 
         private func inline(_ text: String, marks: InlinePresentationIntent, link: URL?, image: URL?) -> NSAttributedString {
@@ -337,7 +532,7 @@ enum MarkdownReader {
             }
             if let link { attributes[.link] = link }
             if let image {
-                // A picture is its description, linked to the picture.
+                // A picture not drawn is its description, linked to the picture.
                 attributes[.link] = image
                 if text.isEmpty { text = image.lastPathComponent }
             }
@@ -363,6 +558,7 @@ enum MarkdownReader {
             var ordered = false
             var depth = 0
             var item: (identity: Int, ordinal: Int, ordered: Bool, depth: Int)?
+            var quotes = 0
             for component in components.reversed() {
                 switch component.kind {
                 case .orderedList: ordered = true
@@ -372,6 +568,11 @@ enum MarkdownReader {
                     indent += step
                     item = (component.identity, ordinal, ordered, depth)
                 case .blockQuote:
+                    // A quote deeper than that reads as the one around it:
+                    // each box is laid out inside the last, and a page of
+                    // quotes hundreds deep took seconds to lay out.
+                    quotes += 1
+                    if quotes > Self.quoteDepth { continue }
                     if boxes[component.identity] == nil {
                         closeTable()
                         space(11, in: enclosing)
@@ -418,6 +619,7 @@ enum MarkdownReader {
                 style.paragraphSpacing = 2
                 style.headIndent = indent
                 style.firstLineHeadIndent = indent
+                line.addAttribute(MarkdownReader.anchorKey, value: name(line.string), range: NSRange(location: 0, length: line.length))
                 append(line, style)
                 afterItem = false
             default:
@@ -452,6 +654,19 @@ enum MarkdownReader {
                 append(text, style)
                 afterItem = item != nil
             }
+        }
+
+        /// A heading's name in a link, with a number after one the page
+        /// has already: `steps`, `steps-1`, `steps-2`.
+        private mutating func name(_ heading: String) -> String {
+            let slug = MarkdownReader.slug(heading)
+            var name = slug
+            while names[name] != nil {
+                names[slug, default: 0] += 1
+                name = "\(slug)-\(names[slug] ?? 0)"
+            }
+            names[name] = 0
+            return name
         }
 
         private mutating func append(_ text: NSAttributedString, _ style: NSParagraphStyle) {
@@ -569,16 +784,18 @@ enum MarkdownReader {
         }
 
         private mutating func fill(to column: Int) {
-            guard let progress = table else { return }
-            for empty in progress.next ..< max(progress.next, column) {
-                put(NSAttributedString(), row: progress.row, column: empty, header: progress.row == 0, alignment: .left)
+            // Its numbers only: holding the table itself here would have
+            // each cell added copy all the cells before it.
+            guard let next = table?.next, let row = table?.row else { return }
+            for empty in next ..< max(next, column) {
+                put(NSAttributedString(), row: row, column: empty, header: row == 0, alignment: .left)
             }
-            table?.next = max(progress.next, column)
+            table?.next = max(next, column)
         }
 
         private mutating func put(_ text: NSAttributedString, row: Int, column: Int, header: Bool, alignment: NSTextAlignment) {
-            guard let progress = table else { return }
-            let box = NSTextTableBlock(table: progress.table, startingRow: row, rowSpan: 1, startingColumn: column, columnSpan: 1)
+            guard let grid = table?.table, let enclosing = table?.enclosing else { return }
+            let box = NSTextTableBlock(table: grid, startingRow: row, rowSpan: 1, startingColumn: column, columnSpan: 1)
             box.setBorderColor(look.dim.withAlphaComponent(0.3))
             box.setWidth(1, type: .absoluteValueType, for: .border)
             box.setWidth(5, type: .absoluteValueType, for: .padding)
@@ -588,7 +805,7 @@ enum MarkdownReader {
             let style = NSMutableParagraphStyle()
             style.alignment = alignment
             style.lineSpacing = 2
-            style.textBlocks = progress.enclosing + [box]
+            style.textBlocks = enclosing + [box]
             append(text, style)
             table?.cells.append((box, column, ceil(text.size().width)))
         }
@@ -597,8 +814,8 @@ enum MarkdownReader {
         /// whole, and each column gets a share of the width by how wide its
         /// text is, a long one no more than five times a short one.
         mutating func closeTable() {
-            guard let progress = table else { return }
-            fill(to: progress.columns)
+            guard let columns = table?.columns else { return }
+            fill(to: columns)
             guard let done = table else { return }
             table = nil
             var widths = [CGFloat](repeating: 0, count: done.columns)
@@ -617,13 +834,38 @@ enum MarkdownReader {
 // MARK: - Views
 
 /// What a pane shows of its file, drawn for one theme.
-private struct ReaderPage {
+struct ReaderPage {
     /// The file as it was when read, the theme, and whether as source.
     let stamp: FileText.Stamp?
     let key: String
+    /// What it was drawn from, to tell a file written again with the same
+    /// text in it, or one that grew past what is read.
+    let file: FileText
     let text: NSAttributedString
-    let cut: Bool
-    let problem: FileText.Problem?
+    var cut: Bool { file.cut }
+    var problem: FileText.Problem? { file.problem }
+
+    /// The page to show of a file after `shown`, the one showing: nil when
+    /// that is the file as it is now, in this theme and size (`key`).
+    /// `source`: Markdown as written.
+    static func drawn(_ path: String, format: FileFormat, source: Bool, key: String, palette: Palette, zoom: CGFloat,
+                      after shown: ReaderPage?) -> ReaderPage? {
+        let now = FileText.stamp(of: path)
+        if let shown, now == shown.stamp, shown.key == key { return nil }
+        let file = FileText.read(path)
+        // The same text as is shown (a log past what is read grows
+        // without its start changing): the page stays as it is, and
+        // with it what is selected.
+        if let shown, shown.key == key, shown.file == file {
+            return ReaderPage(stamp: now, key: key, file: file, text: shown.text)
+        }
+        if Task.isCancelled { return nil }
+        let look = ReaderLook(palette, scale: zoom)
+        let text = file.problem != nil ? NSAttributedString()
+            : format == .markdown && !source ? MarkdownReader.render(file.text, look: look, folder: (path as NSString).deletingLastPathComponent)
+            : PlainReader.render(file.text, look: look)
+        return ReaderPage(stamp: now, key: key, file: file, text: text)
+    }
 }
 
 /// Lets a page drawn off the main thread come back to it.
@@ -638,8 +880,16 @@ struct ViewerPane: View {
     @Environment(\.theme) private var theme
     let viewer: FileViewer
     let shown: Bool
+    /// One of several in its tab, and the one with the keyboard.
+    var focused = false
+    /// The one its tab gives the keyboard to, its tab showing.
+    var active = false
     /// Shows another file, one a link in this one names.
     let open: (String) -> Void
+    /// Told that its page took the keyboard, by a click on it.
+    var focus: () -> Void = {}
+    /// Closes it, when it shares its tab: alone, the tab is what closes.
+    var close: (() -> Void)?
     @State private var page: ReaderPage?
 
     private struct Look: Hashable {
@@ -651,7 +901,7 @@ struct ViewerPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ViewerHeader(viewer: viewer, cut: page?.cut == true)
+            ViewerHeader(viewer: viewer, cut: page?.cut == true, close: close)
             theme.border.frame(height: 1)
             ZStack {
                 if let page, page.problem == nil {
@@ -660,6 +910,9 @@ struct ViewerPane: View {
                         column: viewer.format == .markdown && !viewer.showsSource ? 760 * viewer.zoom : nil,
                         look: ReaderLook(theme.palette),
                         shown: shown,
+                        active: active,
+                        focus: focus,
+                        place: { ViewerLink.place($0, inPage: viewer.path) },
                         follow: follow,
                         zoom: { viewer.zoom(by: $0) }
                     )
@@ -675,7 +928,7 @@ struct ViewerPane: View {
         }
         .background(theme.background)
         .clipShape(RoundedRectangle(cornerRadius: Theme.paneRadius))
-        .overlay(RoundedRectangle(cornerRadius: Theme.paneRadius).strokeBorder(theme.border, lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: Theme.paneRadius).strokeBorder(focused ? theme.accent : theme.border, lineWidth: 1))
         .task(id: Look(shown: shown, key: key)) {
             guard shown else { return }
             while !Task.isCancelled {
@@ -690,50 +943,43 @@ struct ViewerPane: View {
     private func load() async {
         let (path, format, source, wanted, palette) = (viewer.path, viewer.format, viewer.showsSource, key, theme.palette)
         let zoom = viewer.zoom
-        let (stamp, shownKey) = (page?.stamp, page?.key)
-        let known = page != nil
-        let drawn = await Task.detached(priority: .userInitiated) { () -> Drawn? in
-            let now = FileText.stamp(of: path)
-            if known, now == stamp, shownKey == wanted { return nil }
-            let file = FileText.read(path)
-            let look = ReaderLook(palette, scale: zoom)
-            let text = file.problem != nil ? NSAttributedString()
-                : format == .markdown && !source ? MarkdownReader.render(file.text, look: look)
-                : PlainReader.render(file.text, look: look)
-            return Drawn(page: ReaderPage(stamp: now, key: wanted, text: text, cut: file.cut, problem: file.problem))
-        }.value
+        let shown = page.map { Drawn(page: $0) }
+        let work = Task.detached(priority: .userInitiated) { () -> Drawn? in
+            ReaderPage.drawn(path, format: format, source: source, key: wanted, palette: palette, zoom: zoom, after: shown?.page)
+                .map { Drawn(page: $0) }
+        }
+        // Asked for another size or theme meanwhile, or closed: this one
+        // stops (a key held down for larger letters asks many times).
+        let drawn = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
         guard let drawn, !Task.isCancelled else { return }
         page = drawn.page
     }
 
     /// A link in the page: a web address opens in the browser, a file the
     /// viewer shows opens in a tab, and any other file there is shown in
-    /// Finder, not opened. A link to a place in the page itself does nothing.
+    /// Finder, not opened. A link to a place in the page itself does not
+    /// come here: the page scrolls to it (`ReaderText.place`).
     private func follow(_ link: String) {
-        if let url = URL(string: link), let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) {
-            NSWorkspace.shared.open(url)
-            return
-        }
-        let target = link.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
-        guard !target.isEmpty else { return }
-        let folders = [(viewer.path as NSString).deletingLastPathComponent]
-        let named = target.lowercased().hasPrefix("file:") ? target : target.removingPercentEncoding ?? target
-        if let file = ViewerLink.file(named, in: folders) {
-            open(file)
-        } else if let other = ViewerLink.existing(named, in: folders) {
-            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: other)])
+        switch ViewerLink.target(link, from: viewer.path) {
+        case let .address(url): NSWorkspace.shared.open(url)
+        case let .page(file): open(file)
+        case let .shown(other): NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: other)])
+        case nil: break
         }
     }
 }
 
 /// A viewer's header: the file's name and folder, as a terminal's header
-/// has its folder, and what can be done with it. It has nothing to close it
-/// with: a viewer is its whole tab, and the tab has that.
+/// has its folder, and what can be done with it. Alone in its tab it has
+/// nothing to close it with, as the tab has that; beside a terminal it has
+/// a button to close it, always shown: one that came and went with the
+/// pointer moved the buttons beside it.
 struct ViewerHeader: View {
     @Environment(\.theme) private var theme
     let viewer: FileViewer
     /// Only the start of the file is shown.
     let cut: Bool
+    var close: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 8) {
@@ -765,6 +1011,7 @@ struct ViewerHeader: View {
             }
             button("arrow.up.forward.square", "Open in its own app") { NSWorkspace.shared.open(URL(fileURLWithPath: viewer.path)) }
             button("folder", "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: viewer.path)]) }
+            if let close { button("xmark", "Close", action: close) }
         }
         .padding(.horizontal, 10)
         .frame(height: Theme.paneHeaderHeight)
@@ -787,42 +1034,6 @@ struct ViewerHeader: View {
     }
 }
 
-/// A viewer under its space in the sidebar, as a terminal alone in its tab is.
-struct ViewerRow: View {
-    @Environment(\.theme) private var theme
-    let viewer: FileViewer
-    let active: Bool
-    let select: () -> Void
-    let close: () -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        HStack(spacing: 9) {
-            Image(systemName: "doc.text")
-                .font(.system(size: 10.5))
-                .foregroundStyle(theme.dim)
-                .frame(width: 13)
-            Text(viewer.name)
-                .font(.system(size: 13))
-                .foregroundStyle(active ? theme.foreground : theme.muted)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer(minLength: 0)
-        }
-        .padding(.leading, 30)
-        .padding(.trailing, 8)
-        .frame(height: 28)
-        .background(active || hovered ? theme.hover : .clear, in: RoundedRectangle(cornerRadius: 8))
-        .contentShape(Rectangle())
-        .onTapGesture(perform: select)
-        .onHover { hovered = $0 }
-        .help(shortPath(viewer.path))
-        .contextMenu {
-            Button("Close Tab", action: close)
-        }
-    }
-}
-
 /// A page of styled text that scrolls, can be selected to be copied, and
 /// has links that are followed. `column`: the most its text spreads, kept
 /// in the middle of the room there is; nil for all of it.
@@ -831,6 +1042,13 @@ struct ReaderText: NSViewRepresentable {
     let column: CGFloat?
     let look: ReaderLook
     let shown: Bool
+    /// Its tab gives it the keyboard, and shows.
+    var active = false
+    /// Told that the page took the keyboard, by a click on it.
+    var focus: () -> Void = {}
+    /// The place in this page a link names, if it names one: the page
+    /// scrolls to that heading, and the link is not followed.
+    var place: (String) -> String? = { _ in nil }
     let follow: (String) -> Void
     /// Larger or smaller letters by a step; nil for the usual size.
     var zoom: (Int?) -> Void = { _ in }
@@ -866,21 +1084,27 @@ struct ReaderText: NSViewRepresentable {
         guard let page = scroll.documentView as? PageView else { return }
         let coordinator = context.coordinator
         coordinator.follow = follow
+        coordinator.place = place
         page.onZoom = zoom
+        page.onFocus = focus
         page.look = look
         if page.column != column {
             page.column = column
             page.fit()
         }
-        page.linkTextAttributes = [.foregroundColor: look.accent, .cursor: NSCursor.pointingHand]
-        page.selectedTextAttributes = [.backgroundColor: look.selection]
+        // Only when the theme changes: setting them has the page drawn
+        // again, and this runs for every page whenever the tabs do.
+        if coordinator.colors.map({ $0.0 != look.accent || $0.1 != look.selection }) ?? true {
+            coordinator.colors = (look.accent, look.selection)
+            page.linkTextAttributes = [.foregroundColor: look.accent, .cursor: NSCursor.pointingHand]
+            page.selectedTextAttributes = [.backgroundColor: look.selection]
+        }
         if coordinator.text !== text {
             // The file changed, or the theme: the same place stays in view.
             let first = coordinator.text == nil
             let place = scroll.contentView.bounds.origin
             coordinator.text = text
-            page.textStorage?.setAttributedString(text)
-            page.hover(at: nil)
+            page.show(text)
             if !first {
                 page.layoutManager?.ensureLayout(forBoundingRect: CGRect(origin: place, size: scroll.contentView.bounds.size),
                                                  in: page.textContainer ?? NSTextContainer())
@@ -891,24 +1115,33 @@ struct ReaderText: NSViewRepresentable {
         // Out of AppKit's sight with its tab, as a terminal is: the page on
         // top of the others would take the pointer meant for the one showing.
         if scroll.isHidden == shown { scroll.isHidden = !shown }
-        if shown, !coordinator.shown {
-            // With its tab in front it has the keyboard: to scroll, and to copy.
+        if active, !coordinator.active {
+            // Given the keyboard by its tab, it takes it: to scroll, and to copy.
             DispatchQueue.main.async { [weak scroll, weak page] in
                 guard let scroll, let page, !scroll.isHidden, let window = scroll.window else { return }
                 window.makeFirstResponder(page)
             }
         }
-        coordinator.shown = shown
+        coordinator.active = active
     }
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var text: NSAttributedString?
-        var shown = false
+        var colors: (NSColor, NSColor)?
+        var active = false
         var follow: (String) -> Void = { _ in }
+        var place: (String) -> String? = { _ in nil }
 
-        func textView(_: NSTextView, clickedOnLink link: Any, at _: Int) -> Bool {
-            if let link = (link as? URL)?.absoluteString ?? link as? String { follow(link) }
+        func textView(_ view: NSTextView, clickedOnLink link: Any, at _: Int) -> Bool {
+            guard let link = (link as? URL)?.absoluteString ?? link as? String else { return true }
+            // A heading of this page is scrolled to; one it does not have
+            // is nothing to open either.
+            if let place = place(link) {
+                (view as? PageView)?.jump(to: place)
+            } else {
+                follow(link)
+            }
             return true
         }
     }
@@ -920,6 +1153,15 @@ struct ReaderText: NSViewRepresentable {
         var column: CGFloat?
         var look: ReaderLook?
         var onZoom: (Int?) -> Void = { _ in }
+        var onFocus: () -> Void = {}
+
+        /// A click on the page gives it the keyboard: its tab is told, as
+        /// a terminal's is, once the click is done with.
+        override func becomeFirstResponder() -> Bool {
+            let took = super.becomeFirstResponder()
+            if took { DispatchQueue.main.async { [weak self] in self?.onFocus() } }
+            return took
+        }
 
         /// The keys that make a terminal's letters larger and smaller, as
         /// Ghostty binds them: ⌘+ (or ⌘=), ⌘- and ⌘0. Only with the
@@ -936,6 +1178,45 @@ struct ReaderText: NSViewRepresentable {
                 }
             }
             return super.performKeyEquivalent(with: event)
+        }
+
+        /// Puts other text in the page, in a storage of its own: writing
+        /// over the one before took the longer the more was in it, seconds
+        /// for a long page. Nothing stays selected: what was could be past
+        /// the new end.
+        func show(_ text: NSAttributedString) {
+            setSelectedRange(NSRange(location: 0, length: 0))
+            layoutManager?.replaceTextStorage(NSTextStorage(attributedString: text))
+            hover(at: nil)
+        }
+
+        // MARK: Going to a heading
+
+        /// How far down the page is scrolled for the heading a link names
+        /// to be at its top, with the room above it the page's first line
+        /// has; nil when no heading has that name.
+        func top(of fragment: String) -> CGFloat? {
+            guard let layoutManager, let storage = textStorage, let range = MarkdownReader.anchor(fragment, in: storage) else { return nil }
+            // A long page is laid out as far as is seen: to the heading
+            // first, or where it is would be a guess.
+            layoutManager.ensureLayout(forCharacterRange: NSRange(location: 0, length: NSMaxRange(range)))
+            let glyph = layoutManager.glyphIndexForCharacter(at: range.location)
+            let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            // From its letters, not its line: the line has the room above
+            // the heading in it.
+            let ascent = (storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont)?.ascender ?? 0
+            let letters = line.minY + layoutManager.location(forGlyphAt: glyph).y - ascent
+            return max(0, textContainerOrigin.y + letters - textContainerInset.height)
+        }
+
+        /// Scrolls to the heading a link names, if the page has it.
+        func jump(to fragment: String) {
+            guard let top = top(of: fragment), let scroll = enclosingScrollView else { return }
+            let clip = scroll.contentView
+            let last = max(0, frame.height - clip.bounds.height)
+            clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: min(top, last)))
+            scroll.reflectScrolledClipView(clip)
+            if let window { hover(at: convert(window.mouseLocationOutsideOfEventStream, from: nil)) }
         }
 
         // MARK: Copying a code block
@@ -974,7 +1255,10 @@ struct ReaderText: NSViewRepresentable {
             let glyph = layoutManager.glyphIndex(for: NSPoint(x: point.x - origin.x, y: point.y - origin.y), in: textContainer)
             let index = layoutManager.characterIndexForGlyph(at: glyph)
             var range = NSRange()
+            // Whether it is code first: how far "not code" goes is asked of
+            // every piece of the page, each time the pointer moves.
             guard index < storage.length,
+                  storage.attribute(MarkdownReader.codeKey, at: index, effectiveRange: nil) != nil,
                   storage.attribute(MarkdownReader.codeKey, at: index, longestEffectiveRange: &range,
                                     in: NSRange(location: 0, length: storage.length)) != nil,
                   let block = (storage.attribute(.paragraphStyle, at: index, effectiveRange: nil) as? NSParagraphStyle)?.textBlocks.last

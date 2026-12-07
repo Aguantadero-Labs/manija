@@ -413,9 +413,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             NSApp.keyWindow?.performClose(nil)
             return
         }
-        // A viewer has no program to end, and its tab to itself.
-        guard tab.viewer == nil, let id = space.activeTerminalID else { return space.closeTab(tab.id) }
-        space.askToClose(id)
+        // The terminal or file with the keyboard; a file has no program to end.
+        space.askToClose(tab.focusedID)
     }
 
     @objc func nextTab() { store?.activeSpace?.selectNeighborTab(1) }
@@ -476,7 +475,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case #selector(splitRight): return tab?.canSplit(.horizontal) ?? false
         case #selector(splitDown): return tab?.canSplit(.vertical) ?? false
         case #selector(closeTerminal):
-            item.title = tab?.viewer != nil ? "Close Tab" : tab != nil ? "Close Terminal" : "Close Window"
+            item.title = tab?.focusedViewer != nil ? "Close File" : tab != nil ? "Close Terminal" : "Close Window"
             return tab != nil || NSApp.keyWindow != nil
         case #selector(toggleSidebar):
             item.title = store?.sidebarShown == false ? "Show Sidebar" : "Hide Sidebar"
