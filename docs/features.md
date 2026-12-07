@@ -6,7 +6,7 @@ Everything that is in the code today. Where it stops is in
 
 Manija is a native macOS terminal app. A window holds spaces, a space
 holds tabs, and a tab holds one terminal or up to four, split once across and
-once down. The terminals are libghostty surfaces, through the
+once down; a file open in the viewer takes a terminal's place among them. The terminals are libghostty surfaces, through the
 [libghostty-spm](https://github.com/Lakr233/libghostty-spm) package.
 
 What is in the code today:
@@ -21,6 +21,37 @@ What is in the code today:
   new tab, its shell and screen as they were.
 - Tabs are reordered by dragging them along the tab bar, or by dragging a
   terminal over another row of its space in the sidebar.
+- A Markdown or plain text file opens in a viewer, beside the terminals
+  where a terminal would be: Markdown drawn as a page (headings, lists and task lists,
+  quotes, code, tables, links, and pictures that are files on this
+  computer, never ones at a web address) in the window's theme, plain text
+  as written.
+  A click on such a file in the Outputs tab opens it there, and so does a
+  click with Command held on its path in a terminal, an agent's conversation
+  included: Command underlines the path under the pointer. While the program
+  in the terminal takes the mouse for itself, as Claude Code does on its full
+  screen, it is Command and Shift, as in Ghostty. The file opens on the
+  right of the tab in front, the whole height of it, and takes the
+  keyboard: beside a terminal alone, or beside two that are one over the
+  other. A tab already split across has no room there, and the file opens
+  in a new tab after it. A file open already is shown where it is. Its
+  place is one of the tab's as a terminal's is: it splits right and down
+  for a new terminal while the tab has room, the keys that go from one
+  terminal to the next go to it too, its divider is dragged, ⌘W closes it
+  (Close File in the menu), and it has a row under its space in the sidebar. A
+  tab is named after the file while the file has the keyboard. It is saved
+  with the window. Its header has the file's folder and buttons to show Markdown
+  as written, open the file in its own app and show it in Finder. The page
+  follows the file as an agent keeps writing it, its text can be selected and
+  copied, and a link in it to another such file opens that one as well, by the same rule. A link to a heading of the
+  page itself, as a table of contents has (`#install`), scrolls to it.
+  A code block has a copy button at its top right while the pointer is on
+  it. ⌘+ and ⌘- make the letters larger and smaller, as in a terminal, and
+  ⌘0 puts them back.
+  While a viewer has the keyboard, the right panel stays with the terminal
+  it was opened from. Beside a terminal, its header has a button to close
+  it; alone in its tab, the tab closes it. Which files: `.md` and its kin, `.txt`, `.log`, patches, other
+  plain text that is not code or data, and `README`, `LICENSE` and the like.
 - Splits are resized by dragging the gap between terminals. A tab has one
   divider each way: with both columns split down, the line across them moves
   as one, so the rows stay level. Where the dividers are is saved with the
@@ -58,7 +89,8 @@ What is in the code today:
   repository or site, with how long ago. A link whose address reads as ids
   is shown by its title, from the words the agent gave it or a web search's
   page title. A pull request already merged is left out. A link opens in the browser; a file
-  opens, and the folder button on hover (or the row's menu) shows it in
+  opens (a Markdown or plain text one in the viewer, any other in its own
+  app, as Open in the row's menu does for both), and the folder button on hover (or the row's menu) shows it in
   Finder; a file no longer there is struck through and opens its folder.
   Code it changed in a repository is left out, being the Git tab's, and
   counted under a "Code" heading, a line per repository: a click, or the

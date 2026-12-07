@@ -257,33 +257,38 @@ struct Sidebar: View {
                             dragging = id
                             return DragItem(id, as: DragItem.space) { if dragging == id { dragging = nil } }
                         }
-                        // A row per tab; a split tab is its terminals, joined by tree lines.
+                        // A row per tab; a split tab is its terminals and files, joined by tree lines.
                         ForEach(space.tabs) { tab in
                             let current = space.id == store.activeSpaceID && tab.id == space.activeTabID
-                            let terminals = tab.terminals
-                            ForEach(terminals) { terminal in
-                                TreeRow(
-                                    terminal: terminal,
-                                    place: terminals.count == 1 ? .alone : terminal.id == terminals.first?.id ? .first : terminal.id == terminals.last?.id ? .last : .middle,
-                                    active: current && terminal.id == tab.focusedID,
+                            let panes = tab.panes
+                            ForEach(panes) { pane in
+                                let row = TreeRow(
+                                    pane: pane,
+                                    place: panes.count == 1 ? .alone : pane.id == panes.first?.id ? .first : pane.id == panes.last?.id ? .last : .middle,
+                                    active: current && pane.id == tab.focusedID,
                                     select: {
-                                        space.select(terminal.id)
+                                        space.select(pane.id)
                                         store.select(space.id)
                                     },
-                                    close: { space.askToClose(terminal.id) }
+                                    close: { space.askToClose(pane.id) }
                                 )
-                                .opacity(draggingTerminal == terminal.id ? 0.5 : 1)
                                 .onDrop(of: [DragItem.terminal], delegate: SpaceDrop(
                                     target: space.id, store: store, dragging: $dragging,
                                     terminal: $draggingTerminal, terminalTarget: $terminalTarget, row: tab.id
                                 ))
-                                // Dragged onto another space, it moves there.
-                                .onDrag {
-                                    let id = terminal.id
-                                    draggingTerminal = id
-                                    return DragItem(id, as: DragItem.terminal) {
-                                        if draggingTerminal == id { (draggingTerminal, terminalTarget) = (nil, nil) }
-                                    }
+                                if pane.terminal != nil {
+                                    row
+                                        .opacity(draggingTerminal == pane.id ? 0.5 : 1)
+                                        // Dragged onto another space, it moves there.
+                                        .onDrag {
+                                            let id = pane.id
+                                            draggingTerminal = id
+                                            return DragItem(id, as: DragItem.terminal) {
+                                                if draggingTerminal == id { (draggingTerminal, terminalTarget) = (nil, nil) }
+                                            }
+                                        }
+                                } else {
+                                    row
                                 }
                             }
                         }
@@ -495,8 +500,9 @@ struct TreeRow: View {
     @Environment(\.theme) private var theme
     enum Place { case alone, first, middle, last }
 
-    let terminal: TerminalSession
-    /// Its place among its tab's terminals.
+    /// A terminal, or a file in the viewer.
+    let pane: Pane
+    /// Its place among its tab's terminals and files.
     let place: Place
     let active: Bool
     let select: () -> Void
@@ -507,7 +513,7 @@ struct TreeRow: View {
         HStack(spacing: 9) {
             switch place {
             case .alone:
-                Image(systemName: "terminal")
+                Image(systemName: pane.viewer == nil ? "terminal" : "doc.text")
                     .font(.system(size: 10.5))
                     .foregroundStyle(theme.dim)
                     .frame(width: 13)
@@ -538,13 +544,13 @@ struct TreeRow: View {
                 }
                 .frame(width: 13)
             }
-            Text(terminal.tabTitle)
+            Text(pane.terminal?.tabTitle ?? pane.viewer?.name ?? "")
                 .font(.system(size: 13))
                 .foregroundStyle(active ? theme.foreground : theme.muted)
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 0)
-            if let agent = terminal.agent, let status = terminal.agentStatus {
+            if let terminal = pane.terminal, let agent = terminal.agent, let status = terminal.agentStatus {
                 AgentStatusIcon(agent: agent, status: status)
             }
         }
@@ -555,8 +561,9 @@ struct TreeRow: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: select)
         .onHover { hovered = $0 }
+        .help(pane.viewer.map { shortPath($0.path) } ?? "")
         .contextMenu {
-            Button("Close Terminal", action: close)
+            Button(pane.viewer == nil ? "Close Terminal" : "Close File", action: close)
         }
     }
 }
@@ -595,32 +602,50 @@ struct WorkArea: View {
             GeometryReader { geometry in
                 let area = CGRect(origin: .zero, size: geometry.size)
                 ZStack(alignment: .topLeading) {
-                    // One list of every terminal, by its own id alone: one
-                    // moved to another space is still the same view.
+                    // One list of every terminal and file open in the
+                    // viewer, by its own id alone: one moved to another
+                    // space is still the same view.
                     let placed = store.spaces.flatMap { space in
                         space.tabs.flatMap { tab in
                             tab.root.frames(in: area, gap: Theme.workPadding, shares: tab.shares)
-                                .map { (space: space, tab: tab, pane: $0) }
+                                .map { (space: space, tab: tab, spot: $0) }
                         }
                     }
-                    ForEach(placed, id: \.pane.id) { space, tab, pane in
+                    ForEach(placed, id: \.spot.id) { space, tab, spot in
                         let shown = space.id == store.activeSpaceID && tab.id == space.activeTabID
-                        TerminalPane(
-                            terminal: pane.terminal,
-                            shown: shown,
-                            focused: tab.terminals.count > 1 && pane.id == tab.focusedID,
-                            active: pane.id == tab.focusedID,
-                            close: { space.askToClose(pane.id) }
-                        )
-                        .frame(width: max(pane.rect.width, 1), height: max(pane.rect.height, 1))
-                        .offset(x: pane.rect.minX, y: pane.rect.minY)
+                        let shared = tab.panes.count > 1
+                        let active = spot.id == tab.focusedID
+                        Group {
+                            switch spot.pane {
+                            case let .terminal(terminal):
+                                TerminalPane(
+                                    terminal: terminal,
+                                    shown: shown,
+                                    focused: shared && active,
+                                    active: active,
+                                    close: { space.askToClose(terminal.id) }
+                                )
+                            case let .viewer(viewer):
+                                ViewerPane(
+                                    viewer: viewer,
+                                    shown: shown,
+                                    focused: shared && active,
+                                    active: shown && active,
+                                    open: { space.openFile($0) },
+                                    focus: { space.focus(viewer.id) },
+                                    close: shared ? { space.close(viewer.id) } : nil
+                                )
+                            }
+                        }
+                        .frame(width: max(spot.rect.width, 1), height: max(spot.rect.height, 1))
+                        .offset(x: spot.rect.minX, y: spot.rect.minY)
                         .opacity(shown ? 1 : 0)
                         .allowsHitTesting(shown)
                     }
                     if let tab = store.activeSpace?.activeTab {
                         SplitDividers(tab: tab, area: area)
                     }
-                    if store.activeSpace?.activeTerminal == nil {
+                    if store.activeSpace?.activeTabID == nil {
                         EmptyState(store: store)
                     }
                 }
@@ -664,10 +689,12 @@ struct TabBar: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 3) {
                     ForEach(space.tabs) { tab in
-                        if let terminal = tab.focused {
-                            // Titled after the terminal that has its keyboard.
+                        if tab.focusedPane != nil {
+                            // Titled after the terminal or the file that has
+                            // its keyboard.
                             TabItem(
-                                terminal: terminal,
+                                terminal: tab.focused,
+                                viewer: tab.focusedViewer,
                                 active: tab.id == space.activeTabID,
                                 select: { space.selectTab(tab.id) },
                                 close: { space.askToCloseTab(tab.id) }
@@ -702,7 +729,9 @@ struct TabBar: View {
 
 struct TabItem: View {
     @Environment(\.theme) private var theme
-    let terminal: TerminalSession
+    let terminal: TerminalSession?
+    /// The file that has its tab's keyboard, when no terminal has.
+    var viewer: FileViewer?
     let active: Bool
     let select: () -> Void
     let close: () -> Void
@@ -710,10 +739,10 @@ struct TabItem: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            Image(systemName: "terminal")
+            Image(systemName: viewer == nil ? "terminal" : "doc.text")
                 .font(.system(size: 11))
                 .foregroundStyle(theme.muted)
-            Text(terminal.tabTitle)
+            Text(terminal?.tabTitle ?? viewer?.name ?? "")
                 .font(.system(size: 12.8))
                 .foregroundStyle(active ? theme.foreground : theme.muted)
                 .lineLimit(1)
@@ -739,6 +768,7 @@ struct TabItem: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: select)
         .onHover { hovered = $0 }
+        .help(viewer.map { shortPath($0.path) } ?? "")
     }
 }
 

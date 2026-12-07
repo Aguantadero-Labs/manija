@@ -72,11 +72,16 @@ struct TabSnapshot: Codable {
     var shares: SplitShares?
 }
 
-/// A terminal (`cwd`), or a split (`axis` and its two `panes`).
+/// A terminal (`cwd`), a split (`axis` and its two `panes`), or a file in
+/// the viewer (`file`).
 struct PaneSnapshot: Codable {
     var cwd: String?
     /// The agent that was running in it, and how to resume it.
     var agent: AgentResume?
+    /// The file a viewer shows, and which of its space's terminals it was
+    /// opened from, counting tab by tab.
+    var file: String?
+    var origin: Int?
     var axis: SplitAxis?
     var panes: [PaneSnapshot]?
 }
@@ -145,7 +150,10 @@ extension Space {
             name: name,
             emoji: emoji,
             tabs: tabs.map { tab in
-                TabSnapshot(layout: tab.root.snapshot, focused: tab.terminals.firstIndex { $0.id == tab.focusedID }, shares: tab.shares)
+                // Which of its terminals and files has the keyboard: for a
+                // tab of terminals alone, as it was saved before.
+                TabSnapshot(layout: tab.root.snapshot(among: terminals),
+                            focused: tab.panes.firstIndex { $0.id == tab.focusedID }, shares: tab.shares)
             },
             activeTab: tabs.firstIndex { $0.id == activeTabID }
         )
@@ -153,10 +161,17 @@ extension Space {
 }
 
 extension PaneNode {
-    @MainActor var snapshot: PaneSnapshot {
+    /// `terminals`: its space's, among which a viewer's own is saved by number.
+    @MainActor func snapshot(among terminals: [TerminalSession]) -> PaneSnapshot {
         switch self {
-        case let .leaf(terminal): PaneSnapshot(cwd: terminal.cwd, agent: terminal.resume)
-        case let .split(axis, first, second): PaneSnapshot(axis: axis, panes: [first.snapshot, second.snapshot])
+        case let .leaf(terminal):
+            return PaneSnapshot(cwd: terminal.cwd, agent: terminal.resume)
+        case let .split(axis, first, second):
+            return PaneSnapshot(axis: axis, panes: [first.snapshot(among: terminals), second.snapshot(among: terminals)])
+        case let .viewer(viewer):
+            var saved = PaneSnapshot(cwd: viewer.folder, file: viewer.path)
+            saved.origin = terminals.firstIndex { $0.id == viewer.origin }
+            return saved
         }
     }
 }

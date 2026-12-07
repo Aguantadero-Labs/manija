@@ -427,7 +427,7 @@ struct GitPanel: View {
                                 .padding(.horizontal, 9)
                                 .padding(.bottom, 6)
                         }
-                        let picked = store.gitRepository.flatMap { $0.terminal == store.activeSpace?.activeTerminalID ? $0.root : nil }
+                        let picked = store.gitRepository.flatMap { $0.terminal == store.panelTerminal?.id ? $0.root : nil }
                         repository(states.first { picked.map(Outputs.plain) == Outputs.plain($0.root) } ?? states[0])
                     }
                     .padding(8)
@@ -440,17 +440,17 @@ struct GitPanel: View {
         }
         // Follows the terminal in front, and looks again every few seconds
         // while the tab is showing.
-        .task(id: store.activeSpace?.activeTerminalID) {
+        .task(id: store.panelTerminal?.id) {
             caughtUp = false
             while !Task.isCancelled {
                 await refresh()
                 await Refresh.pause(3)
             }
         }
-        .task(id: store.activeSpace?.activeTerminalID) {
+        .task(id: store.panelTerminal?.id) {
             latestPullRequests = []
             while !Task.isCancelled {
-                let process = store.activeSpace?.activeTerminal?.agentProcess
+                let process = store.panelTerminal?.agentProcess
                 let found = await Task.detached {
                     process.map { Outputs.latestPullRequests(agent: $0.agent, pid: $0.pid) } ?? []
                 }.value
@@ -530,7 +530,7 @@ struct GitPanel: View {
         .help("\(states.count) repositories: the terminal's and those its agent changed")
         .popover(isPresented: $choosing, arrowEdge: .bottom) {
             RepositoryChoices(states: states, selected: state.root) { root in
-                if let terminal = store.activeSpace?.activeTerminalID { store.gitRepository = (terminal, root) }
+                if let terminal = store.panelTerminal?.id { store.gitRepository = (terminal, root) }
                 choosing = false
             }
         }
@@ -540,7 +540,7 @@ struct GitPanel: View {
     nonisolated private static func key(_ file: GitFile, in state: GitState) -> String { state.root + "\n" + file.id }
 
     private func refresh() async {
-        guard let terminal = store.activeSpace?.activeTerminal else {
+        guard let terminal = store.panelTerminal else {
             states = []
             outside = nil
             loaded = true

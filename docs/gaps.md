@@ -151,6 +151,143 @@ Known limits:
 - A terminal dragged out of a split leaves the split; its neighbors take the
   room.
 
+#### The viewer: not tried in a running app, and what it leaves out
+
+The Markdown and plain text viewer (`Sources/Manija/Viewer.swift`; the tab
+is `PaneNode.viewer` in `Sources/Manija/Model.swift`) was built without the
+app being run. What stands behind it: `swift test` (`ViewerFiles`,
+`MarkdownPages`, `ViewerTabs`) for which files it takes, how a path on the
+screen is found, the page's text, where a file opens (beside a terminal, or in a new tab),
+its place splitting and closing, and its saving;
+and a page drawn off screen to a picture in both plain themes and looked at
+(`MarkdownPages.picture`, with `MANIJA_VIEWER_PICTURE` naming a Markdown
+file). Not tried, and where to look first:
+
+- **The click with Command held on a path in a terminal.** It comes through
+  the package's `onOpenURL` (`TerminalSession.init`). Which text Ghostty
+  underlines is its own rule: addresses, and paths that start with `/`,
+  `~/`, `./`, `../` or have a folder in them (`docs/gaps.md`). A bare file
+  name (`README.md`) is most likely not one, and a path with a space is cut
+  at it. A path that is not whole is looked for in the folder the agent
+  works in, then the shell's. Every link the viewer does not take is left to
+  the package as before, and by the package's own account (its `CLAUDE.md`,
+  "Opening Links") goes on to Ghostty's opener, which on macOS refuses an
+  address or path it found in the text and an OSC 8 link alike: so a web
+  address clicked in a terminal still does nothing, and a path to a script
+  starts nothing. Read from the package's notes, not tried.
+- **The keyboard.** The page takes it when its tab gives it to it
+  (`ReaderText.updateNSView`, `active`), to scroll and to copy, and a click
+  on the page tells the tab it has it (`PageView.becomeFirstResponder`,
+  `Space.focus`), as a click on a terminal does. Neither was tried in a
+  window: if the outline of the one with the keyboard, the tab's name or
+  the right panel do not follow a click from a terminal to the page beside
+  it and back, that is the place. A click on a viewer's header does not
+  give it the keyboard. After the search or a rename closes over a viewer
+  nothing gives it back, until a click on the page.
+- **A file beside a terminal.** Where it opens is tested as a layout
+  (`ViewerTabs`); how it looks and resizes beside a terminal, the divider
+  dragged between them, and a terminal opened under or beside a file were
+  not seen.
+- **Pages out of view are hidden from AppKit** by `isHidden`, as terminals
+  are; if a page under another took its clicks, that is the place.
+- **The tab bar, the sidebar row, ⌘W (Close File) and the header's buttons**
+  for a viewer, the one that closes it beside a terminal among them.
+- **The keys for larger and smaller letters, and the copy button on a code
+  block.** The keys are Ghostty's own, written out again
+  (`PageView.performKeyEquivalent`: ⌘+ or ⌘=, ⌘-, ⌘0), not read from the
+  terminal's bindings, which the package does not give: were those changed,
+  the viewer would not follow. They work only while the page has the
+  keyboard. The size is the tab's own and is not saved. The button follows
+  the pointer (`PageView.hover`); where it lands was checked on a page laid
+  out off screen, the pointer and the click were not.
+- **The jump to a heading of the page.** A link to one (`#install`, or the
+  page's own file with `#install` after it) scrolls it to the top
+  (`PageView.jump`; the coordinator asks `ViewerLink.place` before it
+  follows a link). The headings' names, which heading a link finds and how
+  far the page scrolls were checked on a page laid out in a scroll view in
+  no window; the click, and the scrolling of a long page that is not all
+  laid out yet, were not.
+
+Seen once in the running app and not explained: a file opened in a new tab
+though its tab had room on the right, when it was clicked in Outputs within
+a second or two of another file there being closed with ⌘W; the tab was
+left with its terminal alone. It did not happen again. The same steps on
+the model give the split at once (`ViewerTabs.aFileOpensWhereOneWasClosed`),
+and nothing in `Space.openFile` or `Space.close` waits, so what to look at
+is the state of the window at that click: which tab is the one in front
+and what it holds.
+
+What a review of the viewer found and was left as it is. Its figures are
+from the viewer's code built by itself with no window, not from the app:
+
+- **A long code block is slow the first time the pointer is over it.** One
+  box holding 259 KB of code took 1.45 s to be found under the pointer
+  (`PageView.code`, `glyphIndex(for:in:)`), and 2 MB took 89 s: the layout
+  lays the whole box out, the longer the slower. Laying the page out whole
+  once first (`ensureLayout(for:)`) was measured at 39 ms and 466 ms for
+  the same two, and would be the fix, for pages with a block over some
+  30 KB.
+- **A long page still costs on every change.** A file that changes is read
+  and drawn again whole, every 2 seconds at most: 1.3 s of a background
+  thread for 2 MB of Markdown, most of it Foundation's parser, which cannot
+  be stopped part way. A log is not read from where it ended last
+  (`TailLog`), as [performance.md](performance.md) asks of files that grow.
+  Larger letters and another theme parse the file again; keeping what the
+  parser gave would spare that.
+- **The file is looked at every 2 seconds while its tab is in front, also
+  when the window is minimized or covered** (a `stat`, and the drawing if
+  it changed). The agents' timer stops then (`AppDelegate.canBeSeen`).
+- **A page is held in memory while its tab is open**, shown or not: about
+  72 MB for 2 MB of Markdown, 12 MB for 100 KB.
+- **Dragging the window's edge lays the page out again at each step**, as
+  the room beside the column is rounded to a whole point and the column is
+  a point wider every other step (`PageView.fit`).
+- **A name that is a link shows the file it leads to.** `notes.md` linking
+  to a private file is read as `notes.md`. Only a file on disk is read,
+  never a pipe or a device, and nothing leaves the machine.
+- **A click on a path looks for the file on the main thread**
+  (`ViewerLink.existing`), which waits if the path is on a network volume
+  that no longer answers.
+
+Left out on purpose, each a place to start:
+
+- No find in the page (⌘F): a Find item in the Edit menu has to leave the
+  key to the terminal when a terminal has the keyboard, which was not tried.
+- Of pictures, only a file on this computer is drawn
+  (`Pictures` in `Sources/Manija/Viewer.swift`); one at a web address is
+  its description, linked to it (see Decisions). So is a picture inside a
+  link, as a badge is (`[![build](badge.png)](https://…)`): Foundation's
+  parser gives its description and the link, and not that it is a picture.
+  A GIF shows its first frame, and an SVG is not drawn. A picture is read
+  again when the Markdown file changes, not when only the picture does. Up
+  to 100 pictures a page, of 30 MB each at most, each kept no larger than
+  2000 pixels on its longer side. Drawn off screen to a picture and looked
+  at (in a line, a table and a quote, and one wider than the column); not
+  seen in a window.
+  Code is not colored by its language. HTML in Markdown is not drawn: a
+  block of it is shown as written, a tag inside a line is dropped and its
+  text kept, a comment is left out.
+- A link to a heading of another file (`other.md#usage`) opens the file at
+  its top: the place after the `#` is dropped (`ViewerPane.follow`). The tab
+  would have to keep it until its page is first drawn.
+- Only headings have names to jump to, made by GitHub's rules
+  (`MarkdownReader.slug`). An anchor written in HTML (`<a name="top">`,
+  `<h2 id="top">`) has none: a tag inside a line is dropped with no text
+  left to mark. A link to a name the page does not have does nothing, and
+  nothing says so.
+- A file over 2 MB shows its first 2 MB (`FileText.limit`); the header says
+  so. The file is looked at again every 2 seconds while its tab is in
+  front, by its size and date, and read whole when either changed.
+- A file's row in the sidebar cannot be dragged, to another space or
+  along its own (its tab can, along the bar). A file does not move from
+  one place of its tab to another, nor out to a tab of its own. The search
+  (⌘P) does not list viewers. Which of a tab's places has the keyboard is
+  saved by its number among the tab's terminals and files; a state file
+  from before files could share a tab reads the same.
+- Nothing opens a file by name: there is no Open command and no drop onto
+  the window. A file is opened from the Outputs tab, a terminal, or a link
+  in another page.
+
 #### Nothing can be dragged from one window to another
 
 A terminal, a tab or a space dragged out of its window lands nowhere: a
@@ -1027,6 +1164,49 @@ in `docs/gaps.md` there.
 
 ## Decisions
 
+- **The viewer draws Markdown with Foundation's parser and a text view, not
+  a web view or a package.** `AttributedString(markdown:)` reads CommonMark
+  with GitHub's tables and strikethrough and names the block each run is
+  in; `MarkdownReader` lays those out as one `NSAttributedString` in a
+  TextKit 1 `NSTextView`, whose table blocks draw the boxes of code, quotes
+  and rules as well as tables. So there is nothing to bundle or keep up to
+  date, the page takes the window's theme, and its text selects across
+  blocks. A web view with a JavaScript renderer would draw pictures and
+  HTML too, at the cost of a second process per page and a script to ship.
+  Three things the parser does not do are done here: front matter between
+  `---` lines is taken off first (it reads as a rule and a heading), task
+  boxes are made from `[ ]` and `[x]`, and the empty cells of a table, for
+  which the parser gives nothing, are put back.
+- **A page draws the pictures that are files on this computer, and never
+  fetches one from a web address.** Opening a page makes no request to
+  anyone. A page is often written by an agent or comes with a cloned
+  repository, and a picture fetched as the page opens tells its server the
+  file was opened, and can carry in its address whatever the page's author
+  put there. The cost is a README whose badges and hosted screenshots stay
+  links. A button to load them for one page would be the middle way.
+- **Only Markdown and plain text open in the viewer; code and data keep
+  opening in their own apps.** A click in Outputs on a `.swift`, `.json`,
+  `.yaml` or `.csv` file opened an editor or Numbers before, which shows
+  them better than a page of plain letters would (`FileFormat.of`). A file
+  with no extension is taken only by name (`README`, `LICENSE`), so a
+  `Makefile` or a `.env` is not.
+- **A link in a page opens a web address, or a file the viewer shows; any
+  other file is shown in Finder, not opened.** A page is often written by
+  an agent, and a click on a link in it should not start a program or a
+  script (`ViewerPane.follow`).
+- **A file opens on the right of the tab in front when that tab is not
+  split across, and in a new tab otherwise** (`Space.openFile`). Beside the
+  terminal it was opened from, the whole height, both are read at once; a
+  tab holds two across at most, so one already split across has no such
+  room, and the file is not squeezed under a terminal or put in place of
+  one. It was a tab of its own at first, which hid the terminal. The file
+  takes the keyboard, as a new terminal in a split does. A second file from
+  the same terminal therefore opens in a new tab, and a third beside the
+  second.
+- **The right panel stays with the terminal a viewer was opened from.**
+  The panel follows the terminal with the keyboard; were a viewer no
+  terminal's, clicking a file in Outputs would empty the list it was
+  clicked in (`Space.panelTerminal`).
 - **The agents' spinners turn in Core Animation, not in SwiftUI.** A
   SwiftUI animation that repeats forever has SwiftUI compute every frame on
   the main thread, for every agent at work, in the sidebar and the Agents
