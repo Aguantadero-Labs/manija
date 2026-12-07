@@ -19,6 +19,7 @@ final class MainWindow: NSWindow {
         minSize = NSSize(width: 640, height: 400)
         applyTheme()
         contentView = NSHostingView(rootView: RootView(store: store))
+        store.onPalette = { [weak self] in self?.applyTheme() }
         store.onTabHover = { [weak self] over in
             guard let self, self.tabPress == nil else { return }
             self.isMovable = !over
@@ -453,7 +454,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let id = sender.representedObject as? String else { return }
         guard let store, let palette = Palette.named(id) else { return }
         store.palette = palette
-        windows[store.id]?.applyTheme()
     }
 
     @objc func splitRight() { split(.horizontal) }

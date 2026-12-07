@@ -34,7 +34,7 @@ struct SearchOverlay: View {
                     .foregroundStyle(theme.dim)
                 SearchField(
                     text: $model.query,
-                    placeholder: "Search windows, spaces, terminals and agents",
+                    placeholder: "Search windows, spaces, terminals, agents and themes",
                     color: NSColor(theme.foreground),
                     placeholderColor: NSColor(theme.dim),
                     move: model.move,
@@ -59,12 +59,24 @@ struct SearchOverlay: View {
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(theme.border, lineWidth: 1))
     }
 
+    /// The results in their sections, in order: places in this window, places
+    /// in others, then actions. Each comes with its heading, or none: other
+    /// windows always have theirs, the rest only beside another section.
+    private static func sections(_ results: [SearchResult]) -> [(heading: String?, results: ArraySlice<SearchResult>)] {
+        let actions = results.firstIndex { $0.kind == .action } ?? results.count
+        let others = results[..<actions].firstIndex { !$0.window.isCurrent } ?? actions
+        let all = [("This Window", results[..<others]), ("Other Windows", results[others ..< actions]), ("Actions", results[actions...])]
+            .filter { !$0.1.isEmpty }
+        return all.map { heading, slice in
+            (all.count > 1 || heading == "Other Windows" ? heading : nil, slice)
+        }
+    }
+
     @ViewBuilder
     private var list: some View {
         let results = model.results
-        let split = results.firstIndex { !$0.window.isCurrent } ?? results.count
-        // Headings only when there is something in another window to set apart.
-        let headings = split == results.count ? 0 : split == 0 ? 1 : 2
+        let sections = Self.sections(results)
+        let headings = sections.count { $0.heading != nil }
         if results.isEmpty {
             Text(model.query.isEmpty ? "Nothing to search" : "No matches")
                 .font(.system(size: 12.5))
@@ -75,10 +87,10 @@ struct SearchOverlay: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        if headings == 2 { heading("This Window") }
-                        ForEach(results[..<split]) { row($0) }
-                        if headings > 0 { heading("Other Windows") }
-                        ForEach(results[split...]) { row($0) }
+                        ForEach(sections, id: \.results.startIndex) { section in
+                            if let title = section.heading { heading(title) }
+                            ForEach(section.results) { row($0) }
+                        }
                     }
                     .padding(6)
                 }
@@ -126,6 +138,11 @@ struct SearchRow: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 8)
+            if let shortcut = result.shortcut {
+                Text(shortcut)
+                    .font(.system(size: 12))
+                    .foregroundStyle(theme.dim)
+            }
             if !result.window.isCurrent, !result.isWindow {
                 // A window in that window's accent, as a window's own result
                 // is drawn, so two windows tell apart at a glance.
@@ -143,8 +160,8 @@ struct SearchRow: View {
         .onHover { hovered = $0 }
     }
 
-    /// A window in its accent, a space's emoji, a terminal's symbol, or an
-    /// agent's mark in the color of its status.
+    /// A window in its accent, a space's emoji, a terminal's symbol, an
+    /// agent's mark in the color of its status, or a theme's swatch.
     @ViewBuilder
     private var icon: some View {
         switch result.icon {
@@ -154,6 +171,12 @@ struct SearchRow: View {
             Image(systemName: "macwindow")
                 .font(.system(size: 12))
                 .foregroundStyle(Color(hex: accent))
+        case let .swatch(fill, dot):
+            RoundedRectangle(cornerRadius: 4)
+                .fill(Color(hex: fill))
+                .strokeBorder(Color.gray.opacity(0.5), lineWidth: 1)
+                .overlay(Circle().fill(Color(hex: dot)).padding(4.5))
+                .frame(width: 16, height: 16)
         case let .emoji(emoji):
             Text(emoji).font(.system(size: 14))
         case let .symbol(name):

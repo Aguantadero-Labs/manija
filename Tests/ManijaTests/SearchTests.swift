@@ -111,6 +111,40 @@ import Testing
         #expect(Set(try await ids("lo")) == ["agent:1", "terminal:2"])
     }
 
+    /// An action comes after every place, even one in another window, and
+    /// shows only for a query that starts its words.
+    @Test func actionsComeLastAndOnlyAtWordStarts() async throws {
+        let here = SearchWindow(id: UUID(), title: "W", accent: 0, isCurrent: true)
+        let there = SearchWindow(id: UUID(), title: "O", accent: 0, isCurrent: false)
+        let index = SearchIndex([
+            SearchResult(id: "action", kind: .action, title: "Switch Theme: Blue Dark", window: here, position: [0], open: {}),
+            SearchResult(id: "space", title: "Blueprints", window: there, position: [1], open: {}),
+        ])
+        func ids(_ query: String) async throws -> [String] {
+            try #require(await index.search(query, limit: 100)).results.map(\.id)
+        }
+        #expect(try await ids("") == ["space"])
+        #expect(try await ids("blue") == ["space", "action"])
+        #expect(try await ids("lue") == ["space"])
+        #expect(try await ids("theme") == ["action"])
+        #expect(try await ids("switch d") == ["action"])
+        #expect(try await ids("switch ark") == [])
+    }
+
+    /// Among actions, one with the query in it as typed comes first, even
+    /// where one it is spread over scores better.
+    @Test func actionsWithTheQueryAsTypedFirst() async throws {
+        let here = SearchWindow(id: UUID(), title: "W", accent: 0, isCurrent: true)
+        let index = SearchIndex([
+            SearchResult(id: "spread", kind: .action, title: "Pink Light", window: here, position: [0], open: {}),
+            SearchResult(id: "typed", kind: .action, title: "Purple Dark", window: here, position: [1], open: {}),
+            SearchResult(id: "place", title: "plans", window: here, position: [2], open: {}),
+        ])
+        let found = try #require(await index.search("pl", limit: 100)).results
+        #expect(found.map(\.id) == ["place", "typed", "spread"])
+        #expect(found[2].match.score > found[1].match.score)
+    }
+
     @Test func atMostTheLimit() async throws {
         let index = SearchIndex((0 ..< 500).map { result("item \($0)", position: [$0]) })
         let found = try #require(await index.search("item", limit: 100))
@@ -255,6 +289,71 @@ import Testing
         search.query = "f"
         await search.settle()
         #expect(search.selected?.title == "Frontend")
+    }
+
+    @Test func themesByNameColorAndSwitchTheme() async {
+        let (app, first, second) = app()
+        let before = second.palette
+        let search = SearchModel(context: SearchContext(app: app, window: first.id), sources: [ThemeSearch()])
+        await search.settle()
+        #expect(search.results.isEmpty)
+        search.query = "e"
+        await search.settle()
+        #expect(search.results.isEmpty)
+        // Narrowed from the empty query, whose themes were all hidden.
+        search.query = ""
+        await search.settle()
+        search.query = "bl"
+        await search.settle()
+        search.query = "blue"
+        await search.settle()
+        #expect(search.results.map(\.title) == ["Switch Theme: Blue Dark", "Switch Theme: Blue Light"])
+        search.query = "gray li"
+        await search.settle()
+        #expect(search.results.map(\.title) == ["Switch Theme: Grey Light"])
+        search.query = "switch theme cyan d"
+        await search.settle()
+        #expect(search.results.map(\.title) == ["Switch Theme: Cyan Dark"])
+        #expect(search.results.allSatisfy { $0.kind == .action && $0.window.isCurrent })
+        var closed = false
+        search.onClose = { closed = true }
+        search.open()
+        #expect(closed)
+        #expect(first.palette.id == "cyan-dark")
+        #expect(second.palette == before)
+    }
+
+    @Test func appActionsWithTheirShortcuts() async {
+        let (app, first, _) = app()
+        func titles(_ query: String) async -> [String] {
+            let search = SearchModel(context: SearchContext(app: app, window: first.id), sources: [AppActionSearch()])
+            search.query = query
+            await search.settle()
+            return search.results.map(\.title)
+        }
+        #expect(await titles("").isEmpty)
+        #expect(await titles("new") == ["New Window", "New Space", "New Terminal"])
+        #expect(await titles("tab") == ["New Terminal"])
+        #expect(await titles("split") == ["Split Right", "Split Down"])
+        // A place split across takes no second split across.
+        first.activeSpace?.split(.horizontal)
+        #expect(await titles("split") == ["Split Down"])
+
+        let search = SearchModel(context: SearchContext(app: app, window: first.id), sources: [AppActionSearch()])
+        search.query = "split"
+        await search.settle()
+        #expect(search.results.map(\.shortcut) == ["⇧⌘D"])
+        #expect(search.results.allSatisfy { $0.kind == .action && $0.window.isCurrent })
+    }
+
+    /// The app's actions come before the themes where they match as well.
+    @Test func appActionsBeforeThemes() async {
+        let (app, first, _) = app()
+        let search = SearchModel(context: SearchContext(app: app, window: first.id), sources: [ThemeSearch(), AppActionSearch()])
+        search.query = "s"
+        await search.settle()
+        #expect(search.results.prefix(3).map(\.title) == ["New Space", "Split Right", "Split Down"])
+        #expect(search.results.dropFirst(3).allSatisfy { $0.title.hasPrefix("Switch Theme") })
     }
 
     /// The sources are asked once, when the search opens, however much is typed.

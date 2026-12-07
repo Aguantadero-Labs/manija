@@ -1265,6 +1265,21 @@ in `docs/gaps.md` there.
   better elsewhere.** A better match in another window comes after the
   poorest one here: what is in front of the person is what they most likely
   mean, and going to another window moves them more.
+- **The search does things as well as going to them, after everything
+  else.** An action (`SearchResult.Kind.action`: the File menu's new
+  window, space, terminal and splits, and the themes) does something to
+  the window the search is open in. The File menu's are sent as the menu
+  sends them, so they behave the same, and a split the place cannot take is
+  not listed. Actions come after every
+  place, those of other windows included, since going somewhere is what the
+  search is for. Every theme matches most single letters in "Switch Theme",
+  so an action shows only when each word of the query starts a word of its
+  name (or alias), and never for an empty query; places keep matching
+  anywhere. The word-start rule is applied after matching, so a query that
+  extends another still narrows among everything the shorter one matched.
+  Among actions, those with each word in them as typed come before those it
+  is spread over, whatever the scores; places keep the score alone, which
+  already favors letters together.
 - **The search is ⌘P, and ⌘⇧P.** ⌘K, the usual search shortcut in web
   apps, is libghostty's clear screen, and the app's menu would take it from
   every terminal. ⌘P is quick open in VS Code, Zed and Sublime Text, and
@@ -1637,9 +1652,19 @@ in `docs/gaps.md` there.
   default): windows opened one after another can be told apart at once.
   Off, it takes that window's theme. The first window, and windows coming
   back from a saved state, keep theirs.
-- **The Theme menu shows each theme as a swatch, not one color.** The square
-  is the theme's sidebar and bars with a dot of its accent: the accent alone
-  would make Dark and Light, and each color's pair, look the same.
+- **Dark and Light are black and white**, with subtle greys for the bars,
+  edges and quieter text, and an accent of white or black. Grey is the pair
+  of mid greys between them, set by hand like them; Grey Light's terminals
+  are near-white all the same, as every light theme's are. Ash, nearly grey with
+  a sage tint, comes from the colors' formula with a light tint.
+- **The Theme menu is two rows of swatches**, the dark themes and the light
+  ones (a palette menu, `NSMenu.presentationStyle = .palette`), not a list
+  of names: the list had grown to 26 themes and 12 separators. A swatch is
+  the theme's sidebar and bars with a dot of its accent: the accent alone
+  would make Dark and Light, and each color's pair, look the same. A line
+  under the rows names the swatch under the pointer, or the window's theme,
+  since the swatches show no tooltip (one set on them never appeared in the
+  VM).
 - **A window's title belongs to the window** and is saved with it, like its
   theme. It replaces the app's name in the brand row and, in the Window menu
   and Mission Control, the "space — app" name as a whole. Emptying it gives

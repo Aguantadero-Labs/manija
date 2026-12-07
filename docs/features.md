@@ -128,9 +128,16 @@ What is in the code today:
   window on its right in that window's accent (its name in a tooltip). On the left, a
   window shows a window in its accent, a space its emoji, a terminal the
   sidebar's symbol for it (alone in its tab or one of a split), and an
-  agent its mark in the color of its status. ↑ and ↓ (or ⌃P and ⌃N) pick,
-  Return or a click goes there, bringing its window to the front, and
-  Escape or a click outside closes it. Each kind of thing found is a source
+  agent its mark in the color of its status. After all of them, under
+  "Actions", come things to do to this window: New Window, New Space, New
+  Terminal ("new tab" too) and the splits its place can still take, each
+  with its shortcut on the right, then its themes, as "Switch Theme: Blue
+  Dark" with the theme's swatch, found by name, color ("gray" too) or
+  "switch theme". Actions show only once each word typed starts a
+  word of theirs, never for an empty query, and those with the words in
+  them as typed ("purpl") come before those the letters are spread over. ↑ and ↓ (or ⌃P and ⌃N) pick,
+  Return or a click goes there, bringing its window to the front, or does
+  the action, and Escape or a click outside closes it. Each kind of thing found is a source
   (`SearchSource` in `Sources/Manija/Search.swift`), listed once when the
   search opens; each query is matched off the main thread, one at a time,
   and typing again cancels the one under way.
@@ -138,10 +145,11 @@ What is in the code today:
   choose Window > Rename Window, to call a window something other than the
   app's name. It is saved with the window; emptying it brings the app's name
   back.
-- A theme per window: dark, light, and a dark and a light variant of nine
-  colors. Picking another, from the palette at the top of the sidebar or from
-  View > Theme, where each one shows a swatch of its colors, changes the window
-  at once, terminals included, with nothing to restart. A new window takes
+- A theme per window: dark, light, and a dark and a light variant of grey,
+  ash and nine colors. Picking another, from the palette at the top of the
+  sidebar or from View > Theme, a row of swatches for the dark themes and one
+  for the light, with the name of the one under the pointer below them,
+  changes the window at once, terminals included, with nothing to restart. A new window takes
   another theme at random, dark or light like the window it was opened from
   (Settings, "Randomize new window theme", on by default); off, it takes
   that window's theme.
