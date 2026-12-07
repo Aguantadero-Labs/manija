@@ -71,6 +71,8 @@ final class TerminalSession: Identifiable {
     @ObservationIgnored private var shownModel: AgentModel?
     /// Keeps its tab's focus in step with the keyboard; set by the space.
     @ObservationIgnored var focusObserver: AnyCancellable?
+    /// Shows a file in the viewer; set by the space.
+    @ObservationIgnored var onOpenFile: ((String) -> Void)?
 
     /// Its AppKit view, once SwiftUI has made it.
     @ObservationIgnored private weak var hostView: TerminalHostView?
@@ -146,6 +148,16 @@ final class TerminalSession: Identifiable {
             view.isHidden = self?.shown == false
             self?.hostView = view
             return view
+        }
+        // A path on its screen clicked with Command held, when it is of a
+        // file the viewer shows: where its agent works, else its shell.
+        // Every other link is left as it was, to the package.
+        state.onOpenURL = { [weak self] link, _ in
+            guard let self, let open = self.onOpenFile,
+                  let file = ViewerLink.file(link, in: [self.agentFolder, self.cwd].compactMap { $0 }) else { return false }
+            // Once libghostty is done with the click.
+            DispatchQueue.main.async { open(file) }
+            return true
         }
         // An unsafe paste and a program writing the clipboard ask first.
         state.onClipboardConfirmationRequest = { [weak self] request in
@@ -855,17 +867,25 @@ struct SplitShares: Codable, Equatable {
     }
 }
 
-/// A tab's layout: one terminal, or two layouts sharing the space.
+/// A tab's layout: one terminal, two layouts sharing the space, or a file
+/// in the viewer, which has its tab to itself.
 indirect enum PaneNode {
     case leaf(TerminalSession)
     case split(SplitAxis, PaneNode, PaneNode)
+    case viewer(FileViewer)
 
     /// Its terminals, left to right and top to bottom.
     var terminals: [TerminalSession] {
         switch self {
         case let .leaf(terminal): [terminal]
         case let .split(_, first, second): first.terminals + second.terminals
+        case .viewer: []
         }
+    }
+
+    /// The file it shows, when it is a viewer.
+    var viewer: FileViewer? {
+        if case let .viewer(viewer) = self { viewer } else { nil }
     }
 
     /// The axes of the splits around a terminal, outermost first; nil if it is not here.
@@ -875,6 +895,8 @@ indirect enum PaneNode {
             return terminal.id == id ? [] : nil
         case let .split(axis, first, second):
             return (first.axes(around: id) ?? second.axes(around: id)).map { [axis] + $0 }
+        case .viewer:
+            return nil
         }
     }
 
@@ -885,6 +907,8 @@ indirect enum PaneNode {
             terminal.id == id ? .split(axis, self, .leaf(new)) : self
         case let .split(own, first, second):
             .split(own, first.splitting(id, axis, adding: new), second.splitting(id, axis, adding: new))
+        case .viewer:
+            self
         }
     }
 
@@ -897,13 +921,15 @@ indirect enum PaneNode {
             guard let first = first.removing(id) else { return second }
             guard let second = second.removing(id) else { return first }
             return .split(axis, first, second)
+        case let .viewer(viewer):
+            return viewer.id == id ? nil : self
         }
     }
 
     /// Whether a split here divides its place along `axis`.
     func splits(_ axis: SplitAxis) -> Bool {
         switch self {
-        case .leaf: false
+        case .leaf, .viewer: false
         case let .split(own, first, second): own == axis || first.splits(axis) || second.splits(axis)
         }
     }
@@ -916,13 +942,15 @@ indirect enum PaneNode {
         case let .split(axis, first, second):
             let (a, _, b) = Self.divide(rect, axis, gap: gap, share: shares[axis])
             return first.frames(in: a, gap: gap, shares: shares) + second.frames(in: b, gap: gap, shares: shares)
+        case .viewer:
+            return []
         }
     }
 
     /// The gaps between neighbors in `rect`, each where its divider is dragged.
     func dividers(in rect: CGRect, gap: CGFloat, shares: SplitShares) -> [PaneDivider] {
         switch self {
-        case .leaf:
+        case .leaf, .viewer:
             return []
         case let .split(axis, first, second):
             let (a, line, b) = Self.divide(rect, axis, gap: gap, share: shares[axis])
@@ -972,7 +1000,8 @@ struct PaneDivider {
     var first: CGFloat { axis == .horizontal ? rect.minX - span.minX : rect.minY - span.minY }
 }
 
-/// A tab: one terminal, or up to four split two across and two down.
+/// A tab: one terminal, or up to four split two across and two down; or a
+/// file in the viewer.
 @MainActor
 @Observable
 final class Tab: Identifiable {
@@ -985,11 +1014,13 @@ final class Tab: Identifiable {
 
     init(root: PaneNode, focused: TerminalSession.ID? = nil, shares: SplitShares = SplitShares()) {
         self.root = root
-        focusedID = focused ?? root.terminals[0].id
+        focusedID = focused ?? root.terminals.first?.id ?? root.viewer?.id ?? UUID()
         self.shares = shares
     }
 
     var terminals: [TerminalSession] { root.terminals }
+    /// The file it shows, when it is a viewer and has no terminal.
+    var viewer: FileViewer? { root.viewer }
     var focused: TerminalSession? { terminals.first { $0.id == focusedID } }
 
     /// A place splits once each way, so no more than two across or two down.
@@ -1031,6 +1062,10 @@ final class Space: Identifiable {
             let root = node(restoring: tab.layout)
             tabs.append(Tab(root: root, focused: root.terminals[safe: tab.focused ?? 0]?.id, shares: tab.shares ?? SplitShares()))
         }
+        // A viewer's terminal, now that every terminal is back.
+        for (tab, saved) in zip(tabs, saved.savedTabs) {
+            tab.viewer?.origin = terminals[safe: saved.layout.origin ?? -1]?.id
+        }
         if tabs.isEmpty { newTab() }
         selectTab((tabs[safe: saved.activeTab ?? saved.activeTerminal ?? -1] ?? tabs[0]).id)
     }
@@ -1039,6 +1074,7 @@ final class Space: Identifiable {
         if let axis = saved.axis, let panes = saved.panes, panes.count == 2 {
             return .split(axis, node(restoring: panes[0]), node(restoring: panes[1]))
         }
+        if let file = saved.file { return .viewer(FileViewer(path: file, folder: saved.cwd)) }
         let terminal = makeTerminal(in: saved.cwd.flatMap { isDirectory($0) ? $0 : nil })
         if let agent = saved.agent, agent.isSound, agent.isSaved, isDirectory(agent.folder) { terminal.restore(agent) }
         return .leaf(terminal)
@@ -1047,12 +1083,19 @@ final class Space: Identifiable {
     var activeTab: Tab? { tabs.first { $0.id == activeTabID } }
     var activeTerminal: TerminalSession? { activeTab?.focused }
     var activeTerminalID: TerminalSession.ID? { activeTerminal?.id }
+    /// The terminal the right panel is about: the one with the keyboard, or
+    /// with a viewer in front, the one its file was opened from.
+    var panelTerminal: TerminalSession? {
+        activeTerminal ?? activeTab?.viewer.flatMap { viewer in terminals.first { $0.id == viewer.origin } }
+    }
     /// Every terminal, tab by tab.
     var terminals: [TerminalSession] { tabs.flatMap(\.terminals) }
 
-    /// A new shell in `folder`, else where the active terminal is, else home.
+    /// A new shell in `folder`, else where the active terminal is (or the
+    /// one a viewer in front was opened from), else home.
     private func makeTerminal(in folder: String? = nil) -> TerminalSession {
-        let terminal = TerminalSession(folder: folder ?? activeTerminal?.cwd ?? NSHomeDirectory(), controller: controller)
+        let from = activeTerminal?.cwd ?? activeTab?.viewer?.folder.flatMap { isDirectory($0) ? $0 : nil }
+        let terminal = TerminalSession(folder: folder ?? from ?? NSHomeDirectory(), controller: controller)
         tie(terminal)
         return terminal
     }
@@ -1071,6 +1114,23 @@ final class Space: Identifiable {
             let tab = self.tabs.first { $0.terminals.contains { $0.id == terminal.id } }
             if let tab, tab.focusedID != terminal.id { tab.focusedID = terminal.id }
         }
+        terminal.onOpenFile = { [weak self] path in self?.openFile(path) }
+    }
+
+    /// Shows a file in the viewer: in the tab that has it already, else in
+    /// a new one after the tab in front.
+    @discardableResult
+    func openFile(_ path: String) -> FileViewer {
+        if let tab = tabs.first(where: { $0.viewer?.path == path }), let viewer = tab.viewer {
+            selectTab(tab.id)
+            return viewer
+        }
+        let viewer = FileViewer(path: path, folder: activeTerminal?.cwd ?? activeTab?.viewer?.folder, origin: panelTerminal?.id)
+        let tab = Tab(root: .viewer(viewer))
+        let index = tabs.firstIndex { $0.id == activeTabID }.map { $0 + 1 } ?? tabs.count
+        tabs.insert(tab, at: index)
+        selectTab(tab.id)
+        return viewer
     }
 
     /// Takes in a terminal from another space of the window, as a new tab
@@ -1258,6 +1318,9 @@ final class WindowState: Identifiable {
     var activeSpace: Space? {
         spaces.first { $0.id == activeSpaceID }
     }
+
+    /// The terminal the right panel is about (`Space.panelTerminal`).
+    var panelTerminal: TerminalSession? { activeSpace?.panelTerminal }
 
     var displayTitle: String { title ?? AppIdentity.name }
 

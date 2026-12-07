@@ -21,6 +21,25 @@ What is in the code today:
   new tab, its shell and screen as they were.
 - Tabs are reordered by dragging them along the tab bar, or by dragging a
   terminal over another row of its space in the sidebar.
+- A Markdown or plain text file opens in a viewer, in a tab of its own beside
+  the terminals: Markdown drawn as a page (headings, lists and task lists,
+  quotes, code, tables, links) in the window's theme, plain text as written.
+  A click on such a file in the Outputs tab opens it there, and so does a
+  click with Command held on its path in a terminal, an agent's conversation
+  included: Command underlines the path under the pointer. While the program
+  in the terminal takes the mouse for itself, as Claude Code does on its full
+  screen, it is Command and Shift, as in Ghostty. The tab is named
+  after the file, comes after the tab it was opened from, and is saved with
+  the window. Its header has the file's folder and buttons to show Markdown
+  as written, open the file in its own app and show it in Finder. The page
+  follows the file as an agent keeps writing it, its text can be selected and
+  copied, and a link in it to another such file opens that one in a tab too.
+  A code block has a copy button at its top right while the pointer is on
+  it. ⌘+ and ⌘- make the letters larger and smaller, as in a terminal, and
+  ⌘0 puts them back.
+  While a viewer is in front, the right panel stays with the terminal it was
+  opened from. Which files: `.md` and its kin, `.txt`, `.log`, patches, other
+  plain text that is not code or data, and `README`, `LICENSE` and the like.
 - Splits are resized by dragging the gap between terminals. A tab has one
   divider each way: with both columns split down, the line across them moves
   as one, so the rows stay level. Where the dividers are is saved with the
@@ -58,7 +77,8 @@ What is in the code today:
   repository or site, with how long ago. A link whose address reads as ids
   is shown by its title, from the words the agent gave it or a web search's
   page title. A pull request already merged is left out. A link opens in the browser; a file
-  opens, and the folder button on hover (or the row's menu) shows it in
+  opens (a Markdown or plain text one in the viewer, any other in its own
+  app, as Open in the row's menu does for both), and the folder button on hover (or the row's menu) shows it in
   Finder; a file no longer there is struck through and opens its folder.
   Code it changed in a repository is left out, being the Git tab's, and
   counted under a "Code" heading, a line per repository: a click, or the

@@ -72,11 +72,16 @@ struct TabSnapshot: Codable {
     var shares: SplitShares?
 }
 
-/// A terminal (`cwd`), or a split (`axis` and its two `panes`).
+/// A terminal (`cwd`), a split (`axis` and its two `panes`), or a file in
+/// the viewer (`file`).
 struct PaneSnapshot: Codable {
     var cwd: String?
     /// The agent that was running in it, and how to resume it.
     var agent: AgentResume?
+    /// The file a viewer shows, and which of its space's terminals it was
+    /// opened from, counting tab by tab.
+    var file: String?
+    var origin: Int?
     var axis: SplitAxis?
     var panes: [PaneSnapshot]?
 }
@@ -145,7 +150,9 @@ extension Space {
             name: name,
             emoji: emoji,
             tabs: tabs.map { tab in
-                TabSnapshot(layout: tab.root.snapshot, focused: tab.terminals.firstIndex { $0.id == tab.focusedID }, shares: tab.shares)
+                var layout = tab.root.snapshot
+                if let viewer = tab.viewer { layout.origin = terminals.firstIndex { $0.id == viewer.origin } }
+                return TabSnapshot(layout: layout, focused: tab.terminals.firstIndex { $0.id == tab.focusedID }, shares: tab.shares)
             },
             activeTab: tabs.firstIndex { $0.id == activeTabID }
         )
@@ -157,6 +164,7 @@ extension PaneNode {
         switch self {
         case let .leaf(terminal): PaneSnapshot(cwd: terminal.cwd, agent: terminal.resume)
         case let .split(axis, first, second): PaneSnapshot(axis: axis, panes: [first.snapshot, second.snapshot])
+        case let .viewer(viewer): PaneSnapshot(cwd: viewer.folder, file: viewer.path)
         }
     }
 }

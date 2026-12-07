@@ -151,6 +151,61 @@ Known limits:
 - A terminal dragged out of a split leaves the split; its neighbors take the
   room.
 
+#### The viewer: not tried in a running app, and what it leaves out
+
+The Markdown and plain text viewer (`Sources/Manija/Viewer.swift`; the tab
+is `PaneNode.viewer` in `Sources/Manija/Model.swift`) was built without the
+app being run. What stands behind it: `swift test` (`ViewerFiles`,
+`MarkdownPages`, `ViewerTabs`) for which files it takes, how a path on the
+screen is found, the page's text, and the tab's opening, closing and saving;
+and a page drawn off screen to a picture in both plain themes and looked at
+(`MarkdownPages.picture`, with `MANIJA_VIEWER_PICTURE` naming a Markdown
+file). Not tried, and where to look first:
+
+- **The click with Command held on a path in a terminal.** It comes through
+  the package's `onOpenURL` (`TerminalSession.init`). Which text Ghostty
+  underlines is its own rule: addresses, and paths that start with `/`,
+  `~/`, `./`, `../` or have a folder in them (`docs/gaps.md`). A bare file
+  name (`README.md`) is most likely not one, and a path with a space is cut
+  at it. A path that is not whole is looked for in the folder the agent
+  works in, then the shell's. Every link the viewer does not take is left to
+  the package as before, which opens none of them: a web address clicked in
+  a terminal still does nothing.
+- **The keyboard.** The page takes it when its tab comes to the front
+  (`ReaderText.updateNSView`), to scroll and to copy. After the search or a
+  rename closes over a viewer nothing gives it back, until a click on the page.
+- **Pages out of view are hidden from AppKit** by `isHidden`, as terminals
+  are; if a page under another took its clicks, that is the place.
+- **The tab bar, the sidebar row, ⌘W (Close Tab) and the header's buttons**
+  for a viewer.
+- **The keys for larger and smaller letters, and the copy button on a code
+  block.** The keys are Ghostty's own, written out again
+  (`PageView.performKeyEquivalent`: ⌘+ or ⌘=, ⌘-, ⌘0), not read from the
+  terminal's bindings, which the package does not give: were those changed,
+  the viewer would not follow. They work only while the page has the
+  keyboard. The size is the tab's own and is not saved. The button follows
+  the pointer (`PageView.hover`); where it lands was checked on a page laid
+  out off screen, the pointer and the click were not.
+
+Left out on purpose, each a place to start:
+
+- No find in the page (⌘F): a Find item in the Edit menu has to leave the
+  key to the terminal when a terminal has the keyboard, which was not tried.
+- Pictures are not drawn: one is its description, linked to the picture.
+  Code is not colored by its language. HTML in Markdown is not drawn: a
+  block of it is shown as written, a tag inside a line is dropped and its
+  text kept, a comment is left out.
+- A link to a heading of the same page (`#steps`) does nothing.
+- A file over 2 MB shows its first 2 MB (`FileText.limit`); the header says
+  so. The file is looked at again every 2 seconds while its tab is in
+  front, by its size and date, and read whole when either changed.
+- A viewer has its tab to itself: it cannot be in a split, and its row in
+  the sidebar cannot be dragged (its tab can, along the bar). The search
+  (⌘P) does not list viewers.
+- Nothing opens a file by name: there is no Open command and no drop onto
+  the window. A file is opened from the Outputs tab, a terminal, or a link
+  in another page.
+
 #### Nothing can be dragged from one window to another
 
 A terminal, a tab or a space dragged out of its window lands nowhere: a
@@ -1027,6 +1082,33 @@ in `docs/gaps.md` there.
 
 ## Decisions
 
+- **The viewer draws Markdown with Foundation's parser and a text view, not
+  a web view or a package.** `AttributedString(markdown:)` reads CommonMark
+  with GitHub's tables and strikethrough and names the block each run is
+  in; `MarkdownReader` lays those out as one `NSAttributedString` in a
+  TextKit 1 `NSTextView`, whose table blocks draw the boxes of code, quotes
+  and rules as well as tables. So there is nothing to bundle or keep up to
+  date, the page takes the window's theme, and its text selects across
+  blocks. A web view with a JavaScript renderer would draw pictures and
+  HTML too, at the cost of a second process per page and a script to ship.
+  Three things the parser does not do are done here: front matter between
+  `---` lines is taken off first (it reads as a rule and a heading), task
+  boxes are made from `[ ]` and `[x]`, and the empty cells of a table, for
+  which the parser gives nothing, are put back.
+- **Only Markdown and plain text open in the viewer; code and data keep
+  opening in their own apps.** A click in Outputs on a `.swift`, `.json`,
+  `.yaml` or `.csv` file opened an editor or Numbers before, which shows
+  them better than a page of plain letters would (`FileFormat.of`). A file
+  with no extension is taken only by name (`README`, `LICENSE`), so a
+  `Makefile` or a `.env` is not.
+- **A link in a page opens a web address, or a file the viewer shows; any
+  other file is shown in Finder, not opened.** A page is often written by
+  an agent, and a click on a link in it should not start a program or a
+  script (`ViewerPane.follow`).
+- **A viewer is a tab, and the right panel stays with the terminal it was
+  opened from.** The panel follows the terminal in front; were a viewer no
+  terminal's, clicking a file in Outputs would empty the list it was
+  clicked in (`Space.panelTerminal`).
 - **The agents' spinners turn in Core Animation, not in SwiftUI.** A
   SwiftUI animation that repeats forever has SwiftUI compute every frame on
   the main thread, for every agent at work, in the sidebar and the Agents

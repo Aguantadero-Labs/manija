@@ -409,10 +409,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func closeTerminal() {
         // In front of the terminals, the settings window is what ⌘W closes.
         if SettingsWindow.isKey() { return NSApp.keyWindow?.performClose(nil) ?? () }
-        guard let space = store?.activeSpace, let id = space.activeTerminalID else {
+        guard let space = store?.activeSpace, let tab = space.activeTab else {
             NSApp.keyWindow?.performClose(nil)
             return
         }
+        // A viewer has no program to end, and its tab to itself.
+        guard tab.viewer == nil, let id = space.activeTerminalID else { return space.closeTab(tab.id) }
         space.askToClose(id)
     }
 
@@ -474,7 +476,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case #selector(splitRight): return tab?.canSplit(.horizontal) ?? false
         case #selector(splitDown): return tab?.canSplit(.vertical) ?? false
         case #selector(closeTerminal):
-            item.title = tab != nil ? "Close Terminal" : "Close Window"
+            item.title = tab?.viewer != nil ? "Close Tab" : tab != nil ? "Close Terminal" : "Close Window"
             return tab != nil || NSApp.keyWindow != nil
         case #selector(toggleSidebar):
             item.title = store?.sidebarShown == false ? "Show Sidebar" : "Hide Sidebar"

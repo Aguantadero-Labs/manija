@@ -286,6 +286,17 @@ struct Sidebar: View {
                                     }
                                 }
                             }
+                            if let viewer = tab.viewer {
+                                ViewerRow(
+                                    viewer: viewer,
+                                    active: current,
+                                    select: {
+                                        space.selectTab(tab.id)
+                                        store.select(space.id)
+                                    },
+                                    close: { space.closeTab(tab.id) }
+                                )
+                            }
                         }
                       }
                       .opacity(dragging == space.id ? 0.5 : 1)
@@ -617,10 +628,20 @@ struct WorkArea: View {
                         .opacity(shown ? 1 : 0)
                         .allowsHitTesting(shown)
                     }
+                    // The files open in the viewer, each in its tab's place.
+                    let pages = store.spaces.flatMap { space in
+                        space.tabs.compactMap { tab in tab.viewer.map { (space: space, tab: tab, viewer: $0) } }
+                    }
+                    ForEach(pages, id: \.viewer.id) { space, tab, viewer in
+                        let shown = space.id == store.activeSpaceID && tab.id == space.activeTabID
+                        ViewerPane(viewer: viewer, shown: shown, open: { space.openFile($0) })
+                            .opacity(shown ? 1 : 0)
+                            .allowsHitTesting(shown)
+                    }
                     if let tab = store.activeSpace?.activeTab {
                         SplitDividers(tab: tab, area: area)
                     }
-                    if store.activeSpace?.activeTerminal == nil {
+                    if store.activeSpace?.activeTabID == nil {
                         EmptyState(store: store)
                     }
                 }
@@ -664,10 +685,12 @@ struct TabBar: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 3) {
                     ForEach(space.tabs) { tab in
-                        if let terminal = tab.focused {
-                            // Titled after the terminal that has its keyboard.
+                        if tab.focused != nil || tab.viewer != nil {
+                            // Titled after the terminal that has its keyboard,
+                            // or the file it shows.
                             TabItem(
-                                terminal: terminal,
+                                terminal: tab.focused,
+                                viewer: tab.viewer,
                                 active: tab.id == space.activeTabID,
                                 select: { space.selectTab(tab.id) },
                                 close: { space.askToCloseTab(tab.id) }
@@ -702,7 +725,9 @@ struct TabBar: View {
 
 struct TabItem: View {
     @Environment(\.theme) private var theme
-    let terminal: TerminalSession
+    let terminal: TerminalSession?
+    /// The file its tab shows, when it has no terminal.
+    var viewer: FileViewer?
     let active: Bool
     let select: () -> Void
     let close: () -> Void
@@ -710,10 +735,10 @@ struct TabItem: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            Image(systemName: "terminal")
+            Image(systemName: viewer == nil ? "terminal" : "doc.text")
                 .font(.system(size: 11))
                 .foregroundStyle(theme.muted)
-            Text(terminal.tabTitle)
+            Text(terminal?.tabTitle ?? viewer?.name ?? "")
                 .font(.system(size: 12.8))
                 .foregroundStyle(active ? theme.foreground : theme.muted)
                 .lineLimit(1)
@@ -739,6 +764,7 @@ struct TabItem: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: select)
         .onHover { hovered = $0 }
+        .help(viewer.map { shortPath($0.path) } ?? "")
     }
 }
 

@@ -735,7 +735,7 @@ struct OutputsPanel: View {
     @State private var merged: Set<String> = []
 
     var body: some View {
-        let folder = store.activeSpace?.activeTerminal?.workingFolder
+        let folder = store.panelTerminal?.workingFolder
         Group {
             if let agent, !Outputs.supported(agent) {
                 PanelEmpty(symbol: "tray", title: "Not read for \(agent.name)",
@@ -743,9 +743,9 @@ struct OutputsPanel: View {
             } else if let agent, let reading {
                 OutputsList(agent: agent, reading: Self.unmerged(reading, merged), folder: folder, repository: repository,
                             expanded: $expanded, toggled: $toggled, showGit: { root in
-                                if let terminal = store.activeSpace?.activeTerminalID { store.gitRepository = (terminal, root) }
+                                if let terminal = store.panelTerminal?.id { store.gitRepository = (terminal, root) }
                                 store.panelTab = .git
-                            })
+                            }, view: { store.activeSpace?.openFile($0) })
             } else if loaded, agent == nil {
                 PanelEmpty(symbol: "tray", title: "No agent here",
                            hint: "What the agent in the terminal you are in makes and opens shows up here.")
@@ -753,7 +753,7 @@ struct OutputsPanel: View {
                 Color.clear
             }
         }
-        .task(id: store.activeSpace?.activeTerminalID) {
+        .task(id: store.panelTerminal?.id) {
             reading = nil
             expanded = []
             toggled = []
@@ -773,8 +773,8 @@ struct OutputsPanel: View {
     }
 
     private func refresh() async {
-        let process = store.activeSpace?.activeTerminal?.agentProcess
-        let folder = store.activeSpace?.activeTerminal?.workingFolder
+        let process = store.panelTerminal?.agentProcess
+        let folder = store.panelTerminal?.workingFolder
         let (next, top, landed) = await Task.detached { () -> (OutputsReading?, String?, Set<String>) in
             let reading = process.flatMap { Outputs.read(agent: $0.agent, pid: $0.pid) }
             let top = folder.flatMap(Worktree.top(of:))
@@ -813,6 +813,8 @@ struct OutputsList: View {
     @Binding var toggled: Set<String>
     /// Has the Git tab show a repository, by its top folder.
     var showGit: (String) -> Void = { _ in }
+    /// Shows a file in the viewer, by its path.
+    var view: ((String) -> Void)?
     /// Off only to draw it whole, for a picture of it.
     var scrolls = true
 
@@ -863,7 +865,7 @@ struct OutputsList: View {
             folding(title, all.count, open: false) {
                 ForEach(all) { output in
                     // An own file by where it is in its folder: `scratchpad`, `.claude/plans`.
-                    OutputRow(output: output, missing: reading.missing.contains(output.target), folder: reading.own[output.target] ?? folder)
+                    OutputRow(output: output, missing: reading.missing.contains(output.target), folder: reading.own[output.target] ?? folder, view: view)
                 }
             }
         }
@@ -905,7 +907,7 @@ struct OutputsList: View {
             folding(kind.title, all.count, open: true) {
                 let shown = expanded.contains(kind) ? all : Array(all.prefix(Self.folded))
                 ForEach(shown) { output in
-                    OutputRow(output: output, missing: reading.missing.contains(output.target), folder: folder)
+                    OutputRow(output: output, missing: reading.missing.contains(output.target), folder: folder, view: view)
                 }
                 if all.count > Self.folded {
                     Button(expanded.contains(kind) ? "Show fewer" : "Show all \(all.count)") {
@@ -1047,12 +1049,16 @@ func copyText(_ text: String) {
     NSPasteboard.general.setString(text, forType: .string)
 }
 
-/// One output in two short lines: what it is, and where. A click opens it.
+/// One output in two short lines: what it is, and where. A click opens it:
+/// a Markdown or plain text file in the viewer, anything else as its menu's
+/// Open does, in its own app.
 struct OutputRow: View {
     @Environment(\.theme) private var theme
     let output: AgentOutput
     let missing: Bool
     var folder: String?
+    /// Shows a file in the viewer.
+    var view: ((String) -> Void)?
     @State private var hovered = false
 
     var body: some View {
@@ -1089,7 +1095,9 @@ struct OutputRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(hovered ? theme.hover : .clear, in: RoundedRectangle(cornerRadius: 8))
         .contentShape(Rectangle())
-        .onTapGesture(perform: open)
+        .onTapGesture {
+            if let view, output.kind.isFile, !missing, FileFormat.of(output.target) != nil { view(output.target) } else { open() }
+        }
         .onHover { hovered = $0 }
         .help(missing ? "\(output.target)\nNo longer there" : output.target)
         .contextMenu {
