@@ -208,6 +208,14 @@ file). Not tried, and where to look first:
   no window; the click, and the scrolling of a long page that is not all
   laid out yet, were not.
 
+- **What a second review changed**, tested on the model and off screen
+  only: a file that is no text or no longer there takes the keyboard on an
+  empty page under its notice; Open in its own app picks the app; a file
+  open in another window brings that window to the front; another window's
+  mark in the search on a window of the other lightness; the underlined
+  links. If typing goes to the terminal after such a file is opened, the
+  page under the notice is the place.
+
 Seen once in the running app and not explained: a file opened in a new tab
 though its tab had room on the right, when it was clicked in Outputs within
 a second or two of another file there being closed with ⌘W; the tab was
@@ -258,15 +266,29 @@ Left out on purpose, each a place to start:
   its description, linked to it (see Decisions). So is a picture inside a
   link, as a badge is (`[![build](badge.png)](https://…)`): Foundation's
   parser gives its description and the link, and not that it is a picture.
-  A GIF shows its first frame, and an SVG is not drawn. A picture is read
-  again when the Markdown file changes, not when only the picture does. Up
-  to 100 pictures a page, of 30 MB each at most, each kept no larger than
-  2000 pixels on its longer side. Drawn off screen to a picture and looked
+  Only PNG, JPEG, GIF, HEIC and WebP are drawn, told from the file's first
+  bytes; a TIFF, a BMP or any other kind is its description (see
+  Decisions). A GIF shows its first frame, and an SVG is not drawn. A
+  picture is read again when the Markdown file changes and the picture
+  did too; one unchanged is taken from the page drawn before. Up to 100
+  pictures a page, of 30 MB each at most, each kept no larger than 1600
+  pixels on its longer side (the widest column, 760 points, on a Retina
+  display; larger letters draw it scaled up), and 256 MB of them a page:
+  past that, the rest are their descriptions. Drawn off screen to a picture and looked
   at (in a line, a table and a quote, and one wider than the column); not
   seen in a window.
   Code is not colored by its language. HTML in Markdown is not drawn: a
   block of it is shown as written, a tag inside a line is dropped and its
   text kept, a comment is left out.
+- Quotes inside quotes are boxed eight deep at most, and lists inside
+  lists set in eight steps at most (`Page.quoteDepth`, `Page.listDepth`):
+  deeper ones read as the eighth. A page of lists a thousand deep had its
+  text far outside the column.
+- A file in Outputs that the viewer does not show (code, data, a
+  `.command` script) still opens as the system opens it, as Open in its
+  menu did before the viewer: the app for its kind, which for a script
+  Terminal runs is running it. Only the viewer's own files are opened in
+  an app picked by name (see Decisions).
 - A link to a heading of another file (`other.md#usage`) opens the file at
   its top: the place after the `#` is dropped (`ViewerPane.follow`). The tab
   would have to keep it until its page is first drawn.
@@ -827,8 +849,9 @@ no badge, with no error. What follows from this:
   (`AgentRow` in `Sources/Manija/Views.swift`) is the terminal's title and
   the status, the folder, and badges for space, agent and mode
   (`AgentBadge` in `Sources/Manija/Agents.swift`). The screenshots show it in
-  Dark and Light, in a panel 330 and 480 points wide. The other fourteen
-  themes, and how the badges give way in a panel narrower than that (the
+  Dark and Light as they were before they were made black and white, in a
+  panel 330 and 480 points wide. Those two as they are now and the other
+  twenty-two themes, and how the badges give way in a panel narrower than that (the
   space's name cut first, then the agent's, the mode never), were not
   looked at. The model badge has been seen on the badges' line ("Opus 5.5 ·
   high", in a dark theme, a panel 400 points wide); on the line of its own
@@ -1194,6 +1217,29 @@ in `docs/gaps.md` there.
   other file is shown in Finder, not opened.** A page is often written by
   an agent, and a click on a link in it should not start a program or a
   script (`ViewerPane.follow`).
+- **A file the viewer shows opens "in its own app" in the app for its
+  name, picked by the viewer, never left to the system**
+  (`FileFormat.openInItsApp`; the header's button, and Open for such a
+  file in Outputs). The viewer takes a file with no extension by its name,
+  and an `install` script is one: left to the system, a file with no
+  extension that can be run runs in Terminal, and a link named `notes.md`
+  opens what it leads to, a `.command` script say. The app is the one for
+  its extension, else the one for plain text. A file given its own app in
+  Finder's Get Info, for that file alone, opens in the app for its kind
+  instead.
+- **A page reads only the kinds of picture a page usually has** (PNG,
+  JPEG, GIF, HEIC, WebP; `Pictures.kinds`). Every picture a page names is
+  read as it opens, from wherever on this computer the page says, and a
+  page can come with a cloned repository: the readers of the rarer kinds
+  are where flaws have been found. A screenshot in TIFF stays its
+  description.
+- **Links in a page are underlined, in every theme.** In Dark, Light and
+  the greys the accent is the text's color, or nearly; the underline is
+  NSTextView's own way of showing a link. Where the accent is the text's
+  color the search shows a match by its letters in the text's color and
+  the rest quieter (`Palette.accentIsText`), and another window's mark is
+  its bars' color where its accent would not show on this window
+  (`Palette.mark`).
 - **A file opens on the right of the tab in front when that tab is not
   split across, and in a new tab otherwise** (`Space.openFile`). Beside the
   terminal it was opened from, the whole height, both are read at once; a
@@ -1659,7 +1705,7 @@ in `docs/gaps.md` there.
   a sage tint, comes from the colors' formula with a light tint.
 - **The Theme menu is two rows of swatches**, the dark themes and the light
   ones (a palette menu, `NSMenu.presentationStyle = .palette`), not a list
-  of names: the list had grown to 26 themes and 12 separators. A swatch is
+  of names: the list had grown to 24 themes and 11 separators. A swatch is
   the theme's sidebar and bars with a dot of its accent: the accent alone
   would make Dark and Light, and each color's pair, look the same. A line
   under the rows names the swatch under the pointer, or the window's theme,

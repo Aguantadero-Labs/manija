@@ -304,6 +304,26 @@ import Testing
     }
 }
 
+/// Where a theme's accent alone would mark nothing.
+@Suite struct ThemeContrast {
+    @Test func theAccentIsTheTextInTheBlackAndWhiteAndGreyThemes() {
+        let plain = Set(Palette.all.filter(\.accentIsText).map(\.id))
+        #expect(plain == ["dark", "light", "grey-dark", "grey-light"])
+        #expect(Palette.contrast(0x000000, 0xFFFFFF).rounded() == 21)
+        #expect(Palette.contrast(0x123456, 0x123456) == 1)
+    }
+
+    /// Another window's mark shows on this one's background, whichever two.
+    @Test(arguments: Palette.all)
+    func aWindowsMarkShowsOnAnyOther(_ palette: Palette) {
+        for other in Palette.all {
+            #expect(Palette.contrast(palette.mark(on: other), other.background) >= 2, "\(palette.id) on \(other.id)")
+        }
+        // Its own accent where that shows.
+        #expect(Palette.named("blue-dark")?.mark(on: .dark) == Palette.named("blue-dark")?.accent)
+    }
+}
+
 /// A setting under a renamed key keeps its value through the rename.
 @Suite struct RenamedSettings {
     private func scratchDefaults(_ body: (UserDefaults) -> Void) {

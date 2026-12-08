@@ -34,7 +34,9 @@ What is in the code today:
   right of the tab in front, the whole height of it, and takes the
   keyboard: beside a terminal alone, or beside two that are one over the
   other. A tab already split across has no room there, and the file opens
-  in a new tab after it. A file open already is shown where it is. Its
+  in a new tab after it. A file open already is shown where it is, in
+  whichever space or window, by where it really is (`/tmp` is
+  `/private/tmp`). Its
   place is one of the tab's as a terminal's is: it splits right and down
   for a new terminal while the tab has room, the keys that go from one
   terminal to the next go to it too, its divider is dragged, ⌘W closes it

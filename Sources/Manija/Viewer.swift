@@ -17,6 +17,22 @@ enum FileFormat: Sendable {
         "TODO", "NOTES", "INSTALL", "HISTORY", "NEWS",
     ]
 
+    /// Opens a file the viewer shows in the app its name is for, never
+    /// running it. Left to the system, a file with no extension that can
+    /// be run (an `install` script, taken here by its name) would run in
+    /// Terminal, and a link named `notes.md` would open what it leads to,
+    /// a `.command` script say: the app is picked here, by the name, and
+    /// with none for it the one for plain text.
+    @MainActor static func openInItsApp(_ path: String) {
+        let url = URL(fileURLWithPath: path)
+        let workspace = NSWorkspace.shared
+        let ext = (path as NSString).pathExtension
+        let type = ext.isEmpty ? nil : UTType(filenameExtension: ext)
+        guard let app = type.flatMap({ workspace.urlForApplication(toOpen: $0) }) ?? workspace.urlForApplication(toOpen: .plainText)
+        else { return workspace.activateFileViewerSelecting([url]) }
+        workspace.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
+
     static func of(_ path: String) -> FileFormat? {
         let name = (path as NSString).lastPathComponent
         let ext = (name as NSString).pathExtension.lowercased()
@@ -85,7 +101,7 @@ enum ViewerLink {
     static func existing(_ text: String, in folders: [String], where accept: (String) -> Bool = { _ in true }) -> String? {
         var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.lowercased().hasPrefix("file:") {
-            guard let url = URL(string: text), url.isFileURL, ["", "localhost"].contains(url.host ?? "") else { return nil }
+            guard let url = URL(string: text), url.isFileURL, isThisMac(url.host ?? "") else { return nil }
             text = url.path
         } else if text.contains("://") {
             return nil
@@ -106,6 +122,23 @@ enum ViewerLink {
         }
         return nil
     }
+
+    /// Whether a `file:` address's host is this computer: none, `localhost`,
+    /// or its own name, as `ls --hyperlink` writes it (`file://mac.local/…`).
+    /// Any other host is a file somewhere else, never looked for.
+    static func isThisMac(_ host: String) -> Bool {
+        let host = host.lowercased()
+        if host.isEmpty || host == "localhost" { return true }
+        return host == ownHost || host == ownHost + ".local" || host + ".local" == ownHost
+    }
+
+    /// This computer's name as `gethostname` gives it, which asks no one.
+    private static let ownHost: String = {
+        var name = [CChar](repeating: 0, count: Int(MAXHOSTNAMELEN) + 1)
+        guard gethostname(&name, name.count - 1) == 0 else { return "localhost" }
+        let host = String(cString: name).lowercased()
+        return host.isEmpty ? "localhost" : host
+    }()
 
     /// Where a link in a page leads.
     enum Target: Equatable {
@@ -194,13 +227,30 @@ struct FileText: Sendable, Equatable {
     static func read(_ path: String, limit: Int = limit) -> FileText {
         guard var data = start(of: path, count: limit + 1) else { return FileText(problem: .missing) }
         let cut = data.count > limit
+        // UTF-16 says so at its start; anything else with a zero byte is no text.
+        let little = data.starts(with: [0xFF, 0xFE]), big = data.starts(with: [0xFE, 0xFF])
         if cut {
             data = data.prefix(limit)
-            // To the end of a line, which is also the end of a character.
-            if let end = data.lastIndex(of: UInt8(ascii: "\n")) { data = data.prefix(through: end) }
+            // To the end of a line, which is also the end of a character:
+            // in UTF-16 a line ends in two bytes, at an even place.
+            if little || big {
+                let newline: [UInt8] = little ? [0x0A, 0x00] : [0x00, 0x0A]
+                var end = data.count - data.count % 2 - 2
+                while end >= 2, !(data[data.startIndex + end] == newline[0] && data[data.startIndex + end + 1] == newline[1]) { end -= 2 }
+                if end >= 2 {
+                    data = data.prefix(end + 2)
+                } else {
+                    // One long line: cut at a whole unit, and not between
+                    // the two halves of a character outside the first plane.
+                    data = data.prefix(data.count - data.count % 2)
+                    let high = little ? data.last : data.dropLast().last
+                    if let high, (0xD8 ... 0xDB).contains(high) { data = data.dropLast(2) }
+                }
+            } else if let end = data.lastIndex(of: UInt8(ascii: "\n")) {
+                data = data.prefix(through: end)
+            }
         }
-        // UTF-16 says so at its start; anything else with a zero byte is no text.
-        if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]) {
+        if little || big {
             guard let text = String(data: data, encoding: .utf16) else { return FileText(problem: .binary) }
             return FileText(text: text, cut: cut)
         }
@@ -231,7 +281,9 @@ struct ReaderLook {
         dim = color(palette.dim)
         accent = color(palette.accent)
         border = color(palette.border)
-        raised = color(palette.raised)
+        // What sets code and a table's head apart from the page: in Light
+        // the raised color is the page's own white, and its bars' grey is used.
+        raised = color(palette.raised == palette.background ? palette.chrome : palette.raised)
         selection = color(palette.selection)
     }
 
@@ -260,6 +312,9 @@ enum PlainReader {
 final class PagePicture: NSTextAttachment {
     /// Its size when there is room for all of it.
     var natural = CGSize.zero
+    /// What it was read from, for the page drawn after this one to take it
+    /// again rather than read it again.
+    var kept: Pictures.Kept?
 
     override func attachmentBounds(for _: NSTextContainer?, proposedLineFragment line: CGRect, glyphPosition _: CGPoint,
                                    characterIndex _: Int) -> CGRect {
@@ -274,24 +329,50 @@ final class PagePicture: NSTextAttachment {
 /// tell anyone it was opened.
 enum Pictures {
     /// The largest file read as a picture, the most pixels kept of its
-    /// longer side, and the most pictures drawn in one page.
+    /// longer side (the widest column, 760 points, on a Retina display),
+    /// the most pictures drawn in one page, and the most memory they take
+    /// together in it.
     static let fileLimit = 30 << 20
-    static let side = 2000
+    static let side = 1600
     static let most = 100
+    static let budget = 256 << 20
 
-    private final class Kept {
+    /// The kinds of picture read: those a page usually has. Any other is
+    /// its description: a page from a cloned repository has every picture
+    /// it names read as the page opens, and the rarer formats' readers are
+    /// where flaws have been found.
+    static let kinds = Set([UTType.png, .jpeg, .gif, .heic, .heif, .webP].map(\.identifier))
+
+    /// A picture as it was read: from which file, as it was then, and how
+    /// much memory it takes.
+    final class Kept: @unchecked Sendable {
+        let path: String
         let stamp: FileText.Stamp
         let image: NSImage
-        init(stamp: FileText.Stamp, image: NSImage) { (self.stamp, self.image) = (stamp, image) }
+        let bytes: Int
+        init(path: String, stamp: FileText.Stamp, image: NSImage, bytes: Int) {
+            (self.path, self.stamp, self.image, self.bytes) = (path, stamp, image, bytes)
+        }
     }
 
     /// Those read already, by path: a page drawn again as its file is
-    /// written does not read its pictures again.
+    /// written does not read its pictures again, nor does another page
+    /// that shows the same one.
     private static let kept: NSCache<NSString, Kept> = {
         let cache = NSCache<NSString, Kept>()
         cache.totalCostLimit = 200 << 20
         return cache
     }()
+
+    /// The pictures a page shows, by their file's path: the page drawn
+    /// again after it takes them from it, however many the cache keeps.
+    static func shown(in page: NSAttributedString) -> [String: Kept] {
+        var found: [String: Kept] = [:]
+        page.enumerateAttribute(.attachment, in: NSRange(location: 0, length: page.length)) { value, _, _ in
+            if let kept = (value as? PagePicture)?.kept { found[kept.path] = kept }
+        }
+        return found
+    }
 
     /// The file a picture's address names, when it is one on disk.
     static func file(_ link: String, in folder: String) -> String? {
@@ -304,11 +385,18 @@ enum Pictures {
 
     /// The picture at an address, made small enough to keep; nil for one
     /// that is not a file here or not a picture.
-    static func load(_ link: String, in folder: String) -> NSImage? {
+    static func load(_ link: String, in folder: String) -> NSImage? { read(link, in: folder)?.image }
+
+    /// The picture at an address as it was read; `shown`: those of the
+    /// page drawn before, taken again while their file is unchanged.
+    static func read(_ link: String, in folder: String, shown: [String: Kept] = [:]) -> Kept? {
         guard let path = file(link, in: folder), let stamp = FileText.stamp(of: path) else { return nil }
-        if let known = kept.object(forKey: path as NSString), known.stamp == stamp { return known.image }
+        if let known = shown[path], known.stamp == stamp { return known }
+        if let known = kept.object(forKey: path as NSString), known.stamp == stamp { return known }
         guard let data = FileText.start(of: path, count: fileLimit),
               let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              // Told from its first bytes, before anything else of it is read.
+              let kind = CGImageSourceGetType(source) as String?, kinds.contains(kind),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
               let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue, width > 0, height > 0,
@@ -325,8 +413,9 @@ enum Pictures {
         let longer = max(width, height) / density
         let shrink = longer / Double(max(small.width, small.height))
         let image = NSImage(cgImage: small, size: NSSize(width: Double(small.width) * shrink, height: Double(small.height) * shrink))
-        kept.setObject(Kept(stamp: stamp, image: image), forKey: path as NSString, cost: small.bytesPerRow * small.height)
-        return image
+        let read = Kept(path: path, stamp: stamp, image: image, bytes: small.bytesPerRow * small.height)
+        kept.setObject(read, forKey: path as NSString, cost: read.bytes)
+        return read
     }
 }
 
@@ -370,7 +459,10 @@ enum MarkdownReader {
 
     /// `folder`: where the file is, for the pictures it shows by a path
     /// from there; with none, a picture is its description.
-    static func render(_ source: String, look: ReaderLook, folder: String? = nil) -> NSAttributedString {
+    /// `shown`: the pictures of the page drawn before, taken again while
+    /// their files are unchanged.
+    static func render(_ source: String, look: ReaderLook, folder: String? = nil,
+                       shown: [String: Pictures.Kept] = [:]) -> NSAttributedString {
         let (front, body) = frontMatter(source)
         let options = AttributedString.MarkdownParsingOptions(
             allowsExtendedAttributes: true, interpretedSyntax: .full, failurePolicy: .returnPartiallyParsedIfPossible
@@ -378,7 +470,7 @@ enum MarkdownReader {
         guard let parsed = try? AttributedString(markdown: body, options: options) else {
             return PlainReader.render(source, look: look)
         }
-        var page = Page(look: look, folder: folder)
+        var page = Page(look: look, folder: folder, shown: shown)
         if let front { page.code(front, id: -1, enclosing: [], indent: 0, color: look.muted) }
         for run in parsed.runs {
             // Nobody waits for it any more: the file or the size changed again.
@@ -395,12 +487,14 @@ enum MarkdownReader {
     /// the rest: read as Markdown they are a rule and a heading.
     static func frontMatter(_ source: String) -> (front: String?, body: String) {
         guard source.hasPrefix("---\n") || source.hasPrefix("---\r\n") else { return (nil, source) }
-        let lines = source.split(separator: "\n", omittingEmptySubsequences: false)
+        // A file written on Windows ends its lines in "\r\n", which Swift
+        // takes for one character: no "\n" alone would split it.
+        let unix = source.contains("\r\n") ? source.replacingOccurrences(of: "\r\n", with: "\n") : source
+        let lines = unix.split(separator: "\n", omittingEmptySubsequences: false)
         guard let end = lines.dropFirst().firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" }), end > 1 else {
             return (nil, source)
         }
-        let front = lines[1 ..< end].joined(separator: "\n").replacingOccurrences(of: "\r", with: "")
-        return (front, lines[(end + 1)...].joined(separator: "\n"))
+        return (lines[1 ..< end].joined(separator: "\n"), lines[(end + 1)...].joined(separator: "\n"))
     }
 
     /// The page as it is built, a block at a time.
@@ -441,15 +535,22 @@ enum MarkdownReader {
 
         /// How many quotes, one in another, are drawn as such.
         private static let quoteDepth = 8
+        /// How many lists, one in another, are set in each from the last.
+        private static let listDepth = 8
 
         /// How far a list item is set in from the one around it.
         private var step: CGFloat { 26 * look.scale }
 
-        /// Where the file is, and how many of its pictures are drawn so far.
+        /// Where the file is, the pictures of the page before, and how
+        /// many of its pictures are drawn so far, and how much memory they take.
         let folder: String?
+        let shown: [String: Pictures.Kept]
         private var pictures = 0
+        private var bytes = 0
 
-        init(look: ReaderLook, folder: String? = nil) { (self.look, self.folder) = (look, folder) }
+        init(look: ReaderLook, folder: String? = nil, shown: [String: Pictures.Kept] = [:]) {
+            (self.look, self.folder, self.shown) = (look, folder, shown)
+        }
 
         /// A box around paragraphs: a quote's bar, a code block's
         /// background, a rule's line. A table of one cell, as the layout
@@ -484,10 +585,15 @@ enum MarkdownReader {
         /// A picture from a file on this computer, in place. Any other is
         /// left to be its description, linked to it.
         private mutating func picture(_ address: URL, described text: String, link: URL?) -> NSAttributedString? {
-            guard let folder, pictures < Pictures.most, let image = Pictures.load(address.absoluteString, in: folder) else { return nil }
+            guard let folder, pictures < Pictures.most, bytes < Pictures.budget,
+                  let read = Pictures.read(address.absoluteString, in: folder, shown: shown), bytes + read.bytes <= Pictures.budget
+            else { return nil }
             pictures += 1
+            bytes += read.bytes
+            let image = read.image
             let attachment = PagePicture()
             attachment.image = image
+            attachment.kept = read
             attachment.natural = CGSize(width: image.size.width * look.scale, height: image.size.height * look.scale)
             let placed = NSMutableAttributedString(attachment: attachment)
             var attributes: [NSAttributedString.Key: Any] = [.font: look.body]
@@ -565,7 +671,10 @@ enum MarkdownReader {
                 case .unorderedList: ordered = false
                 case let .listItem(ordinal):
                     depth += 1
-                    indent += step
+                    // Deeper than that, a list is set in no further: each
+                    // level is a step more, and a page of lists nested a
+                    // thousand deep pushed its text far out of the column.
+                    if depth <= Self.listDepth { indent += step }
                     item = (component.identity, ordinal, ordered, depth)
                 case .blockQuote:
                     // A quote deeper than that reads as the one around it:
@@ -862,7 +971,9 @@ struct ReaderPage {
         if Task.isCancelled { return nil }
         let look = ReaderLook(palette, scale: zoom)
         let text = file.problem != nil ? NSAttributedString()
-            : format == .markdown && !source ? MarkdownReader.render(file.text, look: look, folder: (path as NSString).deletingLastPathComponent)
+            : format == .markdown && !source
+            ? MarkdownReader.render(file.text, look: look, folder: (path as NSString).deletingLastPathComponent,
+                                    shown: shown.map { Pictures.shown(in: $0.text) } ?? [:])
             : PlainReader.render(file.text, look: look)
         return ReaderPage(stamp: now, key: key, file: file, text: text)
     }
@@ -904,7 +1015,10 @@ struct ViewerPane: View {
             ViewerHeader(viewer: viewer, cut: page?.cut == true, close: close)
             theme.border.frame(height: 1)
             ZStack {
-                if let page, page.problem == nil {
+                // A file that is no text, or no longer there, still has a
+                // page, empty, to take the keyboard its tab gives it: else
+                // the tab says the file has it while the terminal keeps it.
+                if let page {
                     ReaderText(
                         text: page.text,
                         column: viewer.format == .markdown && !viewer.showsSource ? 760 * viewer.zoom : nil,
@@ -916,12 +1030,15 @@ struct ViewerPane: View {
                         follow: follow,
                         zoom: { viewer.zoom(by: $0) }
                     )
-                } else if let problem = page?.problem {
+                }
+                if let problem = page?.problem {
                     PanelEmpty(
                         symbol: problem == .missing ? "questionmark.folder" : "doc.questionmark",
                         title: problem == .missing ? "No longer there" : "Not text",
                         hint: problem == .missing ? shortPath(viewer.path) : "Open it in its own app, from the header."
                     )
+                    // A click goes through to the page, which takes the keyboard.
+                    .allowsHitTesting(false)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1009,7 +1126,7 @@ struct ViewerHeader: View {
                 button(viewer.showsSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right",
                        viewer.showsSource ? "Show it drawn" : "Show it as written") { viewer.showsSource.toggle() }
             }
-            button("arrow.up.forward.square", "Open in its own app") { NSWorkspace.shared.open(URL(fileURLWithPath: viewer.path)) }
+            button("arrow.up.forward.square", "Open in its own app") { FileFormat.openInItsApp(viewer.path) }
             button("folder", "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: viewer.path)]) }
             if let close { button("xmark", "Close", action: close) }
         }
@@ -1096,7 +1213,11 @@ struct ReaderText: NSViewRepresentable {
         // again, and this runs for every page whenever the tabs do.
         if coordinator.colors.map({ $0.0 != look.accent || $0.1 != look.selection }) ?? true {
             coordinator.colors = (look.accent, look.selection)
-            page.linkTextAttributes = [.foregroundColor: look.accent, .cursor: NSCursor.pointingHand]
+            // Underlined as well: in the black and white and the grey
+            // themes the accent is the text's own color.
+            page.linkTextAttributes = [
+                .foregroundColor: look.accent, .underlineStyle: NSUnderlineStyle.single.rawValue, .cursor: NSCursor.pointingHand,
+            ]
             page.selectedTextAttributes = [.backgroundColor: look.selection]
         }
         if coordinator.text !== text {

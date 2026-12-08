@@ -916,6 +916,8 @@ struct OutputsList: View {
                     .buttonStyle(.plain)
                     .font(.system(size: 11.5))
                     .foregroundStyle(theme.accent)
+                    // An accent that is the text's color says nothing alone.
+                    .underline(theme.accentIsText)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4)
                 }
@@ -1114,7 +1116,14 @@ struct OutputRow: View {
 
     private func open() {
         if output.kind.isFile {
-            if missing { revealFolder() } else { NSWorkspace.shared.open(URL(fileURLWithPath: output.target)) }
+            if missing {
+                revealFolder()
+            } else if FileFormat.of(output.target) != nil {
+                // Prose by its name, which may still be a script that runs.
+                FileFormat.openInItsApp(output.target)
+            } else {
+                NSWorkspace.shared.open(URL(fileURLWithPath: output.target))
+            }
         } else if let url = URL(string: output.target) {
             NSWorkspace.shared.open(url)
         }
