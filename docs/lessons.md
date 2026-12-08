@@ -14,10 +14,11 @@ repository names.
 - **Never give such a file to `NSWorkspace.open(_:)`.** The system opens it
   as a double-click in Finder would: a file with no extension that can be
   run runs in Terminal, and a symbolic link opens what it leads to, such as
-  a `.command` script. Pick the app from the file's name
-  (`UTType(filenameExtension:)`, else `.plainText`) and open the file with
-  `open(_:withApplicationAt:configuration:)`, as
-  `FileFormat.openInItsApp` does. A link in a page that leads to a file
+  a `.command` script. Use `Opening.open`: it picks the app from the
+  file's own name, and only for kinds that are read, not run; a script
+  opens as text, since its app may be a terminal; it opens the file with
+  `open(_:withApplicationAt:configuration:)`, and only selects anything
+  else in Finder. A link in a page that leads to a file
   the viewer does not show is revealed in Finder, not opened
   (`ViewerPane.follow`).
 - **Read only the kinds of file needed, told from their bytes.** Check

@@ -43,6 +43,51 @@ import Testing
         }
     }
 
+    @Test func webAndMailAddresses() {
+        #expect(ViewerLink.address("https://example.com/a?b=1") == URL(string: "https://example.com/a?b=1"))
+        #expect(ViewerLink.address("HTTP://example.com") != nil)
+        #expect(ViewerLink.address("mailto:a@example.com") != nil)
+        for other in ["file:///etc/hosts", "docs/plan.md", "/a/b", "ssh://host", "javascript:alert(1)", "x-apple.systempreferences:"] {
+            #expect(ViewerLink.address(other) == nil, "\(other)")
+        }
+    }
+
+    /// What a ⌘-click on a path, or a file in the right panel, opens: what
+    /// is read in its app, scripts as text, and nothing that would run.
+    @Test func openingAFileNeverRunsIt() throws {
+        try Scratch.folder { folder in
+            for name in ["shot.png", "report.pdf", "notes.txt", "plan.md", "data.json", "page.html", "film.mov", "main.swift"] {
+                Scratch.write("x", to: folder + "/" + name)
+                guard case .inItsApp = Opening.of(folder + "/" + name) else { Issue.record("\(name): \(String(describing: Opening.of(folder + "/" + name)))"); continue }
+            }
+            for name in ["run.sh", "go.command", "tool.py", "build.zsh", "LICENSE"] {
+                Scratch.write("x", to: folder + "/" + name)
+                #expect(Opening.of(folder + "/" + name) == .asText, "\(name)")
+            }
+            for name in ["setup.pkg", "disk.dmg", "a.terminal", "a.webloc", "a.fileloc", "a.mobileconfig", "a.exe", "a.jar", "a.unknownkind"] {
+                Scratch.write("x", to: folder + "/" + name)
+                #expect(Opening.of(folder + "/" + name) == .shown, "\(name)")
+            }
+            // A program with no extension, by what it can do.
+            let program = folder + "/install"
+            Scratch.write("#!/bin/sh", to: program)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program)
+            #expect(Opening.of(program) == .shown)
+            // Folders in Finder, but not an app, which is one.
+            try FileManager.default.createDirectory(atPath: folder + "/docs", withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(atPath: folder + "/Thing.app/Contents", withIntermediateDirectories: true)
+            #expect(Opening.of(folder + "/docs") == .folder)
+            #expect(Opening.of(folder + "/Thing.app") == .shown)
+            // A link opens by its own name: one named as text, as text;
+            // one named as a folder that leads to an app, never.
+            try FileManager.default.createSymbolicLink(atPath: folder + "/notes2.txt", withDestinationPath: folder + "/go.command")
+            #expect(Opening.of(folder + "/notes2.txt") == .inItsApp(.plainText))
+            try FileManager.default.createSymbolicLink(atPath: folder + "/stuff", withDestinationPath: folder + "/Thing.app")
+            #expect(Opening.of(folder + "/stuff") == .shown)
+            #expect(Opening.of(folder + "/gone.txt") == nil)
+        }
+    }
+
     @Test func readingAFile() {
         Scratch.folder { folder in
             Scratch.write("one\ntwo\nthree\n", to: folder + "/a.txt")

@@ -149,14 +149,25 @@ final class TerminalSession: Identifiable {
             self?.hostView = view
             return view
         }
-        // A path on its screen clicked with Command held, when it is of a
-        // file the viewer shows: where its agent works, else its shell.
-        // Every other link is left as it was, to the package.
+        // A link on its screen clicked with Command held (with Shift too
+        // while a program there takes the mouse). Taken here, or libghostty's
+        // own opener refuses it: a web or mail address in the browser or the
+        // mail app, a file the viewer shows in a tab, any other file or
+        // folder as `Opening` says. A path that does not start at the root
+        // is looked for where its agent works, then where its shell is.
         state.onOpenURL = { [weak self] link, _ in
-            guard let self, let open = self.onOpenFile,
-                  let file = ViewerLink.file(link, in: [self.agentFolder, self.cwd].compactMap { $0 }) else { return false }
-            // Once libghostty is done with the click.
-            DispatchQueue.main.async { open(file) }
+            guard let self else { return false }
+            let folders = [self.agentFolder, self.cwd].compactMap { $0 }
+            // Each opens once libghostty is done with the click.
+            if let url = ViewerLink.address(link) {
+                DispatchQueue.main.async { NSWorkspace.shared.open(url) }
+            } else if let open = self.onOpenFile, let file = ViewerLink.file(link, in: folders) {
+                DispatchQueue.main.async { open(file) }
+            } else if let path = ViewerLink.existing(link, in: folders) {
+                DispatchQueue.main.async { Opening.open(path) }
+            } else {
+                return false
+            }
             return true
         }
         // An unsafe paste and a program writing the clipboard ask first.
