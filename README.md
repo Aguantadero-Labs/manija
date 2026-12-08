@@ -58,7 +58,7 @@ want to know at a glance which one needs them.
 
 ## Agents
 
-<img src="https://manija.sh/img/agents.png" width="478" alt="The Agents tab: four Claude Code agents, one waiting for you, one done and two working, each row led by what the agent is doing, with its folder and badges for its space, the agent and its mode (plan, manual, auto), and two running sub-agents listed under one of them">
+<img src="https://manija.sh/img/agents.png" width="478" alt="The Agents tab: four Claude Code agents, one waiting for you, one done and two working, each row led by what the agent is doing, with its folder and badges for its space, the agent, its mode (manual, auto, plan) and its model and effort ("Haiku 5.5 · medium"), and sub-agents listed under the two that are working">
 
 The Agents tab lists every coding agent in the window, sorted by who needs
 you most: failed, asking, done, working, idle. Each row shows what the agent
@@ -70,7 +70,7 @@ one and Claude Code, Codex or OpenCode opens it in its terminal.
 Quit with agents running and open the app again: each one picks up its
 conversation, on the same account, however you started it.
 [How resume works](docs/agent-resume.md), and
-[eight agents coming back after a restart](https://manija.sh/img/restart.mp4) (nine
+[eight agents coming back after a restart](https://manija.sh/img/restart.mp4) (ten
 seconds, in real time but for a second of the app starting).
 
 ## Usage
@@ -90,7 +90,7 @@ Open as many windows as you like. Windows hold spaces, spaces hold tabs, and
 a tab splits into up to four terminals. Every window keeps its own layout,
 title, theme and panels, and comes back as you left it.
 
-![A grid of Manija's themes: dark, light, and a dark and a light variant of Blue, Purple, Orange, Red, Green, Brown, Yellow, Pink and Cyan](https://manija.sh/img/themes.png)
+![A grid of Manija's themes: Dark, Light, and a dark and a light variant of Grey, Ash, Blue, Purple, Orange, Red, Green, Brown, Yellow, Pink and Cyan](https://manija.sh/img/themes.png)
 
 Dark, light, and a dark and light version of grey, ash and nine colors. Pick one from the
 palette at the top of the sidebar, or the View menu, and the window switches
