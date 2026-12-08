@@ -163,18 +163,23 @@ and a page drawn off screen to a picture in both plain themes and looked at
 (`MarkdownPages.picture`, with `MANIJA_VIEWER_PICTURE` naming a Markdown
 file). Not tried, and where to look first:
 
-- **The click with Command held on a path in a terminal.** It comes through
-  the package's `onOpenURL` (`TerminalSession.init`). Which text Ghostty
-  underlines is its own rule: addresses, and paths that start with `/`,
-  `~/`, `./`, `../` or have a folder in them (`docs/gaps.md`). A bare file
-  name (`README.md`) is most likely not one, and a path with a space is cut
-  at it. A path that is not whole is looked for in the folder the agent
-  works in, then the shell's. Every link the viewer does not take is left to
-  the package as before, and by the package's own account (its `CLAUDE.md`,
-  "Opening Links") goes on to Ghostty's opener, which on macOS refuses an
-  address or path it found in the text and an OSC 8 link alike: so a web
-  address clicked in a terminal still does nothing, and a path to a script
-  starts nothing. Read from the package's notes, not tried.
+- **The click with Command held on a link in a terminal** (with Shift
+  too while the program there takes the mouse, as Claude Code does). It
+  comes through the package's `onOpenURL` (`TerminalSession.init`), and
+  every link is taken there: libghostty's own opener, which the package
+  falls back to, refuses on macOS an address or path it found in the text
+  and an OSC 8 link alike (the package's `CLAUDE.md`, "Opening Links"). A
+  web or mail address opens in the browser or the mail app, a file the
+  viewer shows in a tab, any other file or folder as `Opening` says (see
+  Decisions). Tested for which address and which file, and how each opens
+  (`ViewerFiles`); the click itself was not tried in a window. Which text
+  Ghostty underlines is its own rule, in libghostty, as in Ghostty.app:
+  addresses, and paths that start with `/`, `./`, `../`, `~/`, `$VAR/` or
+  a dot-folder, or have a folder in them. A bare file name
+  (`some_file.jpg`) is never underlined, so it cannot be clicked; left so
+  on purpose, since taking it would mean finding the word under the
+  pointer and underlining it ourselves. A path that is not whole is looked for in the folder the agent works
+  in, then the shell's.
 - **The keyboard.** The page takes it when its tab gives it to it
   (`ReaderText.updateNSView`, `active`), to scroll and to copy, and a click
   on the page tells the tab it has it (`PageView.becomeFirstResponder`,
@@ -1217,16 +1222,26 @@ in `docs/gaps.md` there.
   other file is shown in Finder, not opened.** A page is often written by
   an agent, and a click on a link in it should not start a program or a
   script (`ViewerPane.follow`).
-- **A file the viewer shows opens "in its own app" in the app for its
-  name, picked by the viewer, never left to the system**
-  (`FileFormat.openInItsApp`; the header's button, and Open for such a
-  file in Outputs). The viewer takes a file with no extension by its name,
-  and an `install` script is one: left to the system, a file with no
-  extension that can be run runs in Terminal, and a link named `notes.md`
-  opens what it leads to, a `.command` script say. The app is the one for
-  its extension, else the one for plain text. A file given its own app in
-  Finder's Get Info, for that file alone, opens in the app for its kind
-  instead.
+- **A file someone else named is opened in an app picked here, and only
+  if it is read, not run** (`Opening`; a path clicked with Command held in
+  a terminal, Open in Outputs, the viewer header's button for its own
+  app). Left to the system (`NSWorkspace.open(_:)`) it opens as a
+  double-click in Finder would: on this Mac `.sh` opens in Ghostty and
+  `.command` in cmux, which run them, an app or an installer starts, a
+  file with no extension that can be run runs, and a link named `notes.md`
+  opens what it leads to. So the app is the one for the kind its own name
+  says, and only for kinds that are read: text, pictures, films and sound,
+  documents (PDF, Word, Keynote). A script of any language opens as text,
+  in the app for plain text, whatever app its kind has. A folder opens in
+  Finder. Everything else is only selected in Finder: apps and other
+  packages (by what a link leads to, not its name), programs, files with
+  no extension that can be run, installers, disk images, archives,
+  configuration profiles, Terminal settings, `.webloc` and `.fileloc`
+  files, and kinds the system has no type for. That is a list of what is
+  read rather than of what runs, so a kind not thought of is shown, not
+  opened. A file given its own app in Finder's Get Info, for that file
+  alone, opens in the app for its kind instead. A link in a page still
+  only shows such a file in Finder (above).
 - **A page reads only the kinds of picture a page usually has** (PNG,
   JPEG, GIF, HEIC, WebP; `Pictures.kinds`). Every picture a page names is
   read as it opens, from wherever on this computer the page says, and a

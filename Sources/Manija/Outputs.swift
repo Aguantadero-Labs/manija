@@ -1118,11 +1118,9 @@ struct OutputRow: View {
         if output.kind.isFile {
             if missing {
                 revealFolder()
-            } else if FileFormat.of(output.target) != nil {
-                // Prose by its name, which may still be a script that runs.
-                FileFormat.openInItsApp(output.target)
             } else {
-                NSWorkspace.shared.open(URL(fileURLWithPath: output.target))
+                // A file an agent named, which may be a script that runs.
+                Opening.open(output.target)
             }
         } else if let url = URL(string: output.target) {
             NSWorkspace.shared.open(url)

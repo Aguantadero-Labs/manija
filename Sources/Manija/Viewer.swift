@@ -17,22 +17,6 @@ enum FileFormat: Sendable {
         "TODO", "NOTES", "INSTALL", "HISTORY", "NEWS",
     ]
 
-    /// Opens a file the viewer shows in the app its name is for, never
-    /// running it. Left to the system, a file with no extension that can
-    /// be run (an `install` script, taken here by its name) would run in
-    /// Terminal, and a link named `notes.md` would open what it leads to,
-    /// a `.command` script say: the app is picked here, by the name, and
-    /// with none for it the one for plain text.
-    @MainActor static func openInItsApp(_ path: String) {
-        let url = URL(fileURLWithPath: path)
-        let workspace = NSWorkspace.shared
-        let ext = (path as NSString).pathExtension
-        let type = ext.isEmpty ? nil : UTType(filenameExtension: ext)
-        guard let app = type.flatMap({ workspace.urlForApplication(toOpen: $0) }) ?? workspace.urlForApplication(toOpen: .plainText)
-        else { return workspace.activateFileViewerSelecting([url]) }
-        workspace.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
-    }
-
     static func of(_ path: String) -> FileFormat? {
         let name = (path as NSString).lastPathComponent
         let ext = (name as NSString).pathExtension.lowercased()
@@ -44,6 +28,66 @@ enum FileFormat: Sendable {
         guard let type = UTType(filenameExtension: ext), !type.isDynamic, type.conforms(to: .plainText),
               !type.conforms(to: .delimitedText) else { return nil }
         return .plain
+    }
+}
+
+/// How a file or folder someone else named is opened outside Manija: a
+/// path clicked in a terminal, a file in the right panel, the viewer's
+/// button for its own app. Never with `NSWorkspace.open(_:)` alone, which
+/// opens it as a double-click in Finder would: a `.command` or `.sh` file
+/// runs in a terminal app, an app or an installer starts, a file with no
+/// extension that can be run runs, and a link named `notes.txt` opens what
+/// it leads to. The app is picked here, by the name the path has, and only
+/// for kinds of file that are read, not run.
+enum Opening: Equatable {
+    /// In the app the system has for its kind: a picture, a PDF, a page,
+    /// a document, a film, text.
+    case inItsApp(UTType)
+    /// In the app for plain text: a script, or a file with no extension.
+    case asText
+    /// A folder, opened in Finder.
+    case folder
+    /// Only selected in Finder: what would run if opened (an app, an
+    /// installer, a program), or a kind nothing here is known to only read.
+    case shown
+
+    /// How the file or folder at `path` opens; nil when nothing is there.
+    static func of(_ path: String) -> Opening? {
+        let url = URL(fileURLWithPath: path)
+        // What it is, from what it leads to; which app, from its own name.
+        let what = try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isRegularFileKey])
+        guard let what else { return nil }
+        if what.isDirectory == true { return what.isPackage == true ? .shown : .folder }
+        guard what.isRegularFile == true else { return .shown }
+        let ext = (path as NSString).pathExtension
+        guard !ext.isEmpty else { return FileManager.default.isExecutableFile(atPath: path) ? .shown : .asText }
+        guard let type = UTType(filenameExtension: ext), !type.isDynamic else { return .shown }
+        // A script's app may be a terminal, which runs it: as text instead.
+        if type.conforms(to: .script) { return .asText }
+        if type.conforms(to: .executable) || type == profile { return .shown }
+        return read.contains { type.conforms(to: $0) } ? .inItsApp(type) : .shown
+    }
+
+    /// The kinds of file whose apps show them.
+    private static let read: [UTType] = [.text, .image, .audiovisualContent, .compositeContent]
+    /// A configuration profile: text, whose app installs it.
+    private static let profile = UTType("com.apple.mobileconfig")
+
+    /// Opens the file or folder at `path` as `of` says; nothing when it is
+    /// not there.
+    @MainActor static func open(_ path: String) {
+        let workspace = NSWorkspace.shared
+        let url = URL(fileURLWithPath: path)
+        let app: URL?
+        switch of(path) {
+        case nil: return
+        case let .inItsApp(type): app = workspace.urlForApplication(toOpen: type)
+        case .asText: app = workspace.urlForApplication(toOpen: .plainText)
+        case .folder: app = workspace.urlForApplication(withBundleIdentifier: "com.apple.finder")
+        case .shown: app = nil
+        }
+        guard let app else { return workspace.activateFileViewerSelecting([url]) }
+        workspace.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
     }
 }
 
@@ -153,14 +197,20 @@ enum ViewerLink {
 
     /// Where `link`, in the page at `path`, leads; nil for nowhere.
     static func target(_ link: String, from path: String) -> Target? {
-        if let url = URL(string: link), let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) {
-            return .address(url)
-        }
+        if let url = address(link) { return .address(url) }
         let named = parts(link).file
         guard !named.isEmpty else { return nil }
         let folders = [(path as NSString).deletingLastPathComponent]
         if let file = file(named, in: folders) { return .page(file) }
         return existing(named, in: folders).map { .shown($0) }
+    }
+
+    /// `link` as a web or mail address, for the browser or the mail app;
+    /// nil for any other kind, a `file:` one among them.
+    static func address(_ link: String) -> URL? {
+        guard let url = URL(string: link.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) else { return nil }
+        return url
     }
 
     /// A link in a page as its two parts: the file it names, and the place
@@ -1126,7 +1176,7 @@ struct ViewerHeader: View {
                 button(viewer.showsSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right",
                        viewer.showsSource ? "Show it drawn" : "Show it as written") { viewer.showsSource.toggle() }
             }
-            button("arrow.up.forward.square", "Open in its own app") { FileFormat.openInItsApp(viewer.path) }
+            button("arrow.up.forward.square", "Open in its own app") { Opening.open(viewer.path) }
             button("folder", "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: viewer.path)]) }
             if let close { button("xmark", "Close", action: close) }
         }
