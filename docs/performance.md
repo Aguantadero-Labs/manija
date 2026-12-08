@@ -85,6 +85,25 @@ frame of whatever terminal is in front.
   settings all read through `TailLog`. `OutputLog` reads forward from the
   start, for outputs that need the whole conversation.
 
+### Pages and pictures from files
+
+- **Bound what one file can make the app hold.** A Markdown page names its
+  pictures, and every one is read as the page opens. Decode each one at the
+  size it is shown (`Pictures.side`, 1600 pixels: the widest column on a
+  Retina display), not at its file's size. Cap the page's total
+  (`Pictures.budget`, 256 MB) as well as the count: at 2000 pixels, 100
+  pictures could take 1.6 GB.
+- **Keep what is on screen when a page is drawn again.** A page an agent is
+  writing changes every few seconds. Its pictures were kept only in an
+  `NSCache`, which can let them go at any time, so they were often decoded
+  again. The page now takes them from the page it replaces, by path, size and
+  date (`Pictures.Kept`), and turns to the cache only after that.
+- **Cap what grows with nesting.** Each level of a list or quote indents its
+  text further, and a page a thousand levels deep was laid out far outside
+  the column. Foundation's parser read those thousand levels in 0.05 s; the
+  cost was in drawing them. Stop indenting at a depth (`Page.listDepth`,
+  `Page.quoteDepth`).
+
 ### Everything else
 
 - **Never run a subprocess on the main thread, and run independent ones in
