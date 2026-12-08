@@ -5,6 +5,15 @@ heading for the release notes and for the update window, so each item is one
 line of plain text. [docs/releasing.md](docs/releasing.md) says when it is
 written.
 
+## 0.1.6-alpha
+
+- Markdown and plain text files open in a viewer beside the terminal, drawn as a page in the window's theme and kept up to date as an agent writes them. Click one in Outputs, or Command-click its path in a terminal.
+- In the viewer, a page shows pictures that are files on this computer, links to its headings scroll to them, code blocks have a copy button, and ⌘+, ⌘- and ⌘0 size the letters.
+- Dark and Light are now black and white with subtle greys, and there are new Grey and Ash themes. Light color themes take stronger color.
+- The Theme menu shows the themes as two rows of swatches, dark and light, with the name of the one under the pointer.
+- Search (⌘P) runs actions: new window, space, terminal or split, and switching the theme.
+- Open in its own app picks the app by the file's extension, so a script opens in an editor instead of running.
+
 ## 0.1.5-alpha
 
 - Each agent in the Agents tab shows the model it answers with and its effort as a badge, such as "Opus 5.5 · high", with fast or ultracode after them when on. For Claude Code, Codex, Pi and OpenCode.

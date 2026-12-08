@@ -125,6 +125,10 @@ images and reports stay. Click a link to open it, a file to open it, or the
 folder button to show it in Finder. Click a heading to fold its section.
 Claude Code for now.
 
+A Markdown or text file the agent wrote opens beside its terminal, drawn as
+a page in the window's theme, and follows the file as the agent keeps
+writing it. Click it in Outputs, or Command-click its path in a terminal.
+
 ![A Manija window with the Git tab open in the right panel: the branch discount-codes, two pull requests on GitHub, a staged file and six changed files, one of them opened to its diff](https://manija.sh/img/git.png)
 
 The Git tab shows the repo of the terminal you're in: branch, ahead and
