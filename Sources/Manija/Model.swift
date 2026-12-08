@@ -1066,7 +1066,8 @@ final class Space: Identifiable {
     }
     private(set) var tabs: [Tab] = []
     private(set) var activeTabID: Tab.ID?
-    /// Called when its last terminal closes: the window closes it then.
+    /// Called when its last tab closes: the window closes it then. A tab
+    /// can hold files alone, so a space can outlive its last terminal.
     @ObservationIgnored var onEmpty: (() -> Void)?
     /// Its window's libghostty app: what its terminals take their colors from.
     @ObservationIgnored private let controller: TerminalController
@@ -1145,6 +1146,17 @@ final class Space: Identifiable {
         terminal.onOpenFile = { [weak self] path in self?.openFile(path) }
     }
 
+    /// Shows a file open in another space or window, and gives it the
+    /// keyboard; nil when it is open nowhere. Set by the window.
+    @ObservationIgnored var showOpenFile: ((String) -> FileViewer?)?
+
+    /// The viewer of one of its tabs that shows the file at `path`, by
+    /// where it really is: `/tmp/a.md` is `/private/tmp/a.md`.
+    func viewer(showing path: String) -> FileViewer? {
+        let wanted = (path as NSString).resolvingSymlinksInPath
+        return tabs.flatMap(\.viewers).first { $0.path == path || ($0.path as NSString).resolvingSymlinksInPath == wanted }
+    }
+
     /// Notes that a terminal or a file took the keyboard, by a click on it:
     /// its tab follows.
     func focus(_ id: Pane.ID) {
@@ -1157,10 +1169,13 @@ final class Space: Identifiable {
     /// it, when that tab is not split across yet, else in a new tab after it.
     @discardableResult
     func openFile(_ path: String) -> FileViewer {
-        if let viewer = tabs.flatMap(\.viewers).first(where: { $0.path == path }) {
+        let path = (path as NSString).standardizingPath
+        if let viewer = viewer(showing: path) {
             select(viewer.id)
             return viewer
         }
+        // Open in another space, or another window: shown there.
+        if let viewer = showOpenFile?(path) { return viewer }
         let viewer = FileViewer(path: path, folder: activeTerminal?.cwd ?? activeViewer?.folder, origin: panelTerminal?.id)
         if let tab = activeTab, !tab.root.splits(.horizontal) {
             tab.shares[.horizontal] = 0.5
@@ -1422,14 +1437,30 @@ final class WindowState: Identifiable {
         select(space.id)
     }
 
-    /// A space lives as long as it has a terminal.
+    /// A space lives as long as it has a tab, of terminals or files.
     private func add(_ space: Space) {
         space.onEmpty = { [weak self, weak space] in
             guard let self, let space else { return }
             self.closeSpace(space.id)
         }
+        space.showOpenFile = { [weak self] path in self?.showFile(path) }
         spaces.append(space)
     }
+
+    /// Shows a file open in one of its spaces, or else in another window;
+    /// nil when it is open nowhere.
+    func showFile(_ path: String) -> FileViewer? {
+        for space in spaces {
+            guard let viewer = space.viewer(showing: path) else { continue }
+            space.select(viewer.id)
+            select(space.id)
+            return viewer
+        }
+        return showFileElsewhere?(path)
+    }
+
+    /// Shows a file open in another window; set by the app.
+    @ObservationIgnored var showFileElsewhere: ((String) -> FileViewer?)?
 
     func select(_ id: Space.ID) {
         activeSpaceID = id
@@ -1497,6 +1528,19 @@ final class AppStore {
             ? Palette.another(like: from, avoiding: Set(windows.map(\.palette.id)))
             : from
         let window = WindowState(restoring: saved, palette: palette)
+        let id = window.id
+        window.showFileElsewhere = { [weak self] path in
+            guard let self else { return nil }
+            for other in self.windows where other.id != id {
+                for space in other.spaces {
+                    guard let viewer = space.viewer(showing: path) else { continue }
+                    space.select(viewer.id)
+                    self.reveal(window: other.id, space: space.id)
+                    return viewer
+                }
+            }
+            return nil
+        }
         windows.append(window)
         activeWindowID = window.id
         return window

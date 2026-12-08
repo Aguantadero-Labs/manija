@@ -1004,7 +1004,7 @@ struct ProcessList: View {
                             space: entry.space,
                             process: entry.process,
                             terminal: entry.terminal,
-                            active: entry.space.id == store.activeSpaceID && entry.terminal.id == entry.space.activeTerminalID,
+                            active: entry.space.id == store.activeSpaceID && entry.terminal.id == entry.space.panelTerminal?.id,
                             select: {
                                 entry.space.select(entry.terminal.id)
                                 store.select(entry.space.id)
@@ -1126,7 +1126,7 @@ struct AgentList: View {
                                 AgentRow(
                                     space: entry.space,
                                     terminal: entry.terminal,
-                                    active: entry.space.id == store.activeSpaceID && entry.terminal.id == entry.space.activeTerminalID,
+                                    active: entry.space.id == store.activeSpaceID && entry.terminal.id == entry.space.panelTerminal?.id,
                                     select: {
                                         go()
                                         entry.terminal.show(nil)

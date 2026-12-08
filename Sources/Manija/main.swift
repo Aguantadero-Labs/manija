@@ -347,12 +347,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard let window = sender as? MainWindow, !window.state.spaces.isEmpty else { return true }
         guard window.attachedSheet == nil else { return false }
-        let spaces = window.state.spaces.count
-        let terminals = window.state.spaces.reduce(0) { $0 + $1.terminals.count }
+        let spaces = window.state.spaces
+        let terminals = spaces.reduce(0) { $0 + $1.terminals.count }
+        let files = spaces.reduce(0) { $0 + $1.tabs.reduce(0) { $0 + $1.viewers.count } }
+        // A space can hold files alone, its terminals closed.
+        let counted = [(spaces.count, "space"), (terminals, "terminal"), (files, "file")]
+            .filter { $0.0 > 0 }.map { "\($0.0) \($0.1)\($0.0 == 1 ? "" : "s")" }
+        let listed = counted.count > 1 ? counted.dropLast().joined(separator: ", ") + " and " + counted[counted.count - 1] : counted.joined()
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Close this window?"
-        alert.informativeText = "Its \(spaces) space\(spaces == 1 ? "" : "s") and \(terminals) terminal\(terminals == 1 ? "" : "s") will be closed, and anything running in them will end."
+        alert.informativeText = "Its \(listed) will be closed" + (terminals > 0 ? ", and anything running in them will end." : ".")
         alert.addButton(withTitle: "Close Window")
         alert.addButton(withTitle: "Cancel")
         alert.beginSheetModal(for: window) { response in
@@ -491,7 +496,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case #selector(selectTheme(_:)):
             item.state = item.representedObject as? String == store?.palette.id ? .on : .off
             return store != nil
-        case #selector(nextPane), #selector(previousPane): return (tab?.terminals.count ?? 0) > 1
+        case #selector(nextPane), #selector(previousPane): return (tab?.panes.count ?? 0) > 1
         case #selector(nextTab), #selector(previousTab): return (store?.activeSpace?.tabs.count ?? 0) > 1
         default: return true
         }

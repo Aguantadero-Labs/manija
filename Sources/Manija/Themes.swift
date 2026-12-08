@@ -40,6 +40,40 @@ struct Palette: Identifiable, Equatable {
 
     private static func hex(_ value: UInt32) -> String { String(format: "#%06x", value) }
 
+    /// How far apart two colors are to the eye: WCAG's contrast ratio, from
+    /// 1 (the same) to 21 (black and white).
+    static func contrast(_ a: UInt32, _ b: UInt32) -> Double {
+        func luminance(_ hex: UInt32) -> Double {
+            func channel(_ shift: UInt32) -> Double {
+                let v = Double((hex >> shift) & 0xFF) / 255
+                return v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+        }
+        let (x, y) = (luminance(a), luminance(b))
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+
+    /// The accent can hardly be told from the text, as in the black and
+    /// white and the grey themes: what the accent alone would mark, such as
+    /// a link or a matched letter, needs another mark too. Near the text's
+    /// lightness and with next to no color: yellow on a dark theme is as
+    /// light as its text, but yellow.
+    var accentIsText: Bool {
+        let channels = [accent >> 16 & 0xFF, accent >> 8 & 0xFF, accent & 0xFF]
+        let colorful = (channels.max() ?? 0) - (channels.min() ?? 0) > 24
+        return !colorful && Self.contrast(accent, foreground) < 1.6
+    }
+
+    /// The color that stands for this theme on `other`'s background: its
+    /// accent, unless that hardly shows there (black on black), then
+    /// whichever of its bars and its text shows best.
+    func mark(on other: Palette) -> UInt32 {
+        let ground = other.background
+        if Self.contrast(accent, ground) >= 2 { return accent }
+        return [accent, chrome, foreground].max { Self.contrast($0, ground) < Self.contrast($1, ground) } ?? accent
+    }
+
     private static let lightANSI: [UInt32] = [
         0x1F2328, 0xCF222E, 0x116329, 0x7D4E00, 0x0969DA, 0x8250DF, 0x1B7C83, 0x6E7781,
         0x57606A, 0xA40E26, 0x1A7F37, 0x953800, 0x218BFF, 0xA475F9, 0x3192AA, 0x8C959F,
@@ -174,6 +208,8 @@ struct ThemeColors {
     var foreground: Color { Color(hex: palette.foreground) }
     var muted: Color { Color(hex: palette.muted) }
     var dim: Color { Color(hex: palette.dim) }
+    /// `Palette.accentIsText`.
+    var accentIsText: Bool { palette.accentIsText }
     var hover: Color { palette.washed ? accent.opacity(0.10) : (isDark ? Color.white : .black).opacity(0.05) }
     var selected: Color { palette.washed ? accent.opacity(0.20) : (isDark ? Color.white : .black).opacity(0.09) }
 }

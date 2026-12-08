@@ -152,6 +152,17 @@ import Testing
         #expect(found.matched.count == 500)
         #expect(found.results.first?.title == "item 0")
     }
+
+    /// The limit is for places: many that match do not push the actions out.
+    @Test func actionsPastTheLimit() async throws {
+        let here = SearchWindow(id: UUID(), title: "W", accent: 0, isCurrent: true)
+        let index = SearchIndex((0 ..< 200).map { result("new thing \($0)", position: [$0]) } + [
+            SearchResult(id: "action", kind: .action, title: "New Terminal", window: here, position: [0], open: {}),
+        ])
+        let found = try #require(await index.search("new", limit: 100)).results
+        #expect(found.count == 101)
+        #expect(found.last?.id == "action")
+    }
 }
 
 @MainActor

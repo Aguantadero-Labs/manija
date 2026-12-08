@@ -60,6 +60,38 @@ import Testing
 
     /// A name can lead elsewhere: only a file on disk is read, and none of
     /// these is waited on.
+    /// A UTF-16 file longer than is read is cut at the end of a line, as
+    /// UTF-16 writes it, and still read as text.
+    @Test func aLongUTF16FileIsCutAtALine() {
+        Scratch.folder { folder in
+            for (encoding, name) in [(String.Encoding.utf16LittleEndian, "le"), (.utf16BigEndian, "be")] {
+                let bom: [UInt8] = encoding == .utf16LittleEndian ? [0xFF, 0xFE] : [0xFE, 0xFF]
+                // "Ċ" is U+010A: its low byte is a newline's.
+                let text = String(repeating: "aĊ line\n", count: 20)
+                FileManager.default.createFile(atPath: folder + "/\(name).txt", contents: Data(bom) + (text.data(using: encoding) ?? Data()))
+                let read = FileText.read(folder + "/\(name).txt", limit: 101)
+                #expect(read.problem == nil, "\(name)")
+                #expect(read.cut, "\(name)")
+                #expect(read.text.hasSuffix("aĊ line\n"), "\(name)")
+                #expect(read.text.replacingOccurrences(of: "\u{FEFF}", with: "").count % 8 == 0, "\(name)")
+            }
+        }
+    }
+
+    /// A `file:` address of this computer by its own name, as `ls
+    /// --hyperlink` writes it, names a file; one of another computer none.
+    @Test func aFileAddressOfThisComputer() {
+        Scratch.folder { folder in
+            Scratch.write("x", to: folder + "/a.md")
+            var name = [CChar](repeating: 0, count: 256)
+            gethostname(&name, 255)
+            let host = String(cString: name)
+            #expect(ViewerLink.file("file://\(host)\(folder)/a.md", in: []) == folder + "/a.md")
+            #expect(ViewerLink.file("file://localhost\(folder)/a.md", in: []) == folder + "/a.md")
+            #expect(ViewerLink.file("file://elsewhere.example\(folder)/a.md", in: []) == nil)
+        }
+    }
+
     @Test func whatIsNoFileIsNotRead() {
         Scratch.folder { folder in
             Scratch.write("one\n", to: folder + "/a.txt")
@@ -147,6 +179,11 @@ import Testing
         #expect(body == "# Title\n")
         #expect(MarkdownReader.frontMatter("---\n\nA rule, then text.\n").front == nil)
         #expect(lines("---\nname: a\n---\n# Title\n") == ["name: a", "Title"])
+        // Written on Windows: "\r\n" is one character to Swift.
+        let crlf = MarkdownReader.frontMatter("---\r\nname: a\r\ntype: b\r\n---\r\n# Title\r\n")
+        #expect(crlf.front == "name: a\ntype: b")
+        #expect(crlf.body == "# Title\n")
+        #expect(lines("---\r\nname: a\r\n---\r\n# Title\r\n") == ["name: a", "Title"])
     }
 
     @Test func linksAndHTML() {
@@ -203,6 +240,46 @@ import Testing
             #expect(bounds?.size == CGSize(width: 300, height: 200))
             // With no folder, as before: nothing is read.
             #expect(MarkdownReader.render("![a shot](wide.png)", look: look).string == "a shot\n")
+        }
+    }
+
+    /// Only the kinds of picture a page usually has are read: a TIFF, say,
+    /// stays its description.
+    @Test func onlyUsualPicturesAreRead() {
+        Scratch.folder { folder in
+            let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 10, pixelsHigh: 10, bitsPerSample: 8,
+                                          samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                          bytesPerRow: 0, bitsPerPixel: 0)
+            FileManager.default.createFile(atPath: folder + "/shot.tiff", contents: bitmap?.representation(using: .tiff, properties: [:]))
+            FileManager.default.createFile(atPath: folder + "/shot.jpg", contents: bitmap?.representation(using: .jpeg, properties: [:]))
+            #expect(Pictures.load("shot.tiff", in: folder) == nil)
+            #expect(Pictures.load("shot.jpg", in: folder) != nil)
+            // A PNG named otherwise is still a PNG, told from its bytes.
+            png(10, 10, to: folder + "/png.tiff")
+            #expect(Pictures.load("png.tiff", in: folder) != nil)
+        }
+    }
+
+    /// A page drawn again takes the pictures of the one before while their
+    /// files are unchanged, and the pictures of a page stop at its budget.
+    @Test func picturesAreTakenAgainAndKeptWithinABudget() {
+        Scratch.folder { folder in
+            png(3000, 3000, to: folder + "/big.png")
+            let first = MarkdownReader.render("![a](big.png)", look: look, folder: folder)
+            let shown = Pictures.shown(in: first)
+            let kept = shown[folder + "/big.png"]
+            #expect(kept != nil)
+            // Kept no larger than its side.
+            #expect(kept.map { $0.bytes <= Pictures.side * Pictures.side * 4 } == true)
+            let again = MarkdownReader.render("Text. ![a](big.png)", look: look, folder: folder, shown: shown)
+            #expect(Pictures.shown(in: again)[folder + "/big.png"] === kept)
+
+            let many = Pictures.budget / (kept?.bytes ?? 1) + 3
+            for index in 0 ..< many { png(1600, 1600, to: folder + "/p\(index).png") }
+            let page = MarkdownReader.render((0 ..< many).map { "![p](p\($0).png)" }.joined(separator: " "), look: look, folder: folder)
+            let drawn = Pictures.shown(in: page)
+            #expect(drawn.count < many)
+            #expect(drawn.values.reduce(0) { $0 + $1.bytes } <= Pictures.budget)
         }
     }
 
@@ -375,6 +452,19 @@ import Testing
         }
         #expect(most == 8)
         #expect(page.string.contains("deep"))
+    }
+
+    /// Lists nested deeper than eight are set in no further.
+    @Test func listsAreSetInOnlySoDeep() {
+        let source = (0 ..< 40).map { String(repeating: "  ", count: $0) + "- level \($0)\n" }.joined()
+        let page = MarkdownReader.render(source, look: look)
+        var most: CGFloat = 0
+        page.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: page.length)) { style, _, _ in
+            most = max(most, (style as? NSParagraphStyle)?.headIndent ?? 0)
+        }
+        #expect(most > 0)
+        #expect(most <= 26 * 8)
+        #expect(page.string.contains("level 39"))
     }
 
     /// A long table takes a time that grows with it, not with its square:
@@ -581,6 +671,32 @@ import Testing
         #expect(space.openFile("/a/plan.md") === viewer)
         #expect(shape(tab.root) == "(H T F)")
         #expect(tab.focusedID == viewer.id)
+    }
+
+    /// A file open already is shown where it is, by where it really is:
+    /// in another space, in another window, or by another way to its path.
+    @Test func aFileOpenElsewhereIsShownThere() throws {
+        // A file there, as only then is `/private/tmp` known to be `/tmp`.
+        let path = "/tmp/manija-plan-\(UUID().uuidString).md"
+        Scratch.write("# Plan\n", to: path)
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let app = AppStore()
+        let first = app.newWindow()
+        let space = try #require(first.activeSpace)
+        let viewer = space.openFile(path)
+        first.newSpace()
+        let other = try #require(first.activeSpace)
+        #expect(other !== space)
+        #expect(other.openFile("/private" + path) === viewer)
+        #expect(first.activeSpace === space)
+        #expect(space.activeViewer === viewer)
+        #expect(other.tabs.flatMap(\.viewers).isEmpty)
+
+        let second = app.newWindow()
+        #expect(app.activeWindowID == second.id)
+        #expect(second.activeSpace?.openFile(path.replacingOccurrences(of: "/tmp/", with: "/tmp/../tmp/")) === viewer)
+        #expect(app.activeWindowID == first.id)
+        #expect(second.activeSpace?.tabs.flatMap(\.viewers).isEmpty == true)
     }
 
     /// A file closed leaves its room to the next one opened, at once.

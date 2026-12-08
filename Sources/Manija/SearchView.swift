@@ -191,15 +191,19 @@ struct SearchRow: View {
     }
 
     /// The title, its matched letters in the accent: one run per stretch.
+    /// Where the accent is the text's color (the black and white and the
+    /// grey themes), the letters not matched are quieter instead.
     private var title: AttributedString {
         let positions = result.match.positions
         guard !positions.isEmpty else { return AttributedString(result.title) }
         var text = AttributedString(result.title)
+        let plain = theme.accentIsText
+        if plain { text.foregroundColor = theme.muted }
         let characters = text.characters
         for position in positions where position < characters.count {
             let start = characters.index(characters.startIndex, offsetBy: position)
             let range = start ..< characters.index(after: start)
-            text[range].foregroundColor = theme.accent
+            text[range].foregroundColor = plain ? theme.foreground : theme.accent
             text[range].font = .system(size: 13, weight: .semibold)
         }
         return text
@@ -307,7 +311,7 @@ struct SearchButton: View {
     let store: WindowState
 
     var body: some View {
-        IconButton(systemName: "magnifyingglass", size: 13, help: "Search Spaces and Terminals (⌘P)") {
+        IconButton(systemName: "magnifyingglass", size: 13, help: "Search Windows, Spaces, Terminals, Agents and Themes (⌘P)") {
             NSApp.sendAction(#selector(AppDelegate.toggleSearch), to: nil, from: nil)
         }
         .overlay {

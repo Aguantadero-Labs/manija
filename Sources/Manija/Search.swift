@@ -196,7 +196,8 @@ struct SearchWindow: Equatable, Sendable {
     let id: UUID
     /// What it goes by in the Window menu.
     let title: String
-    /// Its theme's accent, to tell windows apart at a glance.
+    /// Its theme's accent, to tell windows apart at a glance: as it shows
+    /// on the search's window (`Palette.mark`).
     let accent: UInt32
     /// The window the search was opened in: its results come first.
     let isCurrent: Bool
@@ -311,7 +312,8 @@ struct SearchIndex: Sendable {
     var count: Int { items.count }
 
     /// What matches `query`, one result per thing it goes to, in order and
-    /// at most `limit` of it, with the index of every item that matched.
+    /// at most `limit` places of it with every action after them, with the
+    /// index of every item that matched.
     /// `among`: the only items that can match, when they are known (those of
     /// a query this one extends). Off the main thread; nil once its task is
     /// cancelled.
@@ -341,7 +343,10 @@ struct SearchIndex: Sendable {
         }
         guard !Task.isCancelled else { return nil }
         found.sort(by: SearchResult.precedes)
-        return (Array(found.prefix(limit)), matched)
+        // The limit is for places: the actions, after them and a few dozen
+        // at most, are never pushed out by many places that match.
+        let places = found.prefix { $0.kind == .place }
+        return (Array(places.prefix(limit)) + found[places.endIndex...], matched)
     }
 }
 
@@ -352,9 +357,13 @@ struct SearchContext: Sendable {
 
     /// Every window, with how the search shows it.
     @MainActor var windows: [(state: WindowState, shown: SearchWindow, index: Int)] {
-        app.windows.enumerated().map { index, state in
+        // Each window's accent as it shows on this window's background: a
+        // light window's black accent on a dark one is its bars instead.
+        let here = app.windows.first { $0.id == window }?.palette
+        return app.windows.enumerated().map { index, state in
             let shown = SearchWindow(
-                id: state.id, title: state.listedTitle, accent: state.palette.accent, isCurrent: state.id == window
+                id: state.id, title: state.listedTitle, accent: here.map(state.palette.mark(on:)) ?? state.palette.accent,
+                isCurrent: state.id == window
             )
             return (state, shown, index)
         }
