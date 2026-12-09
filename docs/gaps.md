@@ -712,6 +712,16 @@ no badge, with no error. What follows from this:
   typed, are left out. An artifact counts when its link is in the result of a
   call that publishes or edits one. A file that was read and then changed is
   listed once, as changed.
+- **Outputs are listed by when they were last named, or a file by when it
+  last changed on disk if that is later** (`Outputs.read`, one `stat` a
+  file each read, in place of the check that it is there). So a file a
+  script, a build or the person changed since moves up, and its row's time
+  is that change. Anything else that touches a file counts too: a formatter,
+  or a `git checkout` that rewrites it, puts it on top. A file only read
+  goes by the later of the two, not its disk time alone, or one read a
+  minute ago and unchanged for a year would sink. Pull requests, artifacts
+  and links have no date to look at and go by the conversation alone: a
+  push to a pull request does not move it.
 - **Code or content is told by the file's type alone.** The system's types
   decide (`CodeChanges.isCode`), with a source-code type asked for first,
   so `.ts` is TypeScript rather than a video. A type the system does not
