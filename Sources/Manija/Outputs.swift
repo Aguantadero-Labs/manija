@@ -298,9 +298,25 @@ enum Outputs {
             .filter { $0.kind != .workspace }
             .filter { !($0.kind == .read && changed.contains($0.target)) }
             .filter { !($0.kind == .changed && code[$0.target] != nil) }
+            // A file goes by when it last changed, if that is later than
+            // the conversation last named it: a script, a build or the
+            // person may have changed it since. One gone is missing.
+            .map { output in
+                guard output.kind.isFile else { return output }
+                guard let changed = modified(output.target) else { reading.missing.insert(output.target); return output }
+                var output = output
+                if changed > output.at ?? .distantPast { output.at = changed }
+                return output
+            }
             .sorted { ($0.at ?? .distantPast, $1.id) > ($1.at ?? .distantPast, $0.id) }
-        reading.missing = Set(reading.outputs.filter { $0.kind.isFile && !FileManager.default.fileExists(atPath: $0.target) }.map(\.target))
         return reading
+    }
+
+    /// When a file last changed, by one `stat`; nil when it is not there.
+    static func modified(_ path: String) -> Date? {
+        var info = stat()
+        guard stat(path, &info) == 0 else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec) + TimeInterval(info.st_mtimespec.tv_nsec) / 1e9)
     }
 
     /// Whether `path` is `folder` or in it, `/tmp` and `/private/tmp` (and

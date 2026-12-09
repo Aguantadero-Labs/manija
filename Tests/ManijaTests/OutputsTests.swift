@@ -160,6 +160,25 @@ import Testing
         }
     }
 
+    @Test func filesByWhenTheyLastChanged() throws {
+        try Scratch.folder { folder in
+            let (early, late) = (folder + "/early.md", folder + "/late.md")
+            Scratch.write("a", to: early)
+            Scratch.write("b", to: late)
+            let old = Date(timeIntervalSince1970: 1_700_000_000)
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: late)
+            let file = folder + "/s.jsonl"
+            Scratch.write([
+                user(["type": "update", "filePath": early, "structuredPatch": [], "originalFile": "x"], at: "2026-12-01T10:00:00.000Z"),
+                user(["type": "update", "filePath": late, "structuredPatch": [], "originalFile": "x"], at: "2026-12-01T11:00:00.000Z"),
+            ].joined(separator: "\n") + "\n", to: file)
+            let outputs = Outputs.read([file], spec: spec).outputs
+            #expect(outputs.map(\.target) == [early, late], "changed on disk since: first")
+            #expect(try #require(outputs.first?.at) > Date().addingTimeInterval(-60))
+            #expect(outputs.last?.at == ISO8601DateFormatter().date(from: "2026-12-01T11:00:00Z"), "older on disk: when it was named")
+        }
+    }
+
     @Test func titlesFromASearch() throws {
         try Scratch.folder { folder in
             let file = folder + "/s.jsonl"
