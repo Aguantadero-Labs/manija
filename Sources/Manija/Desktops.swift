@@ -55,14 +55,19 @@ enum Desktops {
     /// it is not there already. False when it stayed where it was.
     @discardableResult
     static func move(_ window: NSWindow, to name: String) -> Bool {
-        guard let connection, let target = all.first(where: { $0.name == name })?.id else { return false }
-        let from = spaces(of: window)
-        if from == [target] { return true }
-        guard !from.isEmpty else { return false }
+        guard let connection, window.windowNumber > 0,
+              let target = all.first(where: { $0.name == name })?.id else { return false }
+        if spaces(of: window) == [target] { return true }
+        // A window just ordered front is on no desktop yet as far as the
+        // window server says (macOS 27), so this cannot wait for one: the
+        // move works all the same, and is checked after.
         let windows = [window.windowNumber] as CFArray
         call("CGSMoveWindowsToManagedSpace", Move.self)?(connection, windows, target)
-        if spaces(of: window) == [target] { return true }
-        // An older way to the same end, for a macOS where the first does nothing.
+        let from = spaces(of: window)
+        if from == [target] { return true }
+        // An older way to the same end, for a macOS where the first does
+        // nothing; it needs the desktop the window is on to take it off.
+        guard !from.isEmpty else { return false }
         call("CGSAddWindowsToSpaces", Change.self)?(connection, windows, [target] as CFArray)
         call("CGSRemoveWindowsFromSpaces", Change.self)?(connection, windows, from as CFArray)
         return spaces(of: window) == [target]

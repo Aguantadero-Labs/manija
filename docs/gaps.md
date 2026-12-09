@@ -337,11 +337,14 @@ AppKit cannot say which desktop a window is on or put it on one, so
 `Desktops` in `Sources/Manija/Desktops.swift` uses the window server's own
 calls (`CGSCopyManagedDisplaySpaces`, `CGSCopySpacesForWindows`,
 `CGSMoveWindowsToManagedSpace`), looked up by name. On macOS 27 an invisible
-test window was read, moved to another desktop and back with them. If a
-release drops or changes them, windows open on the desktop in front as
-before. Not tried: in the app itself across a quit; across a restart of the
-Mac (desktops are saved by the name macOS keeps for them, which is taken to
-last); with several displays. Known limits:
+test window was read, moved to another desktop and back with them, and the
+app put its windows back on their desktops across a quit. A window just
+ordered front is on no desktop as far as `CGSCopySpacesForWindows` says, so
+`move` moves it without asking where it is first. If a release drops or
+changes these calls, windows open on the desktop in front as before. Not
+tried: across a restart of the Mac (desktops are saved by the name macOS
+keeps for them, which is taken to last); with several displays. Known
+limits:
 
 - The window opens on the desktop in front and then goes to its own, so it
   can be seen for a moment.
