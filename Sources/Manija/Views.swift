@@ -1138,6 +1138,12 @@ struct AgentList: View {
                                         entry.terminal.show(subAgent)
                                     }
                                 }
+                                ForEach(entry.terminal.backgroundTasks) { task in
+                                    BackgroundRow(task: task) {
+                                        go()
+                                        entry.terminal.show(nil)
+                                    }
+                                }
                             }
                         }
                     }
@@ -1167,7 +1173,8 @@ private extension Optional where Wrapped == AgentStatus {
         case .waiting: 1
         case .done: 2
         case .working: 3
-        case .idle, nil: 4
+        case .background: 4
+        case .idle, nil: 5
         }
     }
 }
@@ -1305,6 +1312,49 @@ struct SubAgentRow: View {
         .onTapGesture(perform: select)
         .onHover { hovered = $0 }
         .help("\(subAgent.title)\n\(subAgent.kind) sub-agent · click to show \(canShow ? "it in the terminal" : "its agent's terminal")")
+    }
+}
+
+/// Something an agent left running, under it in the Agents tab: what it
+/// called it, else its command; whether it is a monitor or a background
+/// command; and how long it has run. A click goes to the agent's terminal.
+struct BackgroundRow: View {
+    @Environment(\.theme) private var theme
+    let task: BackgroundTask
+    let select: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: task.kind == .monitor ? "dot.radiowaves.left.and.right" : "terminal")
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(theme.dim)
+                .frame(width: 13, height: 13)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(task.title)
+                    .font(.system(size: 12))
+                    .foregroundStyle(theme.foreground)
+                    .lineLimit(1)
+                Text(task.kindLabel)
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.dim)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Text(task.started, style: .timer)
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(theme.dim)
+                .lineLimit(1)
+        }
+        .padding(.leading, 31)
+        .padding(.trailing, 9)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(hovered ? theme.hover : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: select)
+        .onHover { hovered = $0 }
+        .help("\(task.title == task.command ? task.command : "\(task.title)\n\(task.command)")\n\(task.kindLabel) · click to show its agent's terminal")
     }
 }
 

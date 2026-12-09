@@ -393,6 +393,14 @@ OpenCode 2.3 and Pi 1.5 (OpenCode's "Permission required" prompt, Pi's
 "⠹ Working" line, which it draws on screen rather than in its title) were
 taken from their real screens in tmux, not from the app.
 
+What the screen says is then weighed against what the agent has running
+(`TerminalSession.settleStatus`): an agent at its prompt with a sub-agent at
+work shows as working, and one with a background task as "in background".
+When several apply, the order is error, waiting for you, working, done, in
+background, idle. Done goes before in background on purpose: a turn that
+ended unseen has something to read, while a background task needs nothing
+until it reports.
+
 #### Sub-agents are listed only while they run, from files no agent documents
 
 `SubAgents` in `Sources/Manija/SubAgents.swift` reads each agent's own
@@ -422,6 +430,57 @@ finished is dropped, though the agent can still open it.
   past four tasks starts them in batches); otherwise they are listed as
   "sub-agent". Another extension that does it differently is not seen, and
   any `pi` started under the agent by other means is listed too.
+
+#### Background tasks are found by how each agent runs commands
+
+**Claude Code.** `ClaudeBackground` in `Sources/Manija/Background.swift` takes the shells
+directly under Claude Code's process whose script sources its shell
+snapshot, and reads the command from the `eval` that ends it. None of this
+is documented: if Claude Code changes how it wraps commands, no task shows,
+and nothing else breaks. Read from a real Claude Code 2.1.340, with a Bash
+call run in the background and a Monitor.
+
+- A command's kind is told by where its output goes: a task's
+  `tasks/<id>.output` file for a command, anything else for a Monitor. A
+  command run with `!` at the prompt, if it took the same shell, would count
+  as a Monitor while it ran.
+- A command the conversation does not record as sent to the background (one
+  moved there with ctrl+b, one started by a sub-agent, or one further back
+  than the 4 MB read) counts only while the agent is at its prompt, and goes
+  by its command, not its description.
+- A `/loop` waiting for its next turn (`ScheduleWakeup`) and a scheduled
+  task (`CronCreate`) have no process, and do not count. A sub-agent started
+  in the background counts as a sub-agent, so the agent shows as working.
+- Closing the terminal or quitting is said to stop these tasks. The shells
+  run in process groups of their own, so the terminal's hangup does not reach
+  them, but Claude Code ends them as it exits: a background `sleep` was gone
+  once its terminal in tmux was closed.
+- Its footer also counts them ("1 shell · ↓ to manage"); that is not read.
+
+**Codex.** `CodexBackground` reads its background terminals from its
+rollout and confirms each by its process. Read from a real Codex 0.174.0
+with app server 0.175.0, with one command run with a terminal and one
+without; Codex's own commands, approved to run outside its sandbox, since
+its sandbox could not start them inside the one these checks ran in.
+
+- Every Codex shares one app server (the first one started runs it, and it
+  outlives them), so a process under it is taken for a session only by its
+  arguments: the session's command as the last one (`zsh -c <command>`), or
+  as all of them (`sleep 900`, when the shell runs it in its place). A
+  command the shell rewrites otherwise, or one run inside Codex's sandbox
+  if that changes its arguments, is not found, and does not count. Two
+  agents running the same command can be given each other's process.
+- Its rollout is read back 4 MB the first time. A session started further
+  back has no known command, and does not count.
+- The command is read out of the JavaScript of its `exec` call
+  (`tools.exec_command({cmd:"…"})`), a double-quoted string only; one the
+  model wrote another way is not read. With several such calls in one
+  script, the sessions its output names are matched to them in order, and
+  to none when the counts differ.
+- Closing a Codex's terminal ends its background terminals only when its
+  app server lets the conversation go: about 50 seconds after, when tried.
+  Until then they keep running, under no agent Manija can see.
+- OpenCode's Shell and Terminals tabs and Pi were not looked at.
 
 #### Showing a sub-agent presses keys in the agent's terminal
 
@@ -613,6 +672,13 @@ no badge, with no error. What follows from this:
   Agent's is not narrowed by folder at all. Codex holds its rollout open only
   when run with `--no-daemon`; by default its background server does, and its
   session is matched among the folder's rollouts, its sub-agents' left out.
+  Only rollouts whose `thread-writer-locks/<id>.lock` is there are matched:
+  the app server (0.175.0) keeps one for each conversation it has open and
+  removes it when one is closed, as `/new` does. Without that, a Codex that
+  started a new conversation was matched to its first one. A lock left
+  behind by a server that crashed lets a closed conversation be matched
+  again. Started as `codex resume <id>`, it is taken to stay in that one even
+  after `/new`.
 - **Pi comes back without the options it was started with.** Pi renames its
   process "pi", which writes over its arguments in memory, so they cannot be
   read: it is resumed as `pi --session <file>`, and an option such as

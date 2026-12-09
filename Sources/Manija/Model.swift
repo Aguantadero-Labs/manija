@@ -41,6 +41,16 @@ final class TerminalSession: Identifiable {
     private(set) var process: RunningProcess?
     /// The helpers its agent has at work, read every other look.
     private(set) var subAgents: [SubAgent] = []
+    /// What its agent left running in the background, read with the
+    /// sub-agents: those its conversation records, and while it is at its
+    /// prompt any other command of its own still going.
+    private(set) var backgroundTasks: [BackgroundTask] = []
+    /// Every command of its agent's still running, as last read.
+    @ObservationIgnored private var readBackground: [BackgroundTask] = []
+    /// What the screen said last, once said twice, and whether the person
+    /// had the terminal in front of them then.
+    @ObservationIgnored private var screenStatus: AgentStatus?
+    @ObservationIgnored private var lastSeen = true
     /// The folder its agent says it works in, read with the sub-agents.
     private(set) var agentFolder: String?
     /// When its agent works in a git worktree, the main folder of the
@@ -370,6 +380,7 @@ final class TerminalSession: Identifiable {
         looks += 1
         guard let agent, let pid = inFront?.pid else {
             pendingStatus = nil
+            screenStatus = nil
             launchedMode = nil
             if agentStatus != nil { agentStatus = nil }
             if agentMode != nil { agentMode = nil }
@@ -382,6 +393,8 @@ final class TerminalSession: Identifiable {
             shownModel = nil
             if agentModel != nil { agentModel = nil }
             if !subAgents.isEmpty { subAgents = [] }
+            readBackground = []
+            if !backgroundTasks.isEmpty { backgroundTasks = [] }
             if agentFolder != nil { agentFolder = nil }
             return
         }
@@ -401,18 +414,40 @@ final class TerminalSession: Identifiable {
         let recent = AgentScreen.recent(screen)
         refreshMode(of: agent, pid: pid, lines: recent, arguments: details.arguments)
         refreshModel(of: agent, pid: pid, lines: recent, arguments: details.arguments)
-        var next = AgentScreen.status(title: state.title, screen: screen)
+        let read = AgentScreen.status(title: state.title, screen: screen)
         // A redraw can blank the busy line for a frame: calming down has to
         // show twice in a row, while starting work or asking shows at once.
-        if next == .idle || next == .error, next != pendingStatus, agentStatus == .working || agentStatus == .waiting {
-            pendingStatus = next
+        if read == .idle || read == .error, read != pendingStatus, screenStatus == .working || screenStatus == .waiting {
+            pendingStatus = read
             return
         }
-        pendingStatus = next
+        pendingStatus = read
+        screenStatus = read
+        lastSeen = seen
+        settleStatus()
+    }
+
+    /// The status to show, from what the screen says and what was read of
+    /// the agent's files, in the order the person needs to know it: a
+    /// failure, a question, work under way (its own or a sub-agent's), a turn
+    /// that ended unseen, work left running in the background, and only
+    /// then nothing.
+    private func settleStatus() {
+        guard let screen = screenStatus else { return }
+        // A command not recorded as sent to the background may be the one
+        // the turn under way waits on.
+        let atWork = screen == .working || screen == .waiting
+        let background = readBackground.filter { $0.known || !atWork }
+        if background != backgroundTasks { backgroundTasks = background }
+        var next = screen
+        if next == .idle, !subAgents.isEmpty { next = .working }
         if next == .idle {
             // A turn that ended unwatched stays "done" until it is looked at.
-            if agentStatus == .working, !seen { next = .done }
-            if agentStatus == .done, !seen { next = .done }
+            if agentStatus == .working || agentStatus == .done, !lastSeen {
+                next = .done
+            } else if !background.isEmpty {
+                next = .background
+            }
         }
         if next != agentStatus { agentStatus = next }
     }
@@ -457,6 +492,8 @@ final class TerminalSession: Identifiable {
         reading = nil
         guard readPID == pid, found?.pid == pid, self.agent == agent else { return }
         if files.subAgents != subAgents { subAgents = files.subAgents }
+        readBackground = files.background
+        settleStatus()
         if files.folder != agentFolder { agentFolder = files.folder }
         storedMode = files.mode
         if let read = files.model {

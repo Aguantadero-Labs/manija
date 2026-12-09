@@ -10,6 +10,9 @@ enum AgentStatus: String {
     case waiting
     /// Finished its turn while nobody was looking; turns idle once seen.
     case done
+    /// At its prompt, with work it started still running: a monitor, or a
+    /// command it sent to the background (`BackgroundTask`).
+    case background
     /// At its prompt, nothing new.
     case idle
     /// Its last turn failed: an API error, a rate limit, a bad key.
@@ -20,6 +23,7 @@ enum AgentStatus: String {
         case .working: "working"
         case .waiting: "waiting for you"
         case .done: "done"
+        case .background: "in background"
         case .idle: "idle"
         case .error: "error"
         }
@@ -439,6 +443,7 @@ extension ThemeColors {
         case .waiting: Color(hex: isDark ? 0xFFB020 : 0xB45F00)
         case .done: Color(hex: isDark ? 0x4ADE80 : 0x12813A)
         case .error: Color(hex: isDark ? 0xFF6B6B : 0xD0302F)
+        case .background: Color(hex: isDark ? 0xC084FC : 0x8B3FD9)
         case .idle: dim
         }
     }
@@ -501,6 +506,7 @@ struct AgentStatusIcon: View {
         case .working: "circle"
         case .waiting: "hand.raised.fill"
         case .done: "checkmark.circle.fill"
+        case .background: "clock.fill"
         case .idle: "circle.dotted"
         case .error: "exclamationmark.triangle.fill"
         }
