@@ -21,16 +21,24 @@ What is in the code today:
   new tab, its shell and screen as they were.
 - Tabs are reordered by dragging them along the tab bar, or by dragging a
   terminal over another row of its space in the sidebar.
+- A link in a terminal, an agent's conversation included, opens with a
+  click while Command is held (Command and Shift while the program there
+  takes the mouse for itself, as Claude Code does on its full screen):
+  Command underlines it under the pointer. A web or mail address opens in
+  the browser or the mail app; a Markdown or plain text file in the viewer
+  (below); a folder in Finder; any other file in its own app only when it
+  is a kind that is read (text, pictures, films and sound, documents), a
+  script as text in the app for plain text, and anything that would run
+  (an app, an installer, a program) is only selected in Finder. A path that
+  does not start at the root is looked for where the agent works, then
+  where the shell is.
 - A Markdown or plain text file opens in a viewer, beside the terminals
   where a terminal would be: Markdown drawn as a page (headings, lists and task lists,
   quotes, code, tables, links, and pictures that are files on this
   computer, never ones at a web address) in the window's theme, plain text
   as written.
   A click on such a file in the Outputs tab opens it there, and so does a
-  click with Command held on its path in a terminal, an agent's conversation
-  included: Command underlines the path under the pointer. While the program
-  in the terminal takes the mouse for itself, as Claude Code does on its full
-  screen, it is Command and Shift, as in Ghostty. The file opens on the
+  click with Command held on its path in a terminal (above). The file opens on the
   right of the tab in front, the whole height of it, and takes the
   keyboard: beside a terminal alone, or beside two that are one over the
   other. A tab already split across has no room there, and the file opens
@@ -86,13 +94,16 @@ What is in the code today:
   has run, and its folder, selectable to be copied as an agent's is. A click
   on either goes to the terminal. Its Outputs tab lists what the agent in
   the terminal in front made and pointed at in its current conversation,
-  newest first and five of each kind until "Show all": pull requests,
+  newest first, a file by when it last changed on disk when that is later
+  than when the conversation last named it, and five of each kind until
+  "Show all": pull requests,
   published artifacts, files changed and links, each a name over its folder,
   repository or site, with how long ago. A link whose address reads as ids
   is shown by its title, from the words the agent gave it or a web search's
   page title. A pull request already merged is left out. A link opens in the browser; a file
-  opens (a Markdown or plain text one in the viewer, any other in its own
-  app, as Open in the row's menu does for both), and the folder button on hover (or the row's menu) shows it in
+  opens (a Markdown or plain text one in the viewer, any other as a click
+  with Command held in a terminal opens it, as Open in the row's menu does
+  for both), and the folder button on hover (or the row's menu) shows it in
   Finder; a file no longer there is struck through and opens its folder.
   Code it changed in a repository is left out, being the Git tab's, and
   counted under a "Code" heading, a line per repository: a click, or the

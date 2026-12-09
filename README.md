@@ -145,6 +145,10 @@ read-only.
 - **Nothing pasted behind your back.** Manija asks before a paste that could
   run commands. Programs can't read your clipboard, and a setting makes them
   ask before changing it.
+- **Links that open, never run.** Command-click a link or a path: web
+  addresses open in the browser, files in the viewer or the app that shows
+  them. A script opens as text, and anything that would run is only shown in
+  Finder.
 - **No lost work by accident.** Manija warns you before closing a window, and
   before closing a terminal, tab or space with something still running.
 
