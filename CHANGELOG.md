@@ -5,6 +5,13 @@ heading for the release notes and for the update window, so each item is one
 line of plain text. [docs/releasing.md](docs/releasing.md) says when it is
 written.
 
+## 0.1.7-alpha
+
+- Command-click a link in a terminal to open it: web and mail addresses open in the browser or the mail app, and files and folders open too. Only kinds that are read open in their app; a script opens as text, and anything that would run is only shown in Finder.
+- Open in Outputs and the viewer's Open in its own app follow the same rule, so a file an agent named never starts a program.
+- Outputs lists a file by when it last changed on disk, when that is later than when the agent last named it, so a file a script or you changed since moves to the top.
+- Windows open again on the desktop they were on at the last quit. In 0.1.6-alpha they all stayed on the desktop in front.
+
 ## 0.1.6-alpha
 
 - Markdown and plain text files open in a viewer beside the terminal, drawn as a page in the window's theme and kept up to date as an agent writes them. Click one in Outputs, or Command-click its path in a terminal.
