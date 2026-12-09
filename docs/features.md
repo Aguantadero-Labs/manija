@@ -88,7 +88,11 @@ What is in the code today:
   the one without a mark, keeps the sparkles symbol. Under a Claude Code, Codex, OpenCode or Pi
   agent are the sub-agents it has running; a click on one has the agent show
   it in its terminal (Pi has no view of them, so its terminal is shown), and
-  a click on the agent brings its main conversation back. Its Processes tab
+  a click on the agent brings its main conversation back. Under a Claude
+  Code or Codex agent are also the monitors and commands it left running in
+  the background (Codex's background terminals), each with what it called
+  it, its kind and how long it has run; a click goes to its terminal. Its
+  Processes tab
   lists every other program running in the foreground of one of the window's
   terminals (not a shell at its prompt), with its command line, how long it
   has run, and its folder, selectable to be copied as an agent's is. A click
@@ -175,12 +179,17 @@ What is in the code today:
 - A warning before closing a window, and before closing a terminal, tab or
   space that has a program running.
 - A warning before quitting: that programs will be killed, or, when an agent
-  is working, waiting on an answer or has sub-agents running, a stronger one
-  that lists the agents whose work will be interrupted. Agents with nothing
-  under way do not count: they are resumed at the next launch.
+  is working, waiting on an answer or has sub-agents, monitors or background
+  commands running, a stronger one that lists the agents whose work will be
+  interrupted. Agents with nothing under way do not count: they are resumed
+  at the next launch, but what they left running is not. Closing the terminal
+  of an agent with something in the background says so too.
 - A status icon on a terminal that is running a coding agent (Claude Code,
   Codex, Gemini CLI and others listed in `Sources/Manija/Agents.swift`), read
-  from the process and from what its screen shows.
+  from the process and from what its screen shows. An agent at its prompt
+  is working while a sub-agent of its own is, and "in background" while
+  Claude Code has a monitor or a background command running, or Codex a
+  background terminal.
 - The agent's mode as a badge in its row of the Agents tab, in the agent's own
   words: Claude Code's permission mode (manual, accept edits, plan, auto,
   bypass permissions), OpenCode's agent (build, plan, with "auto" when it

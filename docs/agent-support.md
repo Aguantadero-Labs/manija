@@ -4,21 +4,21 @@ The one place that says, agent by agent, what Manija can do with it. Each
 column is a table in the code; adding an agent to a column is one more entry
 there, and one more mark here in the same change.
 
-| Agent | Recognized, with status | Mode | Model | Sub-agents | Resume | Usage | Outputs |
-| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Claude Code | yes | yes | yes ³ | yes | yes | yes | yes |
-| Codex | yes ¹ | yes ¹ | yes ² | yes ¹ | yes ¹ | yes ² | – |
-| Pi | yes ¹ | yes ¹ | yes ³ | yes ¹ | yes ¹ | – | – |
-| OpenCode | yes ¹ | yes ¹ | yes ³ | yes ¹ | yes ¹ | – | – |
-| Cursor Agent | yes | – | – | – | yes | – | – |
-| Gemini CLI | yes | – | – | – | – | – | – |
-| Amp | yes | – | – | – | – | – | – |
-| Copilot CLI | yes | – | – | – | – | – | – |
-| Aider | yes | – | – | – | – | – | – |
-| Droid | yes | – | – | – | – | – | – |
-| Qwen Code | yes | – | – | – | – | – | – |
-| Goose | yes | – | – | – | – | – | – |
-| Crush | yes | – | – | – | – | – | – |
+| Agent | Recognized, with status | Mode | Model | Sub-agents | Background tasks | Resume | Usage | Outputs |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Claude Code | yes | yes | yes ³ | yes | yes ⁴ | yes | yes | yes |
+| Codex | yes ¹ | yes ¹ | yes ² | yes ¹ | yes ⁴ | yes ¹ | yes ² | – |
+| Pi | yes ¹ | yes ¹ | yes ³ | yes ¹ | – | yes ¹ | – | – |
+| OpenCode | yes ¹ | yes ¹ | yes ³ | yes ¹ | – | yes ¹ | – | – |
+| Cursor Agent | yes | – | – | – | – | yes | – | – |
+| Gemini CLI | yes | – | – | – | – | – | – | – |
+| Amp | yes | – | – | – | – | – | – | – |
+| Copilot CLI | yes | – | – | – | – | – | – | – |
+| Aider | yes | – | – | – | – | – | – | – |
+| Droid | yes | – | – | – | – | – | – | – |
+| Qwen Code | yes | – | – | – | – | – | – | – |
+| Goose | yes | – | – | – | – | – | – | – |
+| Crush | yes | – | – | – | – | – | – | – |
 
 ¹ Checked against Codex 0.172.0, OpenCode 2.3.0 and Pi 1.5.2 run in a
 terminal outside the app: what their screens show, the files they write and
@@ -26,6 +26,8 @@ the keys they take are as described here, but the app has not been seen
 reading them. ² Read from files a real Codex wrote; not seen in the app.
 ³ Read from a real conversation (Claude Code 2.1.337), screen (OpenCode 2.3)
 or the footer's source (Pi 1.7.0); not seen in the app.
+⁴ The app's own code read a real Claude Code 2.1.340 and Codex 0.174.0 (app
+server 0.175.0), each with tasks running; not seen in the app's window.
 What is unverified, and every other limit, is in [gaps.md](gaps.md).
 
 | Column | Where it is in the code | An entry says |
@@ -34,6 +36,7 @@ What is unverified, and every other limit, is in [gaps.md](gaps.md).
 | Mode | `ModeSpec.all` in `Sources/Manija/Modes.swift` | what its screen shows in a mode, the options that start it in one, and where its session's file says which it is in |
 | Model | `ModelSpec.all` in `Sources/Manija/AgentModel.swift` | what its screen shows of its model and effort, the options that set them, and where its session's file says them |
 | Sub-agents | `SubAgentSpec.all` in `Sources/Manija/SubAgents.swift` | where its running sub-agents are recorded, and how a person has it show one |
+| Background tasks | `BackgroundSpec.all` in `Sources/Manija/Background.swift` | how the commands it runs are told from its other processes, and where it records which of them it left running |
 | Resume | `ResumeSpec.all` in `Sources/Manija/Resume.swift` | where its sessions are, how the running one is found, where it says it works, what resumes it |
 | Usage | `UsageSpec.all` in `Sources/Manija/Usage.swift` | who the account is, where its plan's limits are read, and the variables that mean it is not on its plan |
 | Outputs | `OutputsSpec.all` in `Sources/Manija/Outputs.swift` | which lines of its conversation are worth parsing, what each holds, and the files besides the session's own that belong to it |
@@ -56,8 +59,12 @@ agent started by a launcher, a script or a pipeline (`ollama launch pi`,
 a terminal that a program of the job opened (`script`, `expect`). When
 the job holds more than one agent, the one nearest the top is taken: an
 agent comes before the agents it runs itself. Its
-status (working, waiting for you, done, idle, error) is read off its window
-title and the bottom of its screen.
+status (working, waiting for you, done, in background, idle, error) is read
+off its window title and the bottom of its screen, and off what it has
+running: an agent at its prompt is working while one of its sub-agents is,
+and in background while it has a [background task](#background-tasks) going.
+When more than one applies, the first of these is shown: error, waiting for
+you, working, done, in background, idle.
 
 ## Mode
 
@@ -97,6 +104,34 @@ the agent is asking a question.
 | Codex | each sub-agent's own rollout, whose header names the conversation that started it; at work from its turn's start to its end | ⌥→ until the end of its status line names it (`/root/<name>`) |
 | OpenCode | the sessions under the current one in `opencode.db` (`session_v2`, OpenCode 2), busy since they were last idle | ctrl+x ↓, its Subagents tab, the row and enter; back to the main one with escape |
 | Pi | the `pi` processes running under it, which its example `subagent` extension starts, named from that tool's calls in the session file | shows its terminal only: Pi has no view of them |
+
+## Background tasks
+
+What an agent started and left running when its turn ended: a command sent
+to the background, or a monitor, a command whose output the agent is given
+line by line as it comes. While one runs and the agent is at its prompt, its
+status is "in background" rather than idle, and each is listed under it in
+the Agents tab with what the agent called it, its kind and how long it has
+run. Quitting with one running asks first, as for an agent at work: the
+agent's conversation comes back at the next launch, but what it left running
+does not. Closing its terminal says so too.
+
+| Agent | Found by | Named from |
+| --- | --- | --- |
+| Claude Code | the shells directly under its process that source its shell snapshot (`shell-snapshots/snapshot-…`) and `eval` the command; one writing to `tasks/<id>.output` is a command, one writing elsewhere (a socket) a Monitor | its `<session>.jsonl`: a Bash call with `run_in_background` and the `backgroundTaskId` its result gives, or a Monitor call, with their `description`; read back 4 MB the first time, then only what is added |
+| Codex | its rollout: the sessions the latest `world_state` records as `Running` in `command_sessions`, each found still running as a process under Codex's app server (or under Codex, with `--no-daemon`) whose arguments are its command | the `cmd` of the `exec_command` call whose output gave its `session_id`, read as for Claude Code |
+
+For Claude Code, a command the conversation does not record as sent to the
+background, as one moved there with ctrl+b, or one recorded further back
+than was read, is counted only while the agent is at its prompt, since
+until then it may be the command its turn is waiting on. It goes by its
+command.
+
+Codex calls these background terminals; its `/ps` lists them and `/stop`
+ends them. It writes to its rollout only while it works, so one that ends
+while it is at its prompt is still recorded as running: its process is what
+says it has ended. Every Codex shares one app server, so a process under it
+is taken as a session's only when its command is that session's.
 
 ## Resume
 

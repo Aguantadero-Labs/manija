@@ -97,10 +97,17 @@ func confirmClosing(_ terminals: [TerminalSession], what: String, then close: @e
     alert.alertStyle = .warning
     alert.messageText = "Close this \(what)?"
     if running.count == 1, let agent = running[0].agent {
-        // An agent goes by its own name, and says if it is in the middle of something.
-        alert.informativeText = running[0].agentStatus == .working
-            ? "\(agent.name) is working in it and will be stopped mid-task."
-            : "\(agent.name) is running in it and will be stopped."
+        // An agent goes by its own name, and says if it is in the middle of
+        // something, or has left something running.
+        let background = running[0].backgroundTasks
+        if running[0].agentStatus == .working {
+            alert.informativeText = "\(agent.name) is working in it and will be stopped mid-task."
+        } else if !background.isEmpty {
+            alert.informativeText = "\(agent.name) is running in it, with \(BackgroundTask.summary(background.map(\.kind))) "
+                + "still going. Closing it stops them."
+        } else {
+            alert.informativeText = "\(agent.name) is running in it and will be stopped."
+        }
     } else if running.count == 1 {
         let name = running[0].runningProgram.flatMap { $0.isEmpty ? nil : "“\($0)”" } ?? "A program"
         alert.informativeText = "\(name) is still running in it and will be ended."
@@ -142,11 +149,14 @@ struct QuitCandidate: Equatable {
     var isAgent = false
     var status: AgentStatus?
     var subAgents = 0
+    /// What it left running in the background. Its conversation comes back
+    /// at the next launch; these do not.
+    var background: [BackgroundTask.Kind] = []
 
     /// An agent with work under way: at a turn, stopped on a question in the
-    /// middle of one, or with sub-agents still going.
+    /// middle of one, or with sub-agents or background tasks still going.
     var interrupted: Bool {
-        isAgent && (status == .working || status == .waiting || subAgents > 0)
+        isAgent && (status == .working || status == .waiting || subAgents > 0 || !background.isEmpty)
     }
 }
 
@@ -175,17 +185,19 @@ extension QuitWarning {
             ? "Interrupt \(agents[0].name) and quit?"
             : "Interrupt \(agents.count) agents and quit?"
         var lines = agents.prefix(8).map { agent -> String in
-            var doing: String
+            var doing: [String] = []
             switch agent.status {
-            case .working: doing = "working"
-            case .waiting: doing = "waiting for your answer"
-            default: doing = ""
+            case .working: doing.append("working")
+            case .waiting: doing.append("waiting for your answer")
+            default: break
             }
             if agent.subAgents > 0 {
-                let helpers = "\(agent.subAgents) sub-agent\(agent.subAgents == 1 ? "" : "s") running"
-                doing = doing.isEmpty ? helpers : "\(doing), \(helpers)"
+                doing.append("\(agent.subAgents) sub-agent\(agent.subAgents == 1 ? "" : "s") running")
             }
-            return "• \(agent.name): \(doing)" + (agent.title.isEmpty ? "" : " — \(agent.title)")
+            if !agent.background.isEmpty {
+                doing.append("\(BackgroundTask.summary(agent.background)) running")
+            }
+            return "• \(agent.name): \(doing.joined(separator: ", "))" + (agent.title.isEmpty ? "" : " — \(agent.title)")
         }
         if agents.count > 8 { lines.append("• and \(agents.count - 8) more") }
         text = (agents.count == 1 ? "Its ongoing work will be interrupted:" : "Their ongoing work will be interrupted:")
@@ -207,7 +219,10 @@ extension TerminalSession {
         if let agent {
             // What the agent called its terminal, without the mark it animates in front.
             let title = state.title.drop { !$0.isLetter && !$0.isNumber }
-            return QuitCandidate(name: agent.name, title: String(title), isAgent: true, status: agentStatus, subAgents: subAgents.count)
+            return QuitCandidate(
+                name: agent.name, title: String(title), isAgent: true, status: agentStatus,
+                subAgents: subAgents.count, background: backgroundTasks.map(\.kind)
+            )
         }
         return runningProgram.map { QuitCandidate(name: $0) }
     }

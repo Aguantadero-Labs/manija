@@ -59,7 +59,8 @@ import Testing
         let known = Set(Agent.known)
         for keys in [AgentConfig.all.keys.map { $0 }, ModeSpec.all.keys.map { $0 }, ModelSpec.all.keys.map { $0 },
                      ResumeSpec.all.keys.map { $0 },
-                     SubAgentSpec.all.keys.map { $0 }, UsageSpec.all.keys.map { $0 }, OutputsSpec.all.keys.map { $0 }] {
+                     SubAgentSpec.all.keys.map { $0 }, BackgroundSpec.all.keys.map { $0 },
+                     UsageSpec.all.keys.map { $0 }, OutputsSpec.all.keys.map { $0 }] {
             #expect(Set(keys).isSubset(of: known))
         }
     }
@@ -82,7 +83,7 @@ import Testing
         #expect(Set(listed.keys) == Set(Agent.known.map(\.name)))
         for agent in Agent.known {
             let code = [true, ModeSpec.all[agent] != nil, ModelSpec.all[agent] != nil, SubAgentSpec.all[agent] != nil,
-                        ResumeSpec.all[agent] != nil, UsageSpec.all[agent] != nil, OutputsSpec.all[agent] != nil]
+                        BackgroundSpec.all[agent] != nil, ResumeSpec.all[agent] != nil, UsageSpec.all[agent] != nil, OutputsSpec.all[agent] != nil]
             #expect(listed[agent.name] == code, "docs/agent-support.md disagrees about \(agent.name)")
         }
     }
@@ -98,6 +99,7 @@ import Testing
         #expect(listed("Mode") == Set(ModeSpec.all.keys.map(\.name)))
         #expect(listed("Model") == Set(ModelSpec.all.keys.map(\.name)))
         #expect(listed("Sub-agents") == Set(SubAgentSpec.all.keys.map(\.name)))
+        #expect(listed("Background tasks") == Set(BackgroundSpec.all.keys.map(\.name)))
         #expect(listed("Resume") == Set(ResumeSpec.all.keys.map(\.name)))
         #expect(listed("Usage") == Set(UsageSpec.all.keys.map(\.name)))
         #expect(listed("Outputs") == Set(OutputsSpec.all.keys.map(\.name)))
@@ -509,6 +511,13 @@ import Testing
             #expect(Stores.codex(root: root, folder: "/work", since: .distantPast).map(\.name) == [main])
             #expect(Stores.codexSession(inRollout: "\(day)/rollout-2026-12-02T09-14-10-01a236ad-cfe6-7233-bffe-e147ead8ec7e.jsonl") == nil)
             #expect(Stores.codexRollout(root: root, id: main) == "\(day)/rollout-2026-12-02T09-14-10-\(main).jsonl")
+
+            // Once its app server keeps locks, a conversation it has closed
+            // (as `/new` does) is not matched.
+            let newer = "01a236af-0000-7000-8000-000000000002"
+            rollout(newer, #""session_id":"\#(newer)","thread_source":"user","#, ["task_started"])
+            Scratch.write("", to: "\(root)/thread-writer-locks/\(newer).lock")
+            #expect(Stores.codex(root: root, folder: "/work", since: .distantPast).map(\.name) == [newer])
         }
     }
 

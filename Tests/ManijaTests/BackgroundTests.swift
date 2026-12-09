@@ -1,0 +1,165 @@
+import Foundation
+@testable import Manija
+import Testing
+
+@Suite struct Background {
+    /// The script Claude Code 2.1 gives `zsh -c` for each command, as `ps` showed it.
+    private func script(_ quoted: String, snapshot: String = "/Users/x/.claude/shell-snapshots/snapshot-zsh-1-a.sh") -> String {
+        "source \(snapshot) 2>/dev/null || true && \\builtin setopt NO_EXTENDED_GLOB 2>/dev/null || true && "
+            + "{ \\builtin unalias -- 'which'; \\builtin unset -f -- 'which'; } >/dev/null 2>&1 || true && "
+            + "eval \(quoted) < /dev/null && pwd -P >| /tmp/claude-3753-cwd"
+    }
+
+    @Test func theCommandIsTheWordHandedToEval() {
+        #expect(ClaudeBackground.command(inScript: script("'while true; do sleep 300; echo tick; done'"))
+            == "while true; do sleep 300; echo tick; done")
+        // A quote in the command is closed, given in double quotes, and opened again.
+        #expect(ClaudeBackground.command(inScript: script(#"'echo '"'"'it'"'"'s'"#)) == "echo 'it's")
+        #expect(ClaudeBackground.command(inScript: script(#"'a && eval b'"#)) == "a && eval b")
+        #expect(ClaudeBackground.firstWord(#""say \"hi\" \$HOME" rest"#) == #"say "hi" $HOME"#)
+        #expect(ClaudeBackground.firstWord("'not closed") == nil)
+        #expect(ClaudeBackground.command(inScript: "zsh -c 'sleep 1'") == nil)
+    }
+
+    @Test func aTaskIsNamedByItsOutputFile() {
+        #expect(ClaudeBackground.taskID("/private/tmp/claude-501/-Users-x/abc/tasks/b8vp92q7e.output") == "b8vp92q7e")
+        #expect(ClaudeBackground.taskID("/private/tmp/claude-501/-Users-x/abc/b8vp92q7e.output") == nil)
+        #expect(ClaudeBackground.taskID("/private/tmp/tasks/notes.txt") == nil)
+    }
+
+    /// Lines as Claude Code writes them, cut to what is read.
+    private let lines = [
+        #"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"sleep 600","description":"Wait for the build","run_in_background":true}}]}}"#,
+        #"{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_1","type":"tool_result","content":"Command running in background with ID: b8vp92q7e."}]},"toolUseResult":{"stdout":"","backgroundTaskId":"b8vp92q7e"}}"#,
+        #"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_2","name":"Monitor","input":{"command":"tail -f log | grep --line-buffered ERROR","description":"errors in the log","timeout_ms":900000}}]}}"#,
+        #"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_3","name":"Bash","input":{"command":"ls","description":"List"}}]}}"#,
+    ]
+
+    private func launches() -> ClaudeBackground.Launches {
+        var launches = ClaudeBackground.Launches()
+        for line in lines { ClaudeBackground.fold(&launches, Data(line.utf8)) }
+        return launches
+    }
+
+    @Test func theConversationSaysWhatWasSentToTheBackground() {
+        let launches = launches()
+        #expect(launches.calls.isEmpty)
+        #expect(launches.tasks == ["b8vp92q7e": .init(command: "sleep 600", description: "Wait for the build")])
+        #expect(launches.monitors == [.init(command: "tail -f log | grep --line-buffered ERROR", description: "errors in the log")])
+    }
+
+    @Test func aShellIsTakenForWhatTheConversationSaysItIs() {
+        let launches = launches()
+        let started = Date()
+        let command = ClaudeBackground.task(
+            pid: 1, shell: .init(command: "sleep 600", taskID: "b8vp92q7e", started: started), launches: launches
+        )
+        #expect(command.kind == .command && command.known && command.title == "Wait for the build")
+
+        let monitor = ClaudeBackground.task(
+            pid: 2, shell: .init(command: "tail -f log | grep --line-buffered ERROR", taskID: nil, started: started),
+            launches: launches
+        )
+        #expect(monitor.kind == .monitor && monitor.known && monitor.title == "errors in the log")
+
+        // The command a turn is waiting on: not known, and named by its command.
+        let foreground = ClaudeBackground.task(
+            pid: 3, shell: .init(command: "make test", taskID: "bzzz", started: started), launches: launches
+        )
+        #expect(foreground.kind == .command && !foreground.known && foreground.title == "make test")
+    }
+
+    /// Lines as Codex 0.174 wrote them, cut to what is read.
+    private let rollout = [
+        #"{"timestamp":"t","type":"response_item","payload":{"type":"custom_tool_call","status":"completed","call_id":"call_1","name":"exec","input":"const r = await tools.exec_command({cmd:\"sleep 901 && echo \\\"done\\\"\",tty:false,yield_time_ms:250});\ntext(JSON.stringify(r));\n"}}"#,
+        #"{"timestamp":"t","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"call_1","output":[{"type":"input_text","text":"Script completed\n"},{"type":"input_text","text":"{\"chunk_id\":\"52517e\",\"session_id\":28999,\"output\":\"\"}"}]}}"#,
+        #"{"timestamp":"t","type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"npm run dev\",\"tty\":true}","call_id":"call_2"}}"#,
+        #"{"timestamp":"t","type":"response_item","payload":{"type":"function_call_output","call_id":"call_2","output":"Process running with session ID 55041"}}"#,
+        #"{"timestamp":"t","type":"world_state","payload":{"full":false,"state":{"command_sessions":{"sessions":{"28999":{"session_id":28999,"status":"Running","in_use":false},"55041":{"session_id":55041,"status":"Running","in_use":false}},"omitted":0}}}}"#,
+    ]
+
+    private func sessions(_ lines: [String]) -> CodexBackground.Sessions {
+        var sessions = CodexBackground.Sessions()
+        for line in lines { CodexBackground.fold(&sessions, Data(line.utf8)) }
+        return sessions
+    }
+
+    @Test func codexRecordsEachSessionsCommandAndState() {
+        let running = sessions(rollout).running
+        #expect(running.map(\.id) == [28999, 55041])
+        #expect(running.map(\.command) == [#"sleep 901 && echo "done""#, "npm run dev"])
+
+        // A later part of the state says one has exited; a whole state with none ends both.
+        let exited = #"{"timestamp":"t","type":"world_state","payload":{"full":false,"state":{"command_sessions":{"sessions":{"55041":{"status":"Exited"}}}}}}"#
+        #expect(sessions(rollout + [exited]).running.map(\.id) == [28999])
+        let whole = #"{"timestamp":"t","type":"world_state","payload":{"full":true,"state":{"command_sessions":{"sessions":{}}}}}"#
+        #expect(sessions(rollout + [whole]).running.isEmpty)
+    }
+
+    @Test func codexsCommandsInOneCallAreToldApartByOrder() {
+        #expect(CodexBackground.commandLiterals(in: #"await tools.exec_command({cmd:"a"}); await tools.exec_command({ "cmd": "b \"c\"" })"#)
+            == ["a", #"b "c""#])
+        #expect(CodexBackground.sessionIDs(in: #"{"session_id":1} … Process running with session ID 2"#) == [1, 2])
+    }
+
+    /// As `ps` showed them under its app server.
+    @Test func aCodexSessionIsFoundByItsProcessArguments() {
+        #expect(CodexBackground.runs(["/bin/zsh", "-c", "sleep 901 && echo done"], "sleep 901 && echo done"))
+        #expect(CodexBackground.runs(["sleep", "900"], "sleep 900"))
+        #expect(CodexBackground.runs(["echo", "a b"], "echo 'a b'"))
+        #expect(!CodexBackground.runs(["sleep", "900"], "sleep 901"))
+        #expect(!CodexBackground.runs(["/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl"], "sleep 900"))
+    }
+
+    @Test func kindsAreCounted() {
+        #expect(BackgroundTask.summary([.monitor]) == "1 monitor")
+        #expect(BackgroundTask.summary([.command, .command]) == "2 background commands")
+        #expect(BackgroundTask.summary([.command, .monitor, .command]) == "1 monitor and 2 background commands")
+    }
+
+    /// The test stands in for Claude Code: the shells are its own children,
+    /// one writing to a task's output file and one to a pipe, as a Monitor's
+    /// writes to a socket.
+    @Test func shellsUnderTheAgentAreFound() throws {
+        try Scratch.folder { folder in
+            let snapshot = folder + "/shell-snapshots/snapshot-zsh-1-a.sh"
+            Scratch.write("", to: snapshot)
+            let output = folder + "/session/tasks/b8vp92q7e.output"
+            Scratch.write("", to: output)
+            let conversation = folder + "/session.jsonl"
+            Scratch.write(lines.joined(separator: "\n") + "\n", to: conversation)
+            Scratch.write("", to: folder + "/log")
+
+            func start(_ quoted: String, writingTo out: Any) throws -> Process {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+                process.arguments = ["-c", script(quoted, snapshot: snapshot)]
+                process.standardOutput = out
+                process.currentDirectoryURL = URL(fileURLWithPath: folder)
+                try process.run()
+                return process
+            }
+            let command = try start("'sleep 600'", writingTo: try FileHandle(forWritingTo: URL(fileURLWithPath: output)))
+            let monitor = try start("'tail -f log | grep --line-buffered ERROR'", writingTo: Pipe())
+            // Their commands too, or `tail -f` outlives the test.
+            defer {
+                for shell in [command, monitor] {
+                    for child in ProcessFiles.children(of: shell.processIdentifier) { kill(child, SIGTERM) }
+                    shell.terminate()
+                }
+            }
+            // Until the shells have their arguments and files in place.
+            var found: [BackgroundTask] = []
+            for _ in 0 ..< 50 {
+                found = ClaudeBackground.running(pid: getpid()) { LiveSession(id: "s", root: folder, file: conversation) }
+                if found.count == 2 { break }
+                usleep(20000)
+            }
+            let byKind = Dictionary(uniqueKeysWithValues: found.map { ($0.kind, $0) })
+            #expect(byKind[.command]?.title == "Wait for the build")
+            #expect(byKind[.command]?.known == true)
+            #expect(byKind[.monitor]?.title == "errors in the log")
+            #expect(byKind[.monitor]?.known == true)
+        }
+    }
+}

@@ -61,11 +61,14 @@ want to know at a glance which one needs them.
 <img src="https://manija.sh/img/agents.png" width="478" alt="The Agents tab: four Claude Code agents, one waiting for you, one done and two working, each row led by what the agent is doing, with its folder and badges for its space, the agent, its mode (manual, auto, plan) and its model and effort ("Haiku 5.5 · medium"), and sub-agents listed under the two that are working">
 
 The Agents tab lists every coding agent in the window, sorted by who needs
-you most: failed, asking, done, working, idle. Each row shows what the agent
+you most: failed, asking, done, working, in background, idle. Each row shows what the agent
 is up to, its status and its folder, with badges for its space, the agent,
 its mode (plan, manual, auto) and the model it answers with and its effort
 ("Opus 5.5 · high"). Sub-agents show up under their parent; click
-one and Claude Code, Codex or OpenCode opens it in its terminal.
+one and Claude Code, Codex or OpenCode opens it in its terminal. What Claude
+Code or Codex left running in the background, a monitor or a command, is
+listed there too: while one runs, the agent is "in background" rather than
+idle, and quitting asks first.
 
 Quit with agents running and open the app again: each one picks up its
 conversation, on the same account, however you started it.
@@ -163,6 +166,7 @@ Copilot CLI, Aider, Droid, Qwen Code, Goose, Crush and Pi.
 | Mode | Claude Code, Codex, OpenCode, Pi |
 | Model | Claude Code, Codex, Pi, OpenCode |
 | Sub-agents | Claude Code, Codex, OpenCode, Pi |
+| Background tasks | Claude Code, Codex |
 | Resume | Claude Code, Codex, Pi, OpenCode, Cursor Agent |
 | Usage | Claude Code, Codex |
 | Outputs | Claude Code |

@@ -2,8 +2,22 @@
 import Testing
 
 @Suite struct Quitting {
-    private func agent(_ status: AgentStatus?, subAgents: Int = 0, name: String = "Claude Code") -> QuitCandidate {
-        QuitCandidate(name: name, title: "Fix it", isAgent: true, status: status, subAgents: subAgents)
+    private func agent(
+        _ status: AgentStatus?, subAgents: Int = 0, background: [BackgroundTask.Kind] = [], name: String = "Claude Code"
+    ) -> QuitCandidate {
+        QuitCandidate(name: name, title: "Fix it", isAgent: true, status: status, subAgents: subAgents, background: background)
+    }
+
+    /// Its conversation comes back at the next launch; what it left running does not.
+    @Test func agentsWithWorkInTheBackgroundAreInterrupted() {
+        let warning = QuitWarning([agent(.background, background: [.monitor, .command, .command])])
+        #expect(warning?.interruptsAgents == true)
+        #expect(warning?.text ==
+            "Its ongoing work will be interrupted:\n\n• Claude Code: 1 monitor and 2 background commands running — Fix it")
+        #expect(
+            QuitWarning([agent(.working, subAgents: 1, background: [.monitor])])?.text ==
+            "Its ongoing work will be interrupted:\n\n• Claude Code: working, 1 sub-agent running, 1 monitor running — Fix it"
+        )
     }
 
     @Test func nothingRunningAsksNothing() {

@@ -696,10 +696,19 @@ enum Stores {
     /// Codex: `sessions/<year>/<month>/<day>/rollout-…-<id>.jsonl`, whose
     /// header line names the folder. Only the last few days are looked at,
     /// and only conversations of their own, not their sub-agents'.
+    ///
+    /// Codex's app server holds `thread-writer-locks/<id>.lock` for each
+    /// conversation it has open and removes it when that one is closed, as
+    /// `/new` does. Where that folder exists, a conversation without its lock
+    /// is left out: otherwise a Codex that moved to a new conversation would
+    /// be matched to the first one it had since it started.
     static func codex(root: String, folder: String, since: Date) -> [StoredSession] {
-        codexRollouts(root: root).compactMap { rollout in
+        let locks = "\(root)/thread-writer-locks"
+        let checkLocks = files.fileExists(atPath: locks)
+        return codexRollouts(root: root).compactMap { rollout in
             guard let dates = dates(rollout), dates.touched >= since, let header = codexHeader(rollout),
-                  !header.isSubAgent, header.folder == folder else { return nil }
+                  !header.isSubAgent, header.folder == folder,
+                  !checkLocks || files.fileExists(atPath: "\(locks)/\(header.id).lock") else { return nil }
             return StoredSession(name: header.id, made: dates.made, touched: dates.touched)
         }
     }
@@ -875,6 +884,17 @@ enum ProcessFiles {
         let filled = proc_listchildpids(pid, &pids, Int32(pids.count * MemoryLayout<pid_t>.stride))
         guard filled > 0 else { return [] }
         // The count of pids, though the size of the buffer is given in bytes.
+        return pids.prefix(Int(filled)).filter { $0 > 0 }
+    }
+
+    /// Every process on this Mac.
+    static func all() -> [pid_t] {
+        let count = proc_listallpids(nil, 0)
+        guard count > 0 else { return [] }
+        var pids = [pid_t](repeating: 0, count: Int(count) + 64)
+        // A count of pids again, as above.
+        let filled = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.stride))
+        guard filled > 0 else { return [] }
         return pids.prefix(Int(filled)).filter { $0 > 0 }
     }
 
