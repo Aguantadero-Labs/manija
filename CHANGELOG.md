@@ -5,6 +5,16 @@ heading for the release notes and for the update window, so each item is one
 line of plain text. [docs/releasing.md](docs/releasing.md) says when it is
 written.
 
+## 0.1.8-alpha
+
+- Find in a terminal with ⌘F: it searches the screen and the scrollback as you type, marks every match and counts them. Return and ⇧Return go through them, and ⌘E searches for what is selected.
+- A space moves to another window, or to a new one: right-click it and pick Move to, drag it onto another window's sidebar, or use Window > Move Space to. What runs in it keeps running.
+- What Claude Code or Codex left running in the background, a monitor or a command, is listed under the agent in the Agents tab. The agent shows "in background" while one runs, and closing or quitting warns that it will stop.
+- The Outputs tab lists the files and folders the agent names in its answers under Named, such as a PDF a script of its made.
+- When there are more tabs than fit, arrows at the ends of the tab bar show it and bring the rest into view, and the tab in front is kept in view.
+- Double-click the tab bar, the top of the sidebar or the right panel's tabs, or the room under the spaces, to zoom the window, as System Settings says for a title bar.
+- A Codex agent that started a new conversation with /new is read from that one, not from its first.
+
 ## 0.1.7-alpha
 
 - Command-click a link in a terminal to open it: web and mail addresses open in the browser or the mail app, and files and folders open too. Only kinds that are read open in their app; a script opens as text, and anything that would run is only shown in Finder.
