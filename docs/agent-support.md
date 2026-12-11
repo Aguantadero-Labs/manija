@@ -119,7 +119,7 @@ does not. Closing its terminal says so too.
 | Agent | Found by | Named from |
 | --- | --- | --- |
 | Claude Code | the shells directly under its process that source its shell snapshot (`shell-snapshots/snapshot-…`) and `eval` the command; one writing to `tasks/<id>.output` is a command, one writing elsewhere (a socket) a Monitor | its `<session>.jsonl`: a Bash call with `run_in_background` and the `backgroundTaskId` its result gives, or a Monitor call, with their `description`; read back 4 MB the first time, then only what is added |
-| Codex | its rollout: the sessions the latest `world_state` records as `Running` in `command_sessions`, each found still running as a process under Codex's app server (or under Codex, with `--no-daemon`) whose arguments are its command | the `cmd` of the `exec_command` call whose output gave its `session_id`, read as for Claude Code |
+| Codex | its rollout: the sessions its `world_state` lines leave as `Running` in `command_sessions` (a whole state, then the patches on it), each found still running as a process under Codex's app server (or under Codex, with `--no-daemon`) whose arguments are its command | the `cmd` of the `exec_command` call whose output gave its `session_id`, read as for Claude Code |
 
 For Claude Code, a command the conversation does not record as sent to the
 background, as one moved there with ctrl+b, or one recorded further back

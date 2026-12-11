@@ -260,8 +260,13 @@ enum ClaudeBackground {
 /// Codex runs each command an `exec_command` call asks for as a session, and
 /// one still running when the call returns stays open: a "background
 /// terminal", as its `/ps` lists them. Its rollout records each call's `cmd`
-/// and the `session_id` its output gave, and after each step a `world_state`
-/// whose `command_sessions` say which are `Running` and which `Exited`.
+/// and the `session_id` its output gave, and a `world_state` whenever what
+/// the model is told changes, whose `command_sessions` say which are
+/// `Running` and which `Exited`. A whole one (`full`) is all there is, so
+/// with no `command_sessions` in it there are none; any other is a merge
+/// patch on the one before (RFC 7386), where null takes away: one session,
+/// or all of them. Codex lists 16 sessions at most. Read in Codex
+/// 0.174.0's source (`WorldStateItem`, `CommandSessionsState`).
 /// Nothing is written while it is at its prompt, so one that ends then is
 /// still recorded as running; its process says whether it is. That runs
 /// under Codex's app server, a process of its own that every Codex shares
@@ -333,28 +338,57 @@ enum CodexBackground {
     }
 
     /// The rollout, read back 4 MB the first time and then only what is
-    /// added. Only the lines of tool calls, of outputs that name a session,
-    /// and of session states are parsed.
+    /// added. Only the lines of `exec_command` calls, of outputs that name
+    /// a session, and of session states are parsed (`tells`).
     static let log = TailLog<Sessions>(
-        markers: [#""type":"custom_tool_call""#, #""type":"function_call""#, #"session_id\":"#, "session ID", #""command_sessions""#],
+        markers: [#""type":"custom_tool_call""#, #""type":"function_call""#, #"session_id\":"#, "session ID", #""type":"world_state""#],
         until: [], initial: Sessions()
     ) { sessions, lines, _ in
         for line in lines { fold(&sessions, line) }
     }
 
     private static let execCall = Data("exec_command".utf8)
+    private static let stateEntry = Data(#""type":"world_state""#.utf8)
+    private static let wholeState = Data(#""full":true"#.utf8)
+    private static let sessionsKey = Data(#""command_sessions""#.utf8)
+    private static let callTypes = [#""type":"custom_tool_call""#, #""type":"function_call""#].map { Data($0.utf8) }
+    private static let outputTypes = [#""type":"custom_tool_call_output""#, #""type":"function_call_output""#].map { Data($0.utf8) }
+
+    /// Whether a line can say anything here, told from its bytes: a state
+    /// that is whole or has sessions, an output, or a call that names
+    /// `exec_command`. The markers let more
+    /// through, and all of it was parsed to be dropped: any line with the
+    /// words "session ID" in it, as the list of tools Codex writes into a
+    /// conversation has, 36 KB a line, and every call of another tool, a
+    /// patch among them. A quote inside a text is written `\"`, so no text
+    /// passes for a kind of line.
+    static func tells(_ line: Data) -> Bool {
+        func has(_ mark: Data) -> Bool { line.range(of: mark) != nil }
+        if has(stateEntry) { return has(wholeState) || has(sessionsKey) }
+        if outputTypes.contains(where: has) { return true }
+        return has(execCall) && callTypes.contains(where: has)
+    }
 
     static func fold(_ sessions: inout Sessions, _ line: Data) {
-        guard let entry = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+        guard tells(line), let entry = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
               let payload = entry["payload"] as? [String: Any] else { return }
         if entry["type"] as? String == "world_state" {
             guard let state = payload["state"] as? [String: Any] else { return }
-            // A whole state replaces what was known; a part adds to it.
+            // A whole state is all there is; a part patches what was known,
+            // and what it does not name stays as it was.
             if payload["full"] as? Bool == true { sessions.status = [:] }
-            let listed = (state["command_sessions"] as? [String: Any])?["sessions"] as? [String: Any] ?? [:]
+            guard let section = state["command_sessions"] else { return }
+            // Null in a patch: the sessions are gone, all of them or one.
+            guard let section = section as? [String: Any] else { return sessions.status = [:] }
+            guard let listed = section["sessions"] else { return }
+            guard let listed = listed as? [String: Any] else { return sessions.status = [:] }
             for (key, value) in listed {
-                guard let id = Int(key), let status = (value as? [String: Any])?["status"] as? String else { continue }
-                sessions.status[id] = status
+                guard let id = Int(key) else { continue }
+                if let status = (value as? [String: Any])?["status"] as? String {
+                    sessions.status[id] = status
+                } else if value is NSNull {
+                    sessions.status[id] = nil
+                }
             }
             return
         }
@@ -362,7 +396,7 @@ enum CodexBackground {
         switch kind {
         case "custom_tool_call":
             // Its JavaScript, when it calls `exec_command`.
-            guard line.range(of: execCall) != nil, let input = payload["input"] as? String else { return }
+            guard let input = payload["input"] as? String else { return }
             let commands = commandLiterals(in: input)
             if !commands.isEmpty { sessions.calls[call] = commands }
         case "function_call" where payload["name"] as? String == "exec_command":

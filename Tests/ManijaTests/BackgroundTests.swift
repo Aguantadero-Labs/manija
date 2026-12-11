@@ -117,6 +117,65 @@ import Testing
         #expect(sessions(rollout + [whole]).running.isEmpty)
     }
 
+    /// A whole state is all there is, and any other is a merge patch on
+    /// the one before, where null takes away (Codex 0.174.0's source).
+    @Test func codexsStatesAreWholeOrPatches() throws {
+        func state(_ full: Bool, _ sections: String) -> String {
+            #"{"timestamp":"t","type":"world_state","payload":{"full":\#(full),"state":{\#(sections)}}}"#
+        }
+        // Whole, with no sessions in it, as a conversation starts: none run.
+        let start = state(true, #""model":{"slug":"gpt"},"tools":{"hash":"1f"}"#)
+        #expect(CodexBackground.tells(Data(start.utf8)))
+        #expect(sessions(rollout + [start]).running.isEmpty)
+        // Whole, with one: that one only.
+        let one = state(true, #""command_sessions":{"sessions":{"55041":{"session_id":55041,"status":"Running","in_use":false}},"omitted":0}"#)
+        #expect(sessions(rollout + [one]).running.map(\.id) == [55041])
+        // A patch that takes one session away, and one that takes them all.
+        let gone = state(false, #""command_sessions":{"sessions":{"28999":null}}"#)
+        #expect(sessions(rollout + [gone]).running.map(\.id) == [55041])
+        #expect(sessions(rollout + [state(false, #""command_sessions":null"#)]).running.isEmpty)
+        // One of something else, or of a session's other fields, changes nothing.
+        let other = state(false, #""environments":{"cwd":"/Users/x/git/manija"}"#)
+        #expect(!CodexBackground.tells(Data(other.utf8)))
+        let busy = state(false, #""command_sessions":{"sessions":{"28999":{"in_use":true}},"omitted":1}"#)
+        #expect(sessions(rollout + [other, busy]).running.map(\.id) == [28999, 55041])
+
+        // As read from its file, where a line is found by its markers.
+        try Scratch.folder { folder in
+            let file = folder + "/rollout.jsonl"
+            Scratch.write((rollout + [other]).joined(separator: "\n") + "\n", to: file)
+            #expect(CodexBackground.log.read(file)?.running.map(\.id) == [28999, 55041])
+            let handle = try #require(FileHandle(forWritingAtPath: file))
+            handle.seekToEndOfFile()
+            handle.write(Data((start + "\n").utf8))
+            try handle.close()
+            #expect(CodexBackground.log.read(file)?.running.isEmpty == true)
+        }
+    }
+
+    /// Lines the markers let through that say nothing of a session, made
+    /// up to the kinds found in real rollouts: the list of tools, whose
+    /// text has the words "session ID", a patch, another tool's call, and
+    /// a message that quotes a line.
+    @Test func codexParsesOnlyTheLinesThatCanSayAnything() {
+        for line in rollout { #expect(CodexBackground.tells(Data(line.utf8))) }
+        let others = [
+            #"{"timestamp":"t","type":"response_item","payload":{"type":"additional_tools","tools":[{"type":"function","name":"exec_command","description":"Runs a command, returning output or a session ID for ongoing interaction."}]}}"#,
+            #"{"timestamp":"t","type":"response_item","payload":{"type":"custom_tool_call","status":"completed","call_id":"call_3","name":"exec","input":"await tools.apply_patch(\"*** Begin Patch\\n*** End Patch\");"}}"#,
+            #"{"timestamp":"t","type":"response_item","payload":{"type":"function_call","name":"spawn_agent","arguments":"{\"message\":\"find the session ID\"}","call_id":"call_4"}}"#,
+            #"{"timestamp":"t","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"It wrote {\"type\":\"world_state\"} and {\"type\":\"function_call_output\"} for exec_command, session ID 7."}]}}"#,
+        ]
+        var known = sessions(rollout)
+        let before = known
+        for line in others {
+            // Each is a line of JSON, as the ones read are.
+            #expect((try? JSONSerialization.jsonObject(with: Data(line.utf8))) != nil)
+            #expect(!CodexBackground.tells(Data(line.utf8)))
+            CodexBackground.fold(&known, Data(line.utf8))
+        }
+        #expect(known == before)
+    }
+
     @Test func codexsCommandsInOneCallAreToldApartByOrder() {
         #expect(CodexBackground.commandLiterals(in: #"await tools.exec_command({cmd:"a"}); await tools.exec_command({ "cmd": "b \"c\"" })"#)
             == ["a", #"b "c""#])

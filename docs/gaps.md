@@ -652,6 +652,17 @@ its sandbox could not start them inside the one these checks ran in.
   agents running the same command can be given each other's process.
 - Its rollout is read back 4 MB the first time. A session started further
   back has no known command, and does not count.
+- Its states are read as the source of Codex 0.174.0 defines them
+  (`WorldStateItem`, `CommandSessionsState`): a whole one is all there is,
+  so with no `command_sessions` in it there are none, and any other is a
+  merge patch on the one before, where null takes a session away. The
+  conversations on this Mac hold 23 whole states, none with sessions, and
+  3 patches that take one away. `swift test` covers both with lines made
+  up to that shape (`Background`); it was not tried in the app with a real
+  Codex.
+- Codex lists 16 sessions in a state at most, those with the lowest
+  numbers (`MAX_SESSIONS` in the same source). With more open, the newest
+  are not listed, and do not count. Read in the source, not tried.
 - The command is read out of the JavaScript of its `exec` call
   (`tools.exec_command({cmd:"…"})`), a double-quoted string only; one the
   model wrote another way is not read. With several such calls in one

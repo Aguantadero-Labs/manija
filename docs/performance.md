@@ -79,7 +79,12 @@ frame of whatever terminal is in front.
   lines that hold one reach the fold. In the fold, parse only the lines
   that can still change the answer: past Claude Code's newest answer, only
   an ultracode switch is parsed, because older answers are often the
-  largest lines in the file.
+  largest lines in the file. A marker of plain words lets other lines
+  through: "session ID", there for the outputs of Codex's commands, is also
+  in the list of tools Codex writes into a conversation, 36 KB a line. So
+  that fold checks what kind of line it has before it parses
+  (`CodexBackground.tells`): 0.05 ms against 0.19 ms to parse such a line,
+  timed in a program of its own.
 - **Use the readers that already exist before writing another.** The model
   badge, the Git tab's latest pull request (`LatestLog`) and Codex's
   settings all read through `TailLog`. `OutputLog` reads forward from the
