@@ -34,6 +34,18 @@ struct BackgroundTask: Identifiable, Equatable {
         }
     }
 
+    /// Those of an agent's running commands that it left in the
+    /// background. One its conversation records as sent there always is.
+    /// Any other may be a command something still waits on: the agent's own
+    /// turn, while its screen says it works or asks, or a sub-agent's. A
+    /// sub-agent runs its commands under the agent as the agent does, also
+    /// while the agent is back at its prompt, so with one at work only the
+    /// recorded ones count. `screen`: what the agent's screen says.
+    static func left(of running: [BackgroundTask], screen: AgentStatus, subAgents: Int) -> [BackgroundTask] {
+        let waitedOn = screen == .working || screen == .waiting || subAgents > 0
+        return running.filter { $0.known || !waitedOn }
+    }
+
     /// "1 monitor", "2 background commands", "1 monitor and 2 background
     /// commands": what `tasks` are, counted by kind.
     static func summary(_ tasks: [Kind]) -> String {

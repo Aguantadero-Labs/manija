@@ -43,7 +43,8 @@ final class TerminalSession: Identifiable {
     private(set) var subAgents: [SubAgent] = []
     /// What its agent left running in the background, read with the
     /// sub-agents: those its conversation records, and while it is at its
-    /// prompt any other command of its own still going.
+    /// prompt with no sub-agent at work any other command of its own still
+    /// going (`BackgroundTask.left`).
     private(set) var backgroundTasks: [BackgroundTask] = []
     /// Every command of its agent's still running, as last read.
     @ObservationIgnored private var readBackground: [BackgroundTask] = []
@@ -498,10 +499,7 @@ final class TerminalSession: Identifiable {
     /// then nothing.
     private func settleStatus() {
         guard let screen = screenStatus else { return }
-        // A command not recorded as sent to the background may be the one
-        // the turn under way waits on.
-        let atWork = screen == .working || screen == .waiting
-        let background = readBackground.filter { $0.known || !atWork }
+        let background = BackgroundTask.left(of: readBackground, screen: screen, subAgents: subAgents.count)
         if background != backgroundTasks { backgroundTasks = background }
         var next = screen
         if next == .idle, !subAgents.isEmpty { next = .working }

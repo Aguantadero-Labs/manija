@@ -69,6 +69,27 @@ import Testing
         #expect(foreground.kind == .command && !foreground.known && foreground.title == "make test")
     }
 
+    /// A command the conversation does not record counts as left in the
+    /// background only while nothing can be waiting on it: the agent's own
+    /// turn, or a sub-agent, whose commands run under the agent while the
+    /// agent itself is at its prompt.
+    @Test func aCommandSomethingMayWaitOnIsNotLeftInTheBackground() {
+        let started = Date()
+        let recorded = BackgroundTask(id: 1, kind: .command, title: "Wait for the build", command: "sleep 600", started: started, known: true)
+        let other = BackgroundTask(id: 2, kind: .command, title: "make test", command: "make test", started: started, known: false)
+        let running = [recorded, other]
+
+        // At its prompt, alone: both were left running.
+        #expect(BackgroundTask.left(of: running, screen: .idle, subAgents: 0) == running)
+        #expect(BackgroundTask.left(of: running, screen: .error, subAgents: 0) == running)
+        // In a turn, the other one may be what the turn waits on.
+        #expect(BackgroundTask.left(of: running, screen: .working, subAgents: 0) == [recorded])
+        #expect(BackgroundTask.left(of: running, screen: .waiting, subAgents: 0) == [recorded])
+        // At its prompt with a sub-agent at work, it may be the sub-agent's.
+        #expect(BackgroundTask.left(of: running, screen: .idle, subAgents: 1) == [recorded])
+        #expect(BackgroundTask.left(of: [other], screen: .idle, subAgents: 2).isEmpty)
+    }
+
     /// Lines as Codex 0.174 wrote them, cut to what is read.
     private let rollout = [
         #"{"timestamp":"t","type":"response_item","payload":{"type":"custom_tool_call","status":"completed","call_id":"call_1","name":"exec","input":"const r = await tools.exec_command({cmd:\"sleep 901 && echo \\\"done\\\"\",tty:false,yield_time_ms:250});\ntext(JSON.stringify(r));\n"}}"#,

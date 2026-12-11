@@ -77,3 +77,8 @@ repository names.
   only the space in front, so a file open in another space or window opened
   a second time. Search the window's spaces, then the other windows
   (`WindowState.showFile`).
+- **An agent at its prompt may still have a sub-agent at work.** Whether a
+  turn is under way was read off the agent's screen alone, so each command
+  a sub-agent ran in the background of an idle prompt was listed as a
+  background task. What asks "is anything waiting on this" counts the
+  sub-agents too (`BackgroundTask.left`).

@@ -123,9 +123,9 @@ does not. Closing its terminal says so too.
 
 For Claude Code, a command the conversation does not record as sent to the
 background, as one moved there with ctrl+b, or one recorded further back
-than was read, is counted only while the agent is at its prompt, since
-until then it may be the command its turn is waiting on. It goes by its
-command.
+than was read, is counted only while the agent is at its prompt with no
+sub-agent at work, since until then it may be the command its turn, or a
+sub-agent's, is waiting on. It goes by its command.
 
 Codex calls these background terminals; its `/ps` lists them and `/stop`
 ends them. It writes to its rollout only while it works, so one that ends

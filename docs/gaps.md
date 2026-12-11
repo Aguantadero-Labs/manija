@@ -584,9 +584,16 @@ call run in the background and a Monitor.
   command run with `!` at the prompt, if it took the same shell, would count
   as a Monitor while it ran.
 - A command the conversation does not record as sent to the background (one
-  moved there with ctrl+b, one started by a sub-agent, or one further back
-  than the 4 MB read) counts only while the agent is at its prompt, and goes
-  by its command, not its description.
+  moved there with ctrl+b, one a sub-agent sent there, or one further back
+  than the 4 MB read) counts only while the agent is at its prompt with no
+  sub-agent at work (`BackgroundTask.left`), and goes by its command, not
+  its description. Until then it may be the command a turn is waiting on.
+  A sub-agent's commands run under the agent's process as the agent's own
+  do, also while the agent is back at its prompt, and each one a sub-agent
+  ran was listed as a background command while it lasted. So one moved to
+  the background with ctrl+b is not listed while a sub-agent works, and
+  shows again when it is done. `swift test` covers the rule (`Background`);
+  it was not tried in the app with a real sub-agent in the background.
 - A `/loop` waiting for its next turn (`ScheduleWakeup`) and a scheduled
   task (`CronCreate`) have no process, and do not count. A sub-agent started
   in the background counts as a sub-agent, so the agent shows as working.
