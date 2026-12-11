@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import GhosttyTerminal
 @testable import Manija
@@ -333,5 +334,69 @@ import Testing
         // libghostty reports the end to the terminal it ended in.
         one.state.onSearch?(.ended)
         #expect(!one.find.shown)
+    }
+
+    /// The count stands on the order libghostty reports in: a new needle
+    /// is answered with a count of none, then "no match picked", then its
+    /// own count (`TerminalFind.report`). This runs the bar on a surface
+    /// of libghostty's own, with no shell: what is written to it is its
+    /// screen. Its view is in a window, never shown, or it has no surface.
+    @Test func aNewNeedleIsCountedOnALiveSurface() async {
+        let controller = Palette.dark.makeTerminalController()
+        let session = InMemoryTerminalSession(write: { _ in }, resize: { _ in })
+        let state = TerminalViewState(controller: controller)
+        let view = AppTerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
+        view.delegate = state
+        view.controller = controller
+        view.configuration = TerminalSurfaceOptions(backend: .inMemory(session))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: true)
+        window.contentView = view
+        defer { window.contentView = nil }
+
+        // Wired as a terminal wires its own (`TerminalSession.init`).
+        let find = TerminalFind(pace: 0)
+        var reports: [TerminalSearchEvent] = []
+        // What the bar said once it had each report.
+        var said: [String?] = []
+        find.perform = { view.performBindingAction($0) }
+        state.onSearch = { event in
+            reports.append(event)
+            find.report(event)
+            said.append(find.count)
+        }
+        session.receive(Data("needle one\r\nhay\r\nNEEDLE two\r\nhay\r\nhay\r\n".utf8))
+        session.waitForPendingOutput()
+
+        find.open()
+        find.type("needle")
+        await Self.wait { find.count == "2 matches" }
+        #expect(find.count == "2 matches")
+
+        // Another needle: its own count, and not the first one's kept.
+        reports = []
+        find.type("hay")
+        await Self.wait { find.count == "3 matches" }
+        #expect(find.count == "3 matches")
+        // The order the count stands on; a count on the way to the last may come between.
+        #expect(reports.prefix(2) == [.total(0), .selected(nil)])
+        #expect(reports.last == .total(3))
+
+        // A pick, by what the bar said as it came, not by what it says
+        // later: libghostty takes back one made this soon after a search
+        // that began as its screen was written to.
+        find.move(.next)
+        await Self.wait { said.contains("1 of 3") }
+        #expect(said.contains("1 of 3"))
+
+        find.close()
+        #expect(reports.last == .ended)
+        #expect(!find.shown)
+    }
+
+    /// Waits for what a search's own thread reports, ten seconds at most.
+    private static func wait(until condition: () -> Bool) async {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(10)
+        while !condition(), clock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
     }
 }

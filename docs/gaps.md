@@ -202,7 +202,8 @@ or the ✕ closes it and gives the terminal the keyboard. With the keyboard
 back in the terminal and the bar still open, ⌘G moves and Escape closes it.
 Each side of a split has its own bar, and a tab left and come back to keeps
 its bar. `swift test` covers what is searched for (`FindNeedles`), the count
-(`Finding`) and a search in a real terminal (`FindingInATerminal`).
+(`Finding`) and the bar on a surface of libghostty's own, with no shell and
+in a window never shown (`FindingInATerminal`).
 
 Not tried in a running app: text typed with an input method that composes
 it, several lines pasted into the field, a terminal narrower than about 400
@@ -233,7 +234,19 @@ What it leaves out, and what it stands on:
   waits for that "no match picked" before it takes a count again, so one
   still on its way for the text before is not shown for the new one. A
   release that stopped sending it would leave the count at the first
-  text's; `FindingInATerminal` fails first.
+  text's; `FindingInATerminal` searches a surface of libghostty's own for
+  one text and then another, and fails first.
+- **libghostty can take a pick back.** On a search begun as the terminal's
+  screen was written to, a match picked at once is reported picked and, 25
+  to 50 ms after the search began, not picked: the bar goes back to the
+  count, and the next Return picks again. Seen on a surface with no shell
+  in a test, 80 times of 80, and never in 125 with the pick 80 ms or more
+  after the count, the screen quiet for 300 ms before the search, or a
+  second text searched for 300 ms later. A pick that had stood was kept
+  when a line was written after it (20 of 20). Not looked for in the app,
+  where it would take Return within a moment of the last letter typed,
+  while output comes. `FindingInATerminal` writes its screen and searches
+  at once, so it goes by what the bar said when the pick came.
 - **One or two letters wait 0.3 seconds** before they are searched for, as
   in Ghostty's own app, since so short a text matches all over a long
   scrollback. Return searches at once.
