@@ -438,7 +438,9 @@ Left out on purpose, each a place to start:
 
 #### Only a whole space moves from one window to another
 
-A space goes to another window from its menu (Move to) or by dragging it onto
+A space goes to another window from its menu (Move to), from Window > Move
+Space to for the one showing (`MoveSpaceBarMenu` in
+`Sources/Manija/main.swift`), or by dragging it onto
 that window's sidebar (`AppStore.moveSpace` in `Sources/Manija/Model.swift`,
 `SpaceDrop` and `SpaceListDrop` in `Sources/Manija/Views.swift`). A single
 terminal or a tab dragged out of its window still lands nowhere: a terminal
@@ -453,10 +455,15 @@ dragged terminal up in its own window only.
 What a moved space leaves out:
 
 - It is dropped on a sidebar. A window whose sidebar is hidden takes a space
-  from the menu only, and nothing dropped on its terminals or its tab bar.
-- The menu names the other windows as the Window menu does. Two windows with
+  from the menus only, and nothing dropped on its terminals or its tab bar.
+- The menus name the other windows as the Window menu does. Two windows with
   no name of their own, both showing a space of the same name, read the same
   there.
+- Window > Move Space to moves the space showing in the window in front,
+  which is how a window with its sidebar hidden sends one. It has no
+  shortcut, and the search (⌘P) does not list it. Not tried in a running
+  app: `swift test` covers what it lists (`MovingSpaces`), and its moves
+  are the ones the space's own menu makes.
 - The Git tab's choice of another repository, made for a terminal of the
   space, stays with the window it was made in and is not taken along.
 - A page open in the viewer goes with its space, and is drawn again from its

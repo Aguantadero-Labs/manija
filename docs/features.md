@@ -23,7 +23,8 @@ What is in the code today:
 - A space moves to another window with everything in it, its terminals'
   shells and screens as they were and its files still open. Right-click it in
   the sidebar and pick Move to, then New Window or one of the other windows
-  open; or drag it onto another window's sidebar, where a line shows where it
+  open; pick the same from Window > Move Space to, for the space showing; or
+  drag it onto another window's sidebar, where a line shows where it
   will land: above the space it is over, or last under the list. Its
   terminals take that window's theme, and the ones it opens from then on are
   that window's. The window comes to the front showing it. A window left with

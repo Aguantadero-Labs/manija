@@ -19,6 +19,30 @@ import Testing
         return (app, first, second)
     }
 
+    /// Window > Move Space to: a new window, and the windows not in front.
+    @Test func theWindowMenuListsWhereTheSpaceInFrontCanGo() {
+        let (app, first, second) = app()
+        app.activeWindowID = first.id
+        let menu = MoveSpaceBarMenu(app: app)
+        #expect(menu.items.map(\.title) == ["New Window", "", second.listedTitle])
+        #expect(menu.items[1].isSeparatorItem)
+        #expect(menu.items[0].action == #selector(AppDelegate.moveSpaceToNewWindow))
+        #expect(menu.items[2].action == #selector(AppDelegate.moveSpaceToWindow(_:)))
+        #expect(menu.items[2].representedObject as? WindowState.ID == second.id)
+
+        // Filled again as it opens: another window in front, and one more open.
+        app.activeWindowID = second.id
+        let third = app.newWindow()
+        app.activeWindowID = second.id
+        menu.menuNeedsUpdate(menu)
+        #expect(menu.items.filter { !$0.isSeparatorItem }.map(\.title) == ["New Window", first.listedTitle, third.listedTitle])
+
+        // The only window: a new one is all there is to move to.
+        let alone = AppStore()
+        _ = alone.newWindow()
+        #expect(MoveSpaceBarMenu(app: alone).items.map(\.title) == ["New Window"])
+    }
+
     @Test func aSpaceGoesToAnotherWindowAsItIs() throws {
         let (app, first, second) = app()
         let space = try #require(first.activeSpace)
