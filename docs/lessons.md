@@ -77,6 +77,12 @@ repository names.
   only the space in front, so a file open in another space or window opened
   a second time. Search the window's spaces, then the other windows
   (`WindowState.showFile`).
+- **At its limit, a list of what was read drops its oldest, not everything.**
+  The launches read from a conversation were emptied when they passed 128,
+  the one just read with them, so the newest task lost its name; Codex's
+  calls did the same at 64, where the one dropped was the call still
+  waiting for its output. Keep the newest (`Newest`). Emptying is for a
+  cache, whose entries are made again when asked for.
 - **An agent at its prompt may still have a sub-agent at work.** Whether a
   turn is under way was read off the agent's screen alone, so each command
   a sub-agent ran in the background of an idle prompt was listed as a

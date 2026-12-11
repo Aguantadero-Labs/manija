@@ -44,7 +44,7 @@ import Testing
     @Test func theConversationSaysWhatWasSentToTheBackground() {
         let launches = launches()
         #expect(launches.calls.isEmpty)
-        #expect(launches.tasks == ["b8vp92q7e": .init(command: "sleep 600", description: "Wait for the build")])
+        #expect(launches.tasks.values == ["b8vp92q7e": .init(command: "sleep 600", description: "Wait for the build")])
         #expect(launches.monitors == [.init(command: "tail -f log | grep --line-buffered ERROR", description: "errors in the log")])
     }
 
@@ -88,6 +88,45 @@ import Testing
         // At its prompt with a sub-agent at work, it may be the sub-agent's.
         #expect(BackgroundTask.left(of: running, screen: .idle, subAgents: 1) == [recorded])
         #expect(BackgroundTask.left(of: [other], screen: .idle, subAgents: 2).isEmpty)
+    }
+
+    /// One launch more than is kept drops the oldest, not all of them
+    /// with the one just made.
+    @Test func theNewestLaunchesAreKept() {
+        var launches = ClaudeBackground.Launches()
+        for n in 1 ... 129 {
+            let call = #"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_\#(n)","name":"Bash","input":{"command":"sleep \#(n)","description":"Wait \#(n)","run_in_background":true}}]}}"#
+            let result = #"{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_\#(n)","type":"tool_result","content":"Running."}]},"toolUseResult":{"stdout":"","backgroundTaskId":"task\#(n)"}}"#
+            ClaudeBackground.fold(&launches, Data(call.utf8))
+            ClaudeBackground.fold(&launches, Data(result.utf8))
+        }
+        #expect(launches.tasks.count == 128)
+        #expect(launches.tasks["task129"] == .init(command: "sleep 129", description: "Wait 129"))
+        #expect(launches.tasks["task2"] != nil)
+        #expect(launches.tasks["task1"] == nil)
+        #expect(launches.calls.isEmpty)
+        // Calls whose result never came: the newest wait on.
+        for n in 200 ... 328 {
+            let call = #"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_\#(n)","name":"Bash","input":{"command":"sleep \#(n)","run_in_background":true}}]}}"#
+            ClaudeBackground.fold(&launches, Data(call.utf8))
+        }
+        #expect(launches.calls.count == 128)
+        #expect(launches.calls["toolu_328"] != nil && launches.calls["toolu_200"] == nil)
+    }
+
+    @Test func theNewestOfAnythingAreKept() {
+        var kept = Newest<String, Int>(limit: 2)
+        kept["a"] = 1
+        kept["b"] = 2
+        // Set again, it keeps its place: the first in is still the first out.
+        kept["a"] = 3
+        kept["c"] = 4
+        #expect(kept.values == ["b": 2, "c": 4])
+        #expect(kept.removeValue(forKey: "b") == 2 && kept.removeValue(forKey: "b") == nil)
+        kept["d"] = 5
+        kept["c"] = nil
+        kept["e"] = 6
+        #expect(kept.values == ["d": 5, "e": 6] && kept.count == 2 && !kept.isEmpty)
     }
 
     /// Lines as Codex 0.174 wrote them, cut to what is read.
@@ -151,6 +190,22 @@ import Testing
             try handle.close()
             #expect(CodexBackground.log.read(file)?.running.isEmpty == true)
         }
+    }
+
+    /// A command that ends within its call has an output that names no
+    /// session, which is not read, so its call is never answered here.
+    @Test func aCodexCallStillToBeAnsweredOutlastsTheOlderOnes() {
+        var known = CodexBackground.Sessions()
+        for n in 1 ... 65 {
+            let call = #"{"timestamp":"t","type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"echo \#(n)\"}","call_id":"call_\#(n)"}}"#
+            CodexBackground.fold(&known, Data(call.utf8))
+        }
+        #expect(known.calls.count == 64)
+        #expect(known.calls["call_1"] == nil)
+        let output = #"{"timestamp":"t","type":"response_item","payload":{"type":"function_call_output","call_id":"call_65","output":"Process running with session ID 7"}}"#
+        CodexBackground.fold(&known, Data(output.utf8))
+        #expect(known.commands[7] == "echo 65")
+        #expect(known.calls.count == 63)
     }
 
     /// Lines the markers let through that say nothing of a session, made

@@ -628,6 +628,11 @@ call run in the background and a Monitor.
   the background with ctrl+b is not listed while a sub-agent works, and
   shows again when it is done. `swift test` covers the rule (`Background`);
   it was not tried in the app with a real sub-agent in the background.
+- Of the commands a conversation records as sent to the background, the
+  128 newest are known (`Newest`): the conversation does not say when one
+  has ended, so none is ever taken off. One still running after 128 more
+  were started is found by its process all the same, and then counts and
+  is named as one the conversation does not record.
 - A `/loop` waiting for its next turn (`ScheduleWakeup`) and a scheduled
   task (`CronCreate`) have no process, and do not count. A sub-agent started
   in the background counts as a sub-agent, so the agent shows as working.

@@ -102,10 +102,11 @@ enum ClaudeBackground {
         }
 
         /// Bash calls made with `run_in_background`, by tool call, until
-        /// their result names their task.
-        var calls: [String: Launch] = [:]
+        /// their result names their task. The newest of each kind are
+        /// kept: nothing here says when a task has ended.
+        var calls = Newest<String, Launch>(limit: 128)
         /// By the task id their result gave.
-        var tasks: [String: Launch] = [:]
+        var tasks = Newest<String, Launch>(limit: 128)
         /// Monitor calls, oldest first.
         var monitors: [Launch] = []
     }
@@ -237,7 +238,6 @@ enum ClaudeBackground {
         if let result = entry["toolUseResult"] as? [String: Any], let task = result["backgroundTaskId"] as? String {
             let call = content.first { $0["type"] as? String == "tool_result" }?["tool_use_id"] as? String
             launches.tasks[task] = call.flatMap { launches.calls.removeValue(forKey: $0) } ?? .init(command: "", description: "")
-            if launches.tasks.count > 128 { launches.tasks.removeAll() }
             return
         }
         for part in content where part["type"] as? String == "tool_use" {
@@ -250,7 +250,6 @@ enum ClaudeBackground {
                 if launches.monitors.count > 64 { launches.monitors.removeFirst(launches.monitors.count - 64) }
             case "Bash" where input["run_in_background"] as? Bool == true:
                 launches.calls[id] = launch
-                if launches.calls.count > 128 { launches.calls.removeAll() }
             default: break
             }
         }
@@ -277,7 +276,10 @@ enum CodexBackground {
         /// The command each session runs, by its id.
         var commands: [Int: String] = [:]
         /// The commands of each call whose output has not been read yet.
-        var calls: [String: [String]] = [:]
+        /// One that ends within its call has an output that names no
+        /// session, which is not read, so it stays here: the newest are
+        /// kept, the call still to be answered among them.
+        var calls = Newest<String, [String]>(limit: 64)
         /// What was last recorded of each: "Running", "Exited".
         var status: [Int: String] = [:]
 
@@ -417,7 +419,6 @@ enum CodexBackground {
             }
         default: break
         }
-        if sessions.calls.count > 64 { sessions.calls.removeAll() }
         if sessions.commands.count > 256 {
             sessions.commands = sessions.commands.filter { sessions.status[$0.key]?.lowercased() == "running" }
         }
