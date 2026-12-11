@@ -153,6 +153,42 @@ Known limits:
 - A terminal dragged out of a split leaves the split; its neighbors take the
   room.
 
+#### The tab bar's arrows: what was tried, and their limits
+
+The arrows over the ends of the tab bar (`TabBar` and `TabArrow` in
+`Sources/Manija/Views.swift`; which tabs one brings in is
+`WindowState.tabScroll` in `Sources/Manija/Model.swift`) were tried in the
+VM with 16 tabs in a window 1100 points wide, on a dark and a light theme.
+An arrow shows over each end that has tabs out of view, a click brings the
+next ones in clear of both arrows, and a new tab (⌘T), the previous one
+(⌘{) and one picked in the sidebar come into view. `swift test`
+(`TabBarArrows`) covers which tab an arrow brings in and where it stops,
+and that a press under an arrow is not a tab's. Not tried: a tab dragged
+beside an arrow, and tabs closed while the bar is scrolled.
+
+What it stands on:
+
+- Which ends have more is read with `onGeometryChange` from the tabs' frame
+  in the scroll view, and the scrolling is `ScrollViewProxy.scrollTo` with
+  an anchor worked out for each tab (`WindowState.tabAnchor`), since macOS
+  14 has no way to scroll to an offset. With macOS 15 as the oldest system,
+  `ScrollPosition` would do it and the anchors could go.
+- SwiftUI drops a scroll to a tab it was only just given, about one time in
+  two in the VM. `TabBar.show` asks again 0.3 seconds later, twice at most,
+  so a new tab can take that long to come into view, and comes without
+  gliding.
+
+Known limits:
+
+- A press on an arrow brings in the next stretch of tabs once. Holding it
+  does not repeat.
+- A window made narrower does not scroll the bar, so the tab in front can
+  end up cut off until it is picked again. It is brought into view only as
+  it changes, or as its title changes its width.
+- The part of a tab under an arrow cannot be clicked: the press is the
+  arrow's.
+- The bar has no list of all its tabs. The sidebar has them.
+
 #### The viewer: not tried in a running app, and what it leaves out
 
 The Markdown and plain text viewer (`Sources/Manija/Viewer.swift`; the tab
@@ -1347,6 +1383,11 @@ in `docs/gaps.md` there.
 
 ## Decisions
 
+- **Too many tabs get arrows over the ends of the bar, and keep their
+  width.** The other way is tabs that narrow until they all fit, as a
+  browser's do. A terminal's tab is told from the others by its folder, and
+  a narrow one shows the start of a path that many share. Scrolling was
+  there already; the arrows say that there is more and bring it in.
 - **The viewer draws Markdown with Foundation's parser and a text view, not
   a web view or a package.** `AttributedString(markdown:)` reads CommonMark
   with GitHub's tables and strikethrough and names the block each run is

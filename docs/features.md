@@ -30,6 +30,14 @@ What is in the code today:
   no space closes, and the only space of a window cannot go to a new one.
 - Tabs are reordered by dragging them along the tab bar, or by dragging a
   terminal over another row of its space in the sidebar.
+- More tabs than the bar has room for scroll along it, and an arrow says
+  where the rest are: while tabs are out of view to the left, to the right
+  or both ways, an arrow shows over that end of the bar, and the tabs fade
+  out under it. A click on an arrow brings the next ones in: the first tab
+  cut off that way goes to the other end of the bar. The tab in front is
+  scrolled into view when it changes, so a new tab, the next or previous
+  one (⌘} and ⌘{), or one picked in the sidebar or the search is never left
+  out of sight, and it stays in view when its title makes it wider.
 - A link in a terminal, an agent's conversation included, opens with a
   click while Command is held (Command and Shift while the program there
   takes the mouse for itself, as Claude Code does on its full screen):

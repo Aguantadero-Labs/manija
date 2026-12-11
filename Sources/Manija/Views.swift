@@ -828,51 +828,156 @@ struct SplitDividers: View {
 /// The tabs of the space showing. A tab is dragged along the bar to a new
 /// place; the window does the dragging (`MainWindow.sendEvent`), going by
 /// where each tab says it is drawn.
+///
+/// More tabs than fit scroll along the bar. While some are out of view, an
+/// arrow shows over that end of the strip, the tabs fading under it, and a
+/// press on it brings the next of them in. The tab in front is brought into
+/// view when it changes.
 struct TabBar: View {
     @Environment(\.theme) private var theme
     let store: WindowState
     let space: Space
+    /// Which way tabs are out of view. Set only as an end is reached or
+    /// left, not as the strip scrolls.
+    @State private var more = TabOverflow()
+
+    /// The tab in front, and of which space.
+    private struct Front: Equatable {
+        let space: Space.ID
+        let tab: Tab.ID?
+    }
 
     var body: some View {
         HStack(spacing: 3) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 3) {
-                    ForEach(space.tabs) { tab in
-                        if tab.focusedPane != nil {
-                            // Titled after the terminal or the file that has
-                            // its keyboard.
-                            TabItem(
-                                terminal: tab.focused,
-                                viewer: tab.focusedViewer,
-                                active: tab.id == space.activeTabID,
-                                select: { space.selectTab(tab.id) },
-                                close: { space.askToCloseTab(tab.id) }
-                            )
-                            .opacity(store.draggingTab == tab.id ? 0.6 : 1)
-                            .onHover { store.onTabHover?($0) }
-                            .background(GeometryReader { item in
-                                Color.clear
-                                    .onChange(of: item.frame(in: .global), initial: true) { _, frame in store.tabFrames[tab.id] = frame }
-                                    .onDisappear { store.tabFrames[tab.id] = nil }
-                            })
+            ScrollViewReader { reader in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 3) {
+                        ForEach(space.tabs) { tab in
+                            if tab.focusedPane != nil {
+                                // Titled after the terminal or the file that has
+                                // its keyboard.
+                                TabItem(
+                                    terminal: tab.focused,
+                                    viewer: tab.focusedViewer,
+                                    active: tab.id == space.activeTabID,
+                                    select: { space.selectTab(tab.id) },
+                                    close: { space.askToCloseTab(tab.id) }
+                                )
+                                .opacity(store.draggingTab == tab.id ? 0.6 : 1)
+                                .onHover { store.onTabHover?($0) }
+                                .background(GeometryReader { item in
+                                    Color.clear
+                                        .onChange(of: item.frame(in: .global), initial: true) { old, frame in
+                                            store.tabFrames[tab.id] = frame
+                                            // The tab in front grew or shrank with its title
+                                            // (a new terminal's comes a moment after it): it
+                                            // is kept in view. Its place alone changing is
+                                            // the strip being scrolled, and it is left there.
+                                            guard tab.id == space.activeTabID, old.width != frame.width, store.tabIsInStrip(old) else { return }
+                                            DispatchQueue.main.async { scroll(to: store.tabScroll(showing: tab.id), in: reader, gliding: false) }
+                                        }
+                                        .onDisappear { store.tabFrames[tab.id] = nil }
+                                })
+                                .id(tab.id)
+                            }
                         }
                     }
+                    .frame(maxHeight: .infinity)
+                    .onGeometryChange(for: TabOverflow.self) { tabs in
+                        let seen = tabs.bounds(of: .scrollView)?.width ?? 0
+                        let frame = tabs.frame(in: .scrollView)
+                        return TabOverflow(leading: frame.minX < -1, trailing: frame.maxX > seen + 1)
+                    } action: { more = $0 }
                 }
-                .frame(maxHeight: .infinity)
+                // The bar is in the title bar, which macOS counts as unsafe: a
+                // scroll view there makes its content taller by the part of the bar
+                // above it, and a trackpad scrolls the tabs up into that. As tall
+                // as the bar and with no safe area, it has nothing to scroll.
+                .ignoresSafeArea()
+                .background(GeometryReader { strip in
+                    Color.clear.onChange(of: strip.frame(in: .global), initial: true) { _, frame in store.tabStrip = frame }
+                })
+                .overlay(alignment: .leading) {
+                    if more.leading { TabArrow(forward: false) { scroll(to: store.tabScroll(forward: false), in: reader) } }
+                }
+                .overlay(alignment: .trailing) {
+                    if more.trailing { TabArrow(forward: true) { scroll(to: store.tabScroll(forward: true), in: reader) } }
+                }
+                .onChange(of: more, initial: true) { _, more in store.tabArrows = more }
+                .onDisappear { store.tabArrows = TabOverflow() }
+                .onChange(of: Front(space: space.id, tab: space.activeTabID), initial: true) { old, front in
+                    guard let tab = front.tab else { return }
+                    // A tab just made is not drawn yet, and neither glides in
+                    // nor does another space's: a glide to a new tab is lost
+                    // when its title comes and the bar is laid out again.
+                    let glides = old.space == front.space && store.tabFrames[tab] != nil
+                    DispatchQueue.main.async { show(tab, in: reader, gliding: glides) }
+                }
             }
-            // The bar is in the title bar, which macOS counts as unsafe: a
-            // scroll view there makes its content taller by the part of the bar
-            // above it, and a trackpad scrolls the tabs up into that. As tall
-            // as the bar and with no safe area, it has nothing to scroll.
-            .ignoresSafeArea()
-            .background(GeometryReader { strip in
-                Color.clear.onChange(of: strip.frame(in: .global), initial: true) { _, frame in store.tabStrip = frame }
-            })
             IconButton(systemName: "plus", help: "New Tab (⌘T)") { space.newTab() }
         }
         .padding(.horizontal, 10)
         .frame(height: Theme.tabBarHeight)
         .background(theme.chrome)
+    }
+
+    /// Brings a tab into view once the bar is laid out with it, and keeps
+    /// at it: SwiftUI drops a scroll to a tab it was only just given, about
+    /// one time in two a turn of the run loop after the tab is made. So it
+    /// looks again a moment later, twice at most, and only while the tab is
+    /// still the one in front and still cut off.
+    private func show(_ tab: Tab.ID, in reader: ScrollViewProxy, gliding: Bool, again: Int = 2) {
+        guard store.activeSpaceID == space.id, space.activeTabID == tab, let place = store.tabScroll(showing: tab) else { return }
+        scroll(to: place, in: reader, gliding: gliding)
+        guard again > 0 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { show(tab, in: reader, gliding: false, again: again - 1) }
+    }
+
+    private func scroll(to place: TabScroll?, in reader: ScrollViewProxy, gliding: Bool = true) {
+        guard let place else { return }
+        withAnimation(gliding ? .easeInOut(duration: 0.2) : nil) {
+            reader.scrollTo(place.tab, anchor: place.anchor.map { UnitPoint(x: $0, y: 0.5) })
+        }
+    }
+}
+
+/// An arrow over an end of the tab bar's strip, there while tabs are out of
+/// view that way. The tabs fade out under the stretch beside it.
+struct TabArrow: View {
+    @Environment(\.theme) private var theme
+    let forward: Bool
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if forward { fade }
+            Button(action: action) {
+                Image(systemName: forward ? "chevron.right" : "chevron.left")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(hovered ? theme.foreground : theme.muted)
+                    .frame(width: Theme.tabArrowWidth, height: 26)
+                    .background(hovered ? theme.hover : .clear, in: RoundedRectangle(cornerRadius: 6))
+                    .frame(maxHeight: .infinity)
+                    .background(theme.chrome)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hovered = $0 }
+            .help(forward ? "More Tabs to the Right" : "More Tabs to the Left")
+            if !forward { fade }
+        }
+    }
+
+    /// From the bar's color beside the arrow to nothing: a tab under it is
+    /// still pressed and dragged.
+    private var fade: some View {
+        LinearGradient(
+            colors: [theme.chrome.opacity(0), theme.chrome],
+            startPoint: forward ? .leading : .trailing, endPoint: forward ? .trailing : .leading
+        )
+        .frame(width: Theme.tabArrowFade)
+        .allowsHitTesting(false)
     }
 }
 

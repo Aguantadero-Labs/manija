@@ -1379,6 +1379,21 @@ final class Space: Identifiable {
     }
 }
 
+/// Which way the tab bar has tabs out of view.
+struct TabOverflow: Equatable {
+    var leading = false
+    var trailing = false
+}
+
+/// A tab for the tab bar to scroll to, and the point along both the tab and
+/// the bar's strip at which the two are lined up, from 0 at their starts to
+/// 1 at their ends (the anchor of `ScrollViewProxy.scrollTo`). With none,
+/// the strip scrolls no further than brings the tab into view.
+struct TabScroll: Equatable {
+    let tab: Tab.ID
+    let anchor: CGFloat?
+}
+
 /// One window: its spaces and which of them it shows.
 @MainActor
 @Observable
@@ -1409,11 +1424,68 @@ final class WindowState: Identifiable {
     @ObservationIgnored var onBarDoubleClick: (() -> Void)?
     /// The tab being dragged to a new place in the bar.
     var draggingTab: Tab.ID?
+    /// The arrows the tab bar shows over the ends of its strip, while tabs
+    /// are out of view that way. A press on one is the arrow's, not that of
+    /// the tab under it.
+    @ObservationIgnored var tabArrows = TabOverflow()
 
-    /// The tab of the space showing that is drawn at a point, if it is in view.
+    /// The tab of the space showing that is drawn at a point, if it is in
+    /// view and no arrow is over it there.
     func tab(at point: CGPoint) -> Tab.ID? {
-        guard tabStrip.contains(point) else { return nil }
+        let leading = tabArrows.leading ? Theme.tabArrowWidth : 0
+        let trailing = tabArrows.trailing ? Theme.tabArrowWidth : 0
+        guard tabStrip.contains(point), point.x >= tabStrip.minX + leading, point.x < tabStrip.maxX - trailing else { return nil }
         return activeSpace?.tabs.first { tabFrames[$0.id]?.contains(point) == true }?.id
+    }
+
+    /// The tab an arrow of the tab bar brings into view, and where; nil when
+    /// no tab is out of view that way. Forward, the first one cut off at
+    /// the end of the strip, which goes to its start; back, the last one cut
+    /// off at its start, which goes to its end. A tab already there is
+    /// passed over, so a tab wider than the strip does not hold the arrow
+    /// in place.
+    func tabScroll(forward: Bool) -> TabScroll? {
+        guard let space = activeSpace else { return nil }
+        let start = tabStrip.minX + Theme.tabArrowInset
+        let end = tabStrip.maxX - Theme.tabArrowInset
+        let drawn = space.tabs.compactMap { tab in tabFrames[tab.id].map { (id: tab.id, frame: $0) } }
+        let found: (id: Tab.ID, frame: CGRect)?
+        if forward {
+            guard let last = drawn.last, last.frame.maxX > tabStrip.maxX + 1 else { return nil }
+            found = drawn.first { $0.frame.maxX > end + 1 && $0.frame.minX > start + 1 }
+        } else {
+            guard let first = drawn.first, first.frame.minX < tabStrip.minX - 1 else { return nil }
+            found = drawn.last { $0.frame.minX < start - 1 && $0.frame.maxX < end - 1 }
+        }
+        return found.map { TabScroll(tab: $0.id, anchor: tabAnchor($0.frame, atStart: forward)) }
+    }
+
+    /// Whether a tab drawn at `frame` is all inside the strip, under an arrow or not.
+    func tabIsInStrip(_ frame: CGRect) -> Bool {
+        frame.minX >= tabStrip.minX - 1 && frame.maxX <= tabStrip.maxX + 1
+    }
+
+    /// Where the strip scrolls to show a tab whole, clear of the arrows
+    /// that are there: to its start when the tab is cut off there, else to
+    /// its end; nil when it shows whole already. A tab not drawn yet is only
+    /// scrolled into view.
+    func tabScroll(showing id: Tab.ID) -> TabScroll? {
+        guard let frame = tabFrames[id] else { return TabScroll(tab: id, anchor: nil) }
+        let start = tabStrip.minX + (tabArrows.leading ? Theme.tabArrowInset : 0)
+        let end = tabStrip.maxX - (tabArrows.trailing ? Theme.tabArrowInset : 0)
+        if frame.minX < start - 1 { return TabScroll(tab: id, anchor: tabAnchor(frame, atStart: true)) }
+        if frame.maxX > end + 1 { return TabScroll(tab: id, anchor: tabAnchor(frame, atStart: false)) }
+        return nil
+    }
+
+    /// How far along both a tab and the strip the two line up for the tab to
+    /// stop short of the strip's start, or its end, by what an arrow covers
+    /// (`Theme.tabArrowInset`): 0 would line up their starts and 1 their
+    /// ends. A tab with no room to spare in the strip goes to the very end.
+    private func tabAnchor(_ frame: CGRect, atStart: Bool) -> CGFloat {
+        let spare = tabStrip.width - frame.width
+        guard spare > Theme.tabArrowInset else { return atStart ? 0 : 1 }
+        return atStart ? Theme.tabArrowInset / spare : 1 - Theme.tabArrowInset / spare
     }
 
     /// Follows a tab being dragged to `x`: it takes the place of a neighbor

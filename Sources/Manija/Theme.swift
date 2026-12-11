@@ -16,6 +16,13 @@ enum Theme {
     static let sideMaxShare: CGFloat = 0.4
     static let brandHeight: CGFloat = 46
     static let tabBarHeight: CGFloat = 42
+    /// The arrow over an end of the tab bar while tabs are out of view that
+    /// way, and the stretch beside it that the tabs fade over.
+    static let tabArrowWidth: CGFloat = 22
+    static let tabArrowFade: CGFloat = 14
+    /// What an arrow and its fade cover of the tabs: a tab brought into view
+    /// stops this far short of the end.
+    static let tabArrowInset = tabArrowWidth + tabArrowFade
     static let paneHeaderHeight: CGFloat = 30
     static let paneRadius: CGFloat = 10
     static let workPadding: CGFloat = 8
