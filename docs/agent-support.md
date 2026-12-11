@@ -187,11 +187,28 @@ and nothing above is read or asked.
 
 The Outputs tab of the right panel lists what the agent in the terminal you
 are in has made and pointed at in its current conversation: pull requests,
-published artifacts, files it changed, links, and files it read. A link opens
+published artifacts, the files and folders it named, files it changed,
+links, and files it read. A link opens
 in the browser; a file opens, and its folder button or menu shows it in
 Finder. A conversation is found as for resuming it, and read from where the
 last look stopped, at most 8 MB a look, parsing only the lines that can hold
 an output. Only while the tab is showing.
+
+What it named is under "Named", after the pull requests and the artifacts:
+a file or a folder that what the agent says to you names in a code span
+(`` `out/report.pdf` ``) or as where a Markdown link leads, when one by
+that name is on disk (`AgentOutput.named`). What a command of its made, a
+PDF a script built or the folder it is in, is in no record of a tool, and
+is listed only this way. A name that does not start at the root is looked
+for in the folder it was said in. A file it named is listed once, there,
+whatever else it did with it, and a folder opens in Finder. They are in
+the order of what the work was for (`Outputs.ranked`): files before
+folders, what an answer that ended a turn named before what was named in
+passing, a document or a picture before text and text before code, then
+the newest. Left out: code
+it named in a repository and a repository's own folders, as every answer
+about code names some; the folder it works in and those above it; and what
+a sub-agent names, which is for the agent.
 
 Code it changed in a repository is left out, as the Git tab's to show, and
 counted under a "Code" heading, a line per repository it worked in
@@ -228,4 +245,4 @@ heading; these two start closed, the rest open.
 
 | Agent | Read from | What is taken |
 | --- | --- | --- |
-| Claude Code | its `<session>.jsonl` and its sub-agents' `<session>/subagents/agent-*.jsonl` | pull requests from Bash's `gitOperation` (one it says was created only when it is the one pull request address the command printed), and the latest from `pr-link` until the reading catches up; files changed from Write and Edit results (`structuredPatch`) and Bash's `bashEditDiff`; files read from Read calls; links from WebFetch calls and from what it says, with the words of a Markdown link or a web search's page title as their title, but not those in what it read of other conversations; artifacts, with their titles, from the results of calls that publish one: the Artifact tool's `url` and `title`, or the JSON an artifacts MCP server answers with; failing those, the `claude.ai/artifact/` links in them |
+| Claude Code | its `<session>.jsonl` and its sub-agents' `<session>/subagents/agent-*.jsonl` | pull requests from Bash's `gitOperation` (one it says was created only when it is the one pull request address the command printed), and the latest from `pr-link` until the reading catches up; files changed from Write and Edit results (`structuredPatch`) and Bash's `bashEditDiff`; files read from Read calls; links from WebFetch calls and from what it says, with the words of a Markdown link or a web search's page title as their title, but not those in what it read of other conversations; artifacts, with their titles, from the results of calls that publish one: the Artifact tool's `url` and `title`, or the JSON an artifacts MCP server answers with; failing those, the `claude.ai/artifact/` links in them; files and folders named from the code spans and Markdown links of what it says, not a sub-agent's (`isSidechain`), each looked for on disk |

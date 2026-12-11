@@ -136,7 +136,10 @@ What is in the code today:
   newest first, a file by when it last changed on disk when that is later
   than when the conversation last named it, and five of each kind until
   "Show all": pull requests,
-  published artifacts, files changed and links, each a name over its folder,
+  published artifacts, the files and folders it named in what it said (a
+  PDF a script of its built, the folder it is in; files before folders,
+  and documents and pictures before text), files changed and links,
+  each a name over its folder,
   repository or site, with how long ago. A link whose address reads as ids
   is shown by its title, from the words the agent gave it or a web search's
   page title. A pull request already merged is left out. A link opens in the browser; a file

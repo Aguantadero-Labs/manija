@@ -13,6 +13,10 @@ struct AgentOutput: Identifiable, Hashable, Sendable {
         /// it (Claude Code's scratchpad): not listed, but what it changes
         /// or reads there is its own.
         case workspace
+        /// A file or a folder it named in what it said, that is there: what
+        /// a command of its made (a build's PDF, the folder it is in) is
+        /// known no other way.
+        case named
 
         var title: String {
             switch self {
@@ -22,6 +26,7 @@ struct AgentOutput: Identifiable, Hashable, Sendable {
             case .link: "Links"
             case .read: "Read"
             case .workspace: "Workspace"
+            case .named: "Named"
             }
         }
 
@@ -33,10 +38,12 @@ struct AgentOutput: Identifiable, Hashable, Sendable {
             case .link: "link"
             case .read: "doc.text"
             case .workspace: "folder"
+            case .named: "doc"
             }
         }
 
-        var isFile: Bool { self == .changed || self == .read }
+        /// On disk: a file, or for one it named a folder too.
+        var isFile: Bool { self == .changed || self == .read || self == .named }
     }
 
     let kind: Kind
@@ -46,14 +53,20 @@ struct AgentOutput: Identifiable, Hashable, Sendable {
     var at: Date?
     /// What it is called, where the agent was told: an artifact's title.
     var title: String?
+    /// Named in an answer that ended a turn: said to the person, not in
+    /// passing while it worked.
+    var answered = false
+    /// Where it came among what its line named, from 0.
+    var place = 0
 
     var id: String { "\(kind.rawValue) \(target)" }
 
-    /// The same output found later: its time, and its title unless the
-    /// later one has none.
+    /// The same output found later: its time and place, its title unless
+    /// the later one has none, and answered if it ever was.
     func merged(with later: AgentOutput) -> AgentOutput {
         var merged = later
         if merged.title == nil { merged.title = title }
+        merged.answered = answered || later.answered
         return merged
     }
 
@@ -79,6 +92,60 @@ struct AgentOutput: Identifiable, Hashable, Sendable {
             path = (folder as NSString).appendingPathComponent(path)
         }
         return AgentOutput(kind: kind, target: (path as NSString).standardizingPath, at: at)
+    }
+
+    /// What is in a code span, `like this`, up to 1024 characters of one line.
+    private static let spans = try! NSRegularExpression(pattern: "`([^`\\n]{1,1024})`")
+    /// Where a Markdown link leads: `[words](here)`, or `[words](<here too>)`.
+    private static let leads = try! NSRegularExpression(pattern: #"\]\((<[^<>\n]{1,1024}>|[^()\s]{1,1024})\)"#)
+
+    /// The pieces of what an agent said that may name a file or a folder:
+    /// what is in a code span, when it has a slash or a dot in it, and
+    /// where a Markdown link leads, when that is not the web. Whether one
+    /// names anything is for the disk to say (`named`).
+    static func mentions(in text: String) -> [String] {
+        let (ticks, links) = (text.contains("`"), text.contains("]("))
+        guard ticks || links else { return [] }
+        let range = NSRange(text.startIndex..., in: text)
+        var found: [String] = []
+        if ticks {
+            for match in spans.matches(in: text, range: range) {
+                guard let span = Range(match.range(at: 1), in: text) else { continue }
+                let mention = text[span].trimmingCharacters(in: .whitespaces)
+                if mention.contains("/") || mention.contains(".") { found.append(mention) }
+            }
+        }
+        if links {
+            for match in leads.matches(in: text, range: range) {
+                guard let lead = Range(match.range(at: 1), in: text) else { continue }
+                var target = String(text[lead])
+                if target.hasPrefix("<") { target = String(target.dropFirst().dropLast()) }
+                let file = ViewerLink.parts(target).file
+                let lower = file.lowercased()
+                guard !file.isEmpty, !lower.hasPrefix("mailto:"), lower.hasPrefix("file:") || !file.contains("://") else { continue }
+                found.append(file)
+            }
+        }
+        return found
+    }
+
+    /// The file or folder a piece of what the agent said names, when one is
+    /// there: as written, without a line number after it, or without the
+    /// punctuation after it (`ViewerLink.existing`); one not from the root
+    /// is looked for in `folder`, where it was said. Nil for anything else
+    /// on disk (a device, a pipe), and for the folder it was said in, one
+    /// that holds it, or one that holds the home folder: where it works,
+    /// not what it made.
+    static func named(_ mention: String, in folder: String?, at: Date?) -> AgentOutput? {
+        let path = ViewerLink.existing(mention, in: folder.map { [$0] } ?? []) { path in
+            var info = stat()
+            guard stat(path, &info) == 0 else { return false }
+            let type = info.st_mode & S_IFMT
+            return type == S_IFREG || type == S_IFDIR
+        }
+        guard let path, !Outputs.path(NSHomeDirectory(), isIn: path) else { return nil }
+        if let folder, Outputs.path((folder as NSString).standardizingPath, isIn: path) { return nil }
+        return AgentOutput(kind: .named, target: path, at: at)
     }
 
     /// A URL, sorted by what it is: a GitHub pull request, a published
@@ -220,13 +287,16 @@ struct OutputsSpec {
 
 /// What the Outputs tab shows for one agent.
 struct OutputsReading: Equatable, Sendable {
-    /// Newest first.
+    /// Newest first, and then what it named, in the order it is shown
+    /// (`Outputs.ranked`).
     var outputs: [AgentOutput] = []
     /// Not all of the conversation has been read yet: a long one is read a
     /// piece at a time, so as to hold nothing else up.
     var catchingUp = false
     /// The files among them that are no longer there.
     var missing: Set<String> = []
+    /// Those among them that are folders: it named them.
+    var folders: Set<String> = []
     /// Code it changed in a repository, left out of `outputs`: how many
     /// files, by the work tree's top folder. The Git tab shows them.
     var code: [String: Int] = [:]
@@ -294,29 +364,92 @@ enum Outputs {
         reading.repositories = Set(places.values)
         let code = places.filter { CodeChanges.isCode($0.key) }
         for top in code.values { reading.code[top, default: 0] += 1 }
-        reading.outputs = found.values
+        // What it named is listed once, as named, whatever else it did
+        // with it. Not the code it named in a repository, nor a folder of
+        // one: every answer about code names some, and it is the
+        // repository's own, as code changed there is the Git tab's.
+        let named = Set(found.values.filter { $0.kind == .named }.map(\.target))
+        let source = CodeChanges.repositories(of: Array(named))
+        let pointed = named.filter { source[$0] == nil }
+        var onDisk: [String: Status] = [:]
+        let listed = found.values
             .filter { $0.kind != .workspace }
             .filter { !($0.kind == .read && changed.contains($0.target)) }
             .filter { !($0.kind == .changed && code[$0.target] != nil) }
+            .filter { !($0.kind == .named && source[$0.target] != nil) }
+            .filter { !(($0.kind == .changed || $0.kind == .read) && pointed.contains($0.target)) }
             // A file goes by when it last changed, if that is later than
             // the conversation last named it: a script, a build or the
             // person may have changed it since. One gone is missing.
             .map { output in
                 guard output.kind.isFile else { return output }
-                guard let changed = modified(output.target) else { reading.missing.insert(output.target); return output }
+                guard let status = status(output.target) else { reading.missing.insert(output.target); return output }
+                onDisk[output.target] = status
+                // A folder goes by when it was named: its own time is that
+                // of the last thing put in it or taken out, by Finder too.
+                guard !status.isFolder else { reading.folders.insert(output.target); return output }
                 var output = output
-                if changed > output.at ?? .distantPast { output.at = changed }
+                if status.modified > output.at ?? .distantPast { output.at = status.modified }
                 return output
             }
             .sorted { ($0.at ?? .distantPast, $1.id) > ($1.at ?? .distantPast, $0.id) }
+        // One file is one row, however it was spelled: in another case, on
+        // a disk that takes either, or through a link to it. As named
+        // before changed before read, and of one kind the newest.
+        var taken: Set<Status.File> = []
+        let once = [AgentOutput.Kind.named, .changed, .read].flatMap { kind in listed.filter { $0.kind == kind } }
+            .filter { output in onDisk[output.target].map { taken.insert($0.file).inserted } ?? true }
+        let kept = Set(once.map(\.id))
+        let rows = listed.filter { !$0.kind.isFile || kept.contains($0.id) }
+        // Newest first, and after them what it named, in the order shown.
+        reading.outputs = rows.filter { $0.kind != .named }
+            + ranked(rows.filter { $0.kind == .named }, folders: reading.folders, missing: reading.missing)
         return reading
     }
 
+    /// What it named, in the order it is shown: what is still there before
+    /// what is gone, files before folders, what it named in an answer that
+    /// ended a turn before what it named in passing, a document or a
+    /// picture before text and text before code (`CodeChanges.rank`), then
+    /// the newest, and of one line's the first said. Given newest first.
+    static func ranked(_ named: [AgentOutput], folders: Set<String>, missing: Set<String>) -> [AgentOutput] {
+        func key(_ output: AgentOutput) -> [Int] {
+            let folder = folders.contains(output.target)
+            return [missing.contains(output.target) ? 1 : 0, folder ? 1 : 0, output.answered ? 0 : 1, folder ? 0 : CodeChanges.rank(output.target)]
+        }
+        let keyed = named.enumerated().map { (key: key($0.element), newest: $0.offset, output: $0.element) }
+        return keyed.sorted { one, other in
+            if one.key != other.key { return one.key.lexicographicallyPrecedes(other.key) }
+            let (at, then) = (one.output.at ?? .distantPast, other.output.at ?? .distantPast)
+            if at != then { return at > then }
+            return (one.output.place, one.newest) < (other.output.place, other.newest)
+        }.map(\.output)
+    }
+
     /// When a file last changed, by one `stat`; nil when it is not there.
-    static func modified(_ path: String) -> Date? {
+    static func modified(_ path: String) -> Date? { status(path)?.modified }
+
+    /// What one `stat` says of a file or a folder.
+    struct Status {
+        /// The file itself, whatever name led to it: its disk and its
+        /// number there.
+        struct File: Hashable {
+            let disk: Int32
+            let number: UInt64
+        }
+
+        let modified: Date
+        let isFolder: Bool
+        let file: File
+    }
+
+    /// When a file or a folder last changed, which of the two it is and
+    /// which file, by one `stat`; nil when it is not there.
+    static func status(_ path: String) -> Status? {
         var info = stat()
         guard stat(path, &info) == 0 else { return nil }
-        return Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec) + TimeInterval(info.st_mtimespec.tv_nsec) / 1e9)
+        let modified = Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec) + TimeInterval(info.st_mtimespec.tv_nsec) / 1e9)
+        return Status(modified: modified, isFolder: info.st_mode & S_IFMT == S_IFDIR, file: .init(disk: info.st_dev, number: info.st_ino))
     }
 
     /// Whether `path` is `folder` or in it, `/tmp` and `/private/tmp` (and
@@ -363,6 +496,35 @@ enum CodeChanges {
         if let source = UTType(filenameExtension: ext, conformingTo: .sourceCode), !source.isDynamic { return true }
         guard let type = UTType(filenameExtension: ext), !type.isDynamic else { return true }
         return !content.contains { type.conforms(to: $0) }
+    }
+
+    /// What a person opens to look at, and is not text.
+    private static let shown: [UTType] = [
+        .image, .audiovisualContent, .pdf, .spreadsheet, .presentation,
+        UTType("public.composite-content") ?? .pdf, .threeDContent, .archive,
+    ]
+
+    /// Each extension's rank, kept once worked out: there are few of them.
+    private static let ranks = OSAllocatedUnfairLock(initialState: [String: Int]())
+
+    /// How much a file is what the work was for, by its name: 0 for a
+    /// document or a picture (a PDF, a film, a spreadsheet, an archive), 1
+    /// for text a person reads (Markdown, plain text), 2 for code, as
+    /// `isCode` tells it.
+    static func rank(_ path: String) -> Int {
+        let ext = (path as NSString).pathExtension.lowercased()
+        if let known = ranks.withLockUnchecked({ $0[ext] }) { return known }
+        var rank = 1
+        if isCode(path) {
+            rank = 2
+        } else if let type = UTType(filenameExtension: ext), shown.contains(where: { type.conforms(to: $0) }) {
+            rank = 0
+        }
+        ranks.withLockUnchecked { ranks in
+            if ranks.count > 256 { ranks.removeAll() }
+            ranks[ext] = rank
+        }
+        return rank
     }
 
     /// Where each file is, kept once found: git is asked about a file once.
@@ -640,16 +802,33 @@ enum ClaudeOutputs {
             return AgentOutput.file(.workspace, folder, in: nil, at: at).map { [$0] } ?? []
         case "assistant":
             // What it read and fetched, and the links in what it said.
-            let content = (line["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
+            let message = line["message"] as? [String: Any]
+            let content = message?["content"] as? [[String: Any]] ?? []
+            // The answer that ends a turn, as opposed to what it says
+            // between its tools' calls (`tool_use`).
+            let answered = message?["stop_reason"] as? String == "end_turn"
             return content.flatMap { part -> [AgentOutput] in
                 switch part["type"] as? String {
                 case "text":
                     // Not those it only repeats from another conversation. A
                     // title it gives is kept for its later bare mentions.
-                    let links = AgentOutput.links(in: part["text"] as? String ?? "", at: at) { memory[knownTitle + $0] }
+                    let text = part["text"] as? String ?? ""
+                    let links = AgentOutput.links(in: text, at: at) { memory[knownTitle + $0] }
                         .filter { memory[quoted + $0.target] == nil }
                     for link in links { if let title = link.title { memory[knownTitle + link.target] = title } }
-                    return links
+                    // The files and folders it names to the person. Not a
+                    // sub-agent's, whose answer is for the agent. One named
+                    // twice in a line keeps its first place.
+                    guard line["isSidechain"] as? Bool != true else { return links }
+                    var named: [AgentOutput] = []
+                    for mention in AgentOutput.mentions(in: text) {
+                        guard var output = AgentOutput.named(mention, in: folder, at: at),
+                              !named.contains(where: { $0.target == output.target }) else { continue }
+                        output.answered = answered
+                        output.place = named.count
+                        named.append(output)
+                    }
+                    return links + named
                 case "tool_use":
                     let input = part["input"] as? [String: Any] ?? [:]
                     if let id = part["id"] as? String, let name = part["name"] as? String, publishes(name, action: input["action"] as? String) {
@@ -851,7 +1030,7 @@ struct OutputsList: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            ForEach([AgentOutput.Kind.pullRequest, .artifact, .changed, .link], id: \.self) { kind in
+            ForEach([AgentOutput.Kind.pullRequest, .artifact, .named, .changed, .link], id: \.self) { kind in
                 section(kind)
             }
             if !reading.code.isEmpty {
@@ -869,7 +1048,7 @@ struct OutputsList: View {
             // now and then a file someone gave it; then its own files, which
             // it changed or read. Both closed until opened.
             fold(AgentOutput.Kind.read.title, reading.outputs.filter { $0.kind == .read && reading.own[$0.target] == nil })
-            fold("Agent", reading.outputs.filter { $0.kind.isFile && reading.own[$0.target] != nil })
+            fold("Agent", reading.outputs.filter { $0.kind.isFile && $0.kind != .named && reading.own[$0.target] != nil })
         }
         .padding(8)
     }
@@ -881,7 +1060,8 @@ struct OutputsList: View {
             folding(title, all.count, open: false) {
                 ForEach(all) { output in
                     // An own file by where it is in its folder: `scratchpad`, `.claude/plans`.
-                    OutputRow(output: output, missing: reading.missing.contains(output.target), folder: reading.own[output.target] ?? folder, view: view)
+                    OutputRow(output: output, missing: reading.missing.contains(output.target),
+                              isFolder: reading.folders.contains(output.target), folder: reading.own[output.target] ?? folder, view: view)
                 }
             }
         }
@@ -918,12 +1098,15 @@ struct OutputsList: View {
 
     @ViewBuilder
     private func section(_ kind: AgentOutput.Kind) -> some View {
-        let all = reading.outputs.filter { $0.kind == kind && reading.own[$0.target] == nil }
+        // One of its own files that it named is with the rest it named,
+        // not under Agent: it pointed the person at it.
+        let all = reading.outputs.filter { $0.kind == kind && (kind == .named || reading.own[$0.target] == nil) }
         if !all.isEmpty {
             folding(kind.title, all.count, open: true) {
                 let shown = expanded.contains(kind) ? all : Array(all.prefix(Self.folded))
                 ForEach(shown) { output in
-                    OutputRow(output: output, missing: reading.missing.contains(output.target), folder: folder, view: view)
+                    OutputRow(output: output, missing: reading.missing.contains(output.target),
+                              isFolder: reading.folders.contains(output.target), folder: reading.own[output.target] ?? folder, view: view)
                 }
                 if all.count > Self.folded {
                     Button(expanded.contains(kind) ? "Show fewer" : "Show all \(all.count)") {
@@ -1074,6 +1257,8 @@ struct OutputRow: View {
     @Environment(\.theme) private var theme
     let output: AgentOutput
     let missing: Bool
+    /// A folder, which Finder opens.
+    var isFolder = false
     var folder: String?
     /// Shows a file in the viewer.
     var view: ((String) -> Void)?
@@ -1082,7 +1267,7 @@ struct OutputRow: View {
     var body: some View {
         let (title, detail) = Self.describe(output, in: folder)
         HStack(spacing: 8) {
-            Image(systemName: output.kind.symbol)
+            Image(systemName: isFolder ? "folder" : output.kind.symbol)
                 .font(.system(size: 10.5))
                 .foregroundStyle(theme.dim)
                 .frame(width: 13, height: 13)
@@ -1114,7 +1299,7 @@ struct OutputRow: View {
         .background(hovered ? theme.hover : .clear, in: RoundedRectangle(cornerRadius: 8))
         .contentShape(Rectangle())
         .onTapGesture {
-            if let view, output.kind.isFile, !missing, FileFormat.of(output.target) != nil { view(output.target) } else { open() }
+            if let view, output.kind.isFile, !missing, !isFolder, FileFormat.of(output.target) != nil { view(output.target) } else { open() }
         }
         .onHover { hovered = $0 }
         .help(missing ? "\(output.target)\nNo longer there" : output.target)

@@ -1017,11 +1017,82 @@ no badge, with no error. What follows from this:
   from its messages' text.
 - **Outputs see only what the agent's records say.** A file written by a
   command (`cp`, `curl -o`, a script's output) is listed only when Claude
-  Code puts it in Bash's `bashEditDiff`. A link counts when Claude fetched
+  Code puts it in Bash's `bashEditDiff`, or when the agent names it in what
+  it says (next). A link counts when Claude fetched
   it or wrote it in a reply; links in a tool's output, and in what the person
   typed, are left out. An artifact counts when its link is in the result of a
   call that publishes or edits one. A file that was read and then changed is
   listed once, as changed.
+- **What a command made is listed when the agent names it**, under "Named"
+  (`AgentOutput.mentions`, `AgentOutput.named`): what is in a code span, or
+  where a Markdown link leads, in what it says, when a file or a folder by
+  that name is on disk. A conversation that built PDFs with a script listed
+  the script and the files it read, and neither the PDFs nor their folder.
+  What it leaves out, and what was chosen:
+  - A path in plain words, outside a code span or a link, is not looked
+    for: it may have spaces in it, and where it ends is a guess. Nor is a
+    pattern (`out/*.pdf`).
+  - It has to be there when its line is read. One named before it was made
+    and not again after is not listed; nor is one gone by the time the
+    conversation is read, while one that goes later stays, struck through,
+    until the app starts again.
+  - A name that does not start at the root is looked for in the folder its
+    line was said in (`cwd`) and nowhere else: not in the project's folder,
+    when the agent has moved from it.
+  - Code in a repository and a repository's own folders are not listed
+    when named (`CodeChanges.repositories`: in a work tree, not ignored, of
+    a type that is code, as a folder's name is): every answer about code
+    names some. So a folder in a repository is listed only when git ignores
+    it, as it does what a build makes. Outside a repository everything it
+    names is listed, code too.
+  - Not the folder it works in, one above it, or one above the home
+    folder. Any other folder is listed, the system's too (`/tmp`).
+  - What a sub-agent names is not taken (`isSidechain`), nor what the
+    person or a tool's output names.
+  - A file it named is listed once, as named, and no longer under Changed
+    or Read. One of its own (its scratchpad, memory, plans) is there too,
+    not under Agent. One file is one row by whatever name it was given, in
+    every section: another case, on a disk that takes either, or a link to
+    it (`Outputs.Status.File`, the disk and the number `stat` gives; named
+    before changed before read). So two names for one file, hard links,
+    are one row as well, and the row has the name as the agent spelled it.
+    No two rows of the conversation it was written for were one file.
+  - Named is not newest first, as the other sections are, but in the order
+    of what the work was for (`Outputs.ranked`): what is still there before
+    what is gone; files before folders; what an answer that ended a turn
+    named (`stop_reason` `end_turn`) before what was named in passing,
+    between calls of its tools; a document or a picture before text, and
+    text before code (`CodeChanges.rank`, by the file's type); then the
+    newest; and of one answer's, the first said. Newest first put two
+    notes changed minutes before, and three folders, above the PDFs the
+    work was for, which fell under "Show all". The cost: an old picture
+    stays above a text written now, and a folder is under every file, the
+    one that holds them too. The last answer before a person's next
+    message was marked `end_turn` 335 times of 345, in 40 conversations
+    of Claude Code 2.1.330 to 2.1.345 on this Mac; one marked otherwise
+    counts as said in passing.
+  - A folder goes by when it was named, not by its own time, which changes
+    with whatever is put in it, by Finder too. An app, or any other folder
+    Finder shows as one file, is among the folders.
+  - Each such piece of text is looked for on disk as its line is read: 27
+    of them in that conversation's 12 answers, 1.1 ms in all, and 46 in the
+    34 answers of one about code, 1.2 ms, in a debug test build on this
+    Mac. Not measured in the app.
+  - A name on a volume that does not answer (a network share gone away)
+    holds the reading up while the disk is asked, as a file read from one
+    already did each time the tab looked.
+  - "Named" is a choice of word for the heading.
+
+  `swift test` covers it (`OutputLinks`, `ClaudeOutputLines`,
+  `CodeOrContent`). The list was drawn to a picture off screen, with
+  made-up rows, in Dark and Light, and looked at. The reading was run on
+  that conversation (23 MB), read-only: it lists the two PDFs still
+  there first, then four files of text and code, then the folder the PDFs
+  are in and eight more folders. Not tried in the VM. The development
+  build was looked at by hand once, which is where the first order, newest
+  first, was found wrong; the order above was not looked at there. No row
+  was clicked: a folder is to open in Finder as any other does
+  (`Opening.open`).
 - **Outputs are listed by when they were last named, or a file by when it
   last changed on disk if that is later** (`Outputs.read`, one `stat` a
   file each read, in place of the check that it is there). So a file a
