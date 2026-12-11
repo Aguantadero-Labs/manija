@@ -140,4 +140,39 @@ import Testing
         #expect(UInt32(color.r) << 16 | UInt32(color.g) << 8 | UInt32(color.b) == palette.background)
         #expect(ghostty_config_diagnostics_count(config) == 0)
     }
+
+    /// Every terminal of a window takes the same config, so a pass over
+    /// them makes it once and each still reads it; one terminal by itself
+    /// makes its own.
+    @Test func aPassMakesAConfigOnceForAllThatTakeIt() {
+        let dark = Palette.dark.makeTerminalController().renderedConfig
+        let light = Palette.light.makeTerminalController().renderedConfig
+        func background(_ config: ghostty_config_t) -> UInt32 {
+            var color = ghostty_config_color_s()
+            guard ghostty_config_get(config, &color, "background", 10) else { return .max }
+            return UInt32(color.r) << 16 | UInt32(color.g) << 8 | UInt32(color.b)
+        }
+
+        var read: [UInt32] = []
+        var made = TerminalLook.made
+        TerminalLook.sharing {
+            for _ in 0 ..< 3 { #expect(TerminalLook.with(dark) { read.append(background($0)) }) }
+            #expect(TerminalLook.made == made + 1)
+            // Another window's, and a pass begun inside this one.
+            TerminalLook.sharing {
+                for _ in 0 ..< 2 { #expect(TerminalLook.with(light) { read.append(background($0)) }) }
+            }
+            #expect(TerminalLook.with(dark) { read.append(background($0)) })
+            #expect(TerminalLook.made == made + 2)
+        }
+        #expect(read == [Palette.dark.background, Palette.dark.background, Palette.dark.background,
+                         Palette.light.background, Palette.light.background, Palette.dark.background])
+
+        // Outside a pass nothing is kept.
+        made = TerminalLook.made
+        read = []
+        for _ in 0 ..< 2 { #expect(TerminalLook.with(dark) { read.append(background($0)) }) }
+        #expect(read == [Palette.dark.background, Palette.dark.background])
+        #expect(TerminalLook.made == made + 2)
+    }
 }

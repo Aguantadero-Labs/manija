@@ -241,10 +241,9 @@ final class TerminalSession: Identifiable {
         // Asked once: this is called again on a timer while it has a look
         // to take, and a config that cannot be made would be made each time.
         self.look = nil
-        guard let config = TerminalLook.config(look) else { return }
-        // The surface takes what it needs from the config before this returns.
-        ghostty_surface_update_config(raw, config)
-        ghostty_config_free(config)
+        // The surface takes what it needs from the config before this
+        // returns, so the same one can go on to the next terminal.
+        guard TerminalLook.with(look, { ghostty_surface_update_config(raw, $0) }) else { return }
         worn = look
     }
 
@@ -1568,8 +1567,11 @@ final class WindowState: Identifiable {
     /// libghostty app that was just themed, whose terminals have its colors.
     fileprivate func dress(after changed: TerminalController? = nil) {
         let config = controller.renderedConfig
-        for terminal in spaces.flatMap(\.terminals) {
-            terminal.wear(config, appChanged: terminal.state.controller === changed)
+        // One config for all of them that came from another window.
+        TerminalLook.sharing {
+            for terminal in spaces.flatMap(\.terminals) {
+                terminal.wear(config, appChanged: terminal.state.controller === changed)
+            }
         }
     }
 
@@ -1670,7 +1672,9 @@ final class WindowState: Identifiable {
         space.controller = controller
         add(space, at: before.flatMap { id in spaces.firstIndex { $0.id == id } })
         let config = controller.renderedConfig
-        for terminal in space.terminals { terminal.wear(config) }
+        TerminalLook.sharing {
+            for terminal in space.terminals { terminal.wear(config) }
+        }
     }
 
     /// Shows a file open in one of its spaces, or else in another window;

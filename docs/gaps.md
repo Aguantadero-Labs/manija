@@ -1982,6 +1982,11 @@ in `docs/gaps.md` there.
   a font atlas each, for a move that happens now and then; one app for
   every window would give them all one theme. A window that closed keeps
   its app alive for as long as a terminal opened in it lives on elsewhere.
+  A config for a surface is written to a file and read back by libghostty,
+  0.3 ms each time in a debug test build on this Mac. A move, or a change
+  of theme, makes it once for all the terminals of a window that take it
+  (`TerminalLook.sharing`). A terminal moved before it had a surface takes
+  its config later, on the agents' timer, and makes its own.
 - **A space dragged to another window moves when it is let go, not as it
   passes over.** Within a window the list reorders under the pointer, which
   moves no terminal. Across windows each pass would take the terminals'
