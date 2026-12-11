@@ -359,9 +359,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func windowDidBecomeKey(_ note: Notification) {
         guard let window = note.object as? MainWindow else { return }
         app.activeWindowID = window.state.id
-        // With the search open, its field keeps the keyboard.
+        // With the search open, its field keeps the keyboard, and so does
+        // the find bar's while it is being typed in.
         guard window.state.search == nil else { return }
-        window.state.activeSpace?.activeTerminal?.state.requestFocus()
+        guard let terminal = window.state.activeSpace?.activeTerminal, !terminal.find.hasKeyboard else { return }
+        terminal.state.requestFocus()
     }
 
     /// Closing a window ends every shell in it, so it always asks first.
@@ -469,6 +471,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         store.search = search
     }
 
+    // MARK: Find
+
+    /// The terminal Find acts on: the one with the keyboard in the key
+    /// window, unless the search or the settings window is in front of it.
+    private var findTerminal: TerminalSession? {
+        guard !SettingsWindow.isKey(), let store, store.search == nil else { return nil }
+        return store.activeSpace?.activeTerminal
+    }
+
+    /// Shows that terminal's find bar, or gives it the keyboard again.
+    @objc func showFind() { findTerminal?.find.open() }
+    @objc func findNext() { findTerminal?.find.move(.next) }
+    @objc func findPrevious() { findTerminal?.find.move(.previous) }
+
+    /// Finds what is selected in the terminal. libghostty reads the
+    /// selection and asks for the bar with it (`TerminalSession.init`).
+    @objc func findSelection() {
+        if findTerminal?.state.performBindingAction("search_selection") != true { NSSound.beep() }
+    }
+
     /// A result in another window brings that window to the front.
     private func reveal(_ id: WindowState.ID) {
         guard let window = windows[id] else { return }
@@ -516,6 +538,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return store != nil
         case #selector(renameWindow): return store != nil
         case #selector(toggleSearch): return store != nil
+        case #selector(showFind), #selector(findSelection): return findTerminal != nil
+        case #selector(findNext), #selector(findPrevious): return findTerminal?.find.canMove == true
         case #selector(toggleResumeAgents):
             item.state = AgentResume.isEnabled ? .on : .off
             return true
@@ -574,6 +598,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             add(m, "Copy", #selector(NSText.copy(_:)), "c")
             add(m, "Paste", #selector(NSText.paste(_:)), "v")
             add(m, "Select All", #selector(NSText.selectAll(_:)), "a")
+            m.addItem(.separator())
+            // In the terminal with the keyboard. libghostty binds these keys
+            // too, to the same search; the menu gets them first.
+            add(m, "Find…", #selector(showFind), "f")
+            add(m, "Find Next", #selector(findNext), "g")
+            add(m, "Find Previous", #selector(findPrevious), "G")
+            add(m, "Use Selection for Find", #selector(findSelection), "e")
         }
         menu("View") { m in
             // ⌘P, as quick open is elsewhere; ⌘⇧P, the command palette's
