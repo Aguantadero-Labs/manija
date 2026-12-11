@@ -124,8 +124,9 @@ terminal.
 ![A Manija window with the Outputs tab open in the right panel: two pull requests, an artifact, a Markdown file the agent wrote, three links it fetched or named, and a Code line saying it changed three files in the storefront repository](https://manija.sh/img/outputs.png)
 
 The Outputs tab shows what the agent in the terminal you're in has made and
-pointed at: pull requests, published artifacts, changed files, links, and
-files it read. Code it changed in your repo is left to the Git tab, but docs,
+pointed at: pull requests, published artifacts, files and folders it named
+in its answers (a PDF its script made, say), changed files, links, and files
+it read. Code it changed in your repo is left to the Git tab, but docs,
 images and reports stay. Click a link to open it, a file to open it, or the
 folder button to show it in Finder. Click a heading to fold its section.
 Claude Code for now.
