@@ -34,6 +34,68 @@ struct BackgroundTask: Identifiable, Equatable {
         }
     }
 
+    /// Those of an agent's running commands that it left in the
+    /// background. One its conversation records as sent there always is.
+    /// Any other may be a command something still waits on: the agent's own
+    /// turn, while its screen says it works or asks, or a sub-agent's. A
+    /// sub-agent runs its commands under the agent as the agent does, also
+    /// while the agent is back at its prompt, so with one at work only the
+    /// recorded ones count. `screen`: what the agent's screen says.
+    static func left(of running: [BackgroundTask], screen: AgentStatus, subAgents: Int) -> [BackgroundTask] {
+        let waitedOn = screen == .working || screen == .waiting || subAgents > 0
+        return running.filter { $0.known || !waitedOn }
+    }
+
+    /// The longest title, as a sub-agent's, and how much of a command a
+    /// row says under the pointer.
+    static let titleLength = 120
+    static let tipLines = 8
+    static let tipLength = 600
+
+    /// The start of a text, for a row or for under the pointer: from its
+    /// first character that is not a blank, `lines` lines and `length`
+    /// characters at most, and "…" where more follows. A command can be a
+    /// whole script written out in a heredoc, so no more of it is read.
+    static func brief(_ text: String, lines: Int, length: Int) -> String {
+        var index = text.startIndex
+        while index < text.endIndex, text[index].isWhitespace { index = text.index(after: index) }
+        var kept = ""
+        var rows = 1
+        var count = 0
+        while index < text.endIndex, count < length {
+            let character = text[index]
+            if character.isNewline {
+                if rows == lines { break }
+                rows += 1
+            }
+            kept.append(character)
+            count += 1
+            index = text.index(after: index)
+        }
+        // Blanks at its end are not more of it; nor is a text of them alone.
+        var blanks = 0
+        while index < text.endIndex, text[index].isWhitespace, blanks < 256 {
+            index = text.index(after: index)
+            blanks += 1
+        }
+        while kept.last?.isWhitespace == true { kept.removeLast() }
+        return index < text.endIndex ? kept + "…" : kept
+    }
+
+    /// A title: the first line of what the agent called it, or of its command.
+    static func heading(_ text: String) -> String {
+        brief(text, lines: 1, length: titleLength)
+    }
+
+    /// What its row says under the pointer: its title when that is a name
+    /// the agent gave it, the start of its command, and what kind it is.
+    var tip: String {
+        let shown = Self.brief(command, lines: Self.tipLines, length: Self.tipLength)
+        let named = title != Self.heading(command)
+        return [named ? title : "", shown, "\(kindLabel) · click to show its agent's terminal"]
+            .filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
     /// "1 monitor", "2 background commands", "1 monitor and 2 background
     /// commands": what `tasks` are, counted by kind.
     static func summary(_ tasks: [Kind]) -> String {
@@ -90,10 +152,11 @@ enum ClaudeBackground {
         }
 
         /// Bash calls made with `run_in_background`, by tool call, until
-        /// their result names their task.
-        var calls: [String: Launch] = [:]
+        /// their result names their task. The newest of each kind are
+        /// kept: nothing here says when a task has ended.
+        var calls = Newest<String, Launch>(limit: 128)
         /// By the task id their result gave.
-        var tasks: [String: Launch] = [:]
+        var tasks = Newest<String, Launch>(limit: 128)
         /// Monitor calls, oldest first.
         var monitors: [Launch] = []
     }
@@ -116,7 +179,7 @@ enum ClaudeBackground {
             kind = .monitor
             launch = launches.monitors.last { $0.command == shell.command }
         }
-        let title = launch?.description.isEmpty == false ? launch!.description : shell.command
+        let title = BackgroundTask.heading(launch?.description.isEmpty == false ? launch!.description : shell.command)
         return BackgroundTask(
             id: pid, kind: kind, title: title.isEmpty ? "command" : title, command: shell.command,
             started: shell.started, known: launch != nil
@@ -225,7 +288,6 @@ enum ClaudeBackground {
         if let result = entry["toolUseResult"] as? [String: Any], let task = result["backgroundTaskId"] as? String {
             let call = content.first { $0["type"] as? String == "tool_result" }?["tool_use_id"] as? String
             launches.tasks[task] = call.flatMap { launches.calls.removeValue(forKey: $0) } ?? .init(command: "", description: "")
-            if launches.tasks.count > 128 { launches.tasks.removeAll() }
             return
         }
         for part in content where part["type"] as? String == "tool_use" {
@@ -238,7 +300,6 @@ enum ClaudeBackground {
                 if launches.monitors.count > 64 { launches.monitors.removeFirst(launches.monitors.count - 64) }
             case "Bash" where input["run_in_background"] as? Bool == true:
                 launches.calls[id] = launch
-                if launches.calls.count > 128 { launches.calls.removeAll() }
             default: break
             }
         }
@@ -248,8 +309,13 @@ enum ClaudeBackground {
 /// Codex runs each command an `exec_command` call asks for as a session, and
 /// one still running when the call returns stays open: a "background
 /// terminal", as its `/ps` lists them. Its rollout records each call's `cmd`
-/// and the `session_id` its output gave, and after each step a `world_state`
-/// whose `command_sessions` say which are `Running` and which `Exited`.
+/// and the `session_id` its output gave, and a `world_state` whenever what
+/// the model is told changes, whose `command_sessions` say which are
+/// `Running` and which `Exited`. A whole one (`full`) is all there is, so
+/// with no `command_sessions` in it there are none; any other is a merge
+/// patch on the one before (RFC 7386), where null takes away: one session,
+/// or all of them. Codex lists 16 sessions at most. Read in Codex
+/// 0.174.0's source (`WorldStateItem`, `CommandSessionsState`).
 /// Nothing is written while it is at its prompt, so one that ends then is
 /// still recorded as running; its process says whether it is. That runs
 /// under Codex's app server, a process of its own that every Codex shares
@@ -260,7 +326,10 @@ enum CodexBackground {
         /// The command each session runs, by its id.
         var commands: [Int: String] = [:]
         /// The commands of each call whose output has not been read yet.
-        var calls: [String: [String]] = [:]
+        /// One that ends within its call has an output that names no
+        /// session, which is not read, so it stays here: the newest are
+        /// kept, the call still to be answered among them.
+        var calls = Newest<String, [String]>(limit: 64)
         /// What was last recorded of each: "Running", "Exited".
         var status: [Int: String] = [:]
 
@@ -284,7 +353,7 @@ enum CodexBackground {
             else { return nil }
             claimed.insert(process.pid)
             return BackgroundTask(
-                id: process.pid, kind: .command, title: session.command, command: session.command,
+                id: process.pid, kind: .command, title: BackgroundTask.heading(session.command), command: session.command,
                 started: ProcessFiles.started(process.pid) ?? Date(), known: true
             )
         }
@@ -321,28 +390,57 @@ enum CodexBackground {
     }
 
     /// The rollout, read back 4 MB the first time and then only what is
-    /// added. Only the lines of tool calls, of outputs that name a session,
-    /// and of session states are parsed.
+    /// added. Only the lines of `exec_command` calls, of outputs that name
+    /// a session, and of session states are parsed (`tells`).
     static let log = TailLog<Sessions>(
-        markers: [#""type":"custom_tool_call""#, #""type":"function_call""#, #"session_id\":"#, "session ID", #""command_sessions""#],
+        markers: [#""type":"custom_tool_call""#, #""type":"function_call""#, #"session_id\":"#, "session ID", #""type":"world_state""#],
         until: [], initial: Sessions()
     ) { sessions, lines, _ in
         for line in lines { fold(&sessions, line) }
     }
 
     private static let execCall = Data("exec_command".utf8)
+    private static let stateEntry = Data(#""type":"world_state""#.utf8)
+    private static let wholeState = Data(#""full":true"#.utf8)
+    private static let sessionsKey = Data(#""command_sessions""#.utf8)
+    private static let callTypes = [#""type":"custom_tool_call""#, #""type":"function_call""#].map { Data($0.utf8) }
+    private static let outputTypes = [#""type":"custom_tool_call_output""#, #""type":"function_call_output""#].map { Data($0.utf8) }
+
+    /// Whether a line can say anything here, told from its bytes: a state
+    /// that is whole or has sessions, an output, or a call that names
+    /// `exec_command`. The markers let more
+    /// through, and all of it was parsed to be dropped: any line with the
+    /// words "session ID" in it, as the list of tools Codex writes into a
+    /// conversation has, 36 KB a line, and every call of another tool, a
+    /// patch among them. A quote inside a text is written `\"`, so no text
+    /// passes for a kind of line.
+    static func tells(_ line: Data) -> Bool {
+        func has(_ mark: Data) -> Bool { line.range(of: mark) != nil }
+        if has(stateEntry) { return has(wholeState) || has(sessionsKey) }
+        if outputTypes.contains(where: has) { return true }
+        return has(execCall) && callTypes.contains(where: has)
+    }
 
     static func fold(_ sessions: inout Sessions, _ line: Data) {
-        guard let entry = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+        guard tells(line), let entry = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
               let payload = entry["payload"] as? [String: Any] else { return }
         if entry["type"] as? String == "world_state" {
             guard let state = payload["state"] as? [String: Any] else { return }
-            // A whole state replaces what was known; a part adds to it.
+            // A whole state is all there is; a part patches what was known,
+            // and what it does not name stays as it was.
             if payload["full"] as? Bool == true { sessions.status = [:] }
-            let listed = (state["command_sessions"] as? [String: Any])?["sessions"] as? [String: Any] ?? [:]
+            guard let section = state["command_sessions"] else { return }
+            // Null in a patch: the sessions are gone, all of them or one.
+            guard let section = section as? [String: Any] else { return sessions.status = [:] }
+            guard let listed = section["sessions"] else { return }
+            guard let listed = listed as? [String: Any] else { return sessions.status = [:] }
             for (key, value) in listed {
-                guard let id = Int(key), let status = (value as? [String: Any])?["status"] as? String else { continue }
-                sessions.status[id] = status
+                guard let id = Int(key) else { continue }
+                if let status = (value as? [String: Any])?["status"] as? String {
+                    sessions.status[id] = status
+                } else if value is NSNull {
+                    sessions.status[id] = nil
+                }
             }
             return
         }
@@ -350,7 +448,7 @@ enum CodexBackground {
         switch kind {
         case "custom_tool_call":
             // Its JavaScript, when it calls `exec_command`.
-            guard line.range(of: execCall) != nil, let input = payload["input"] as? String else { return }
+            guard let input = payload["input"] as? String else { return }
             let commands = commandLiterals(in: input)
             if !commands.isEmpty { sessions.calls[call] = commands }
         case "function_call" where payload["name"] as? String == "exec_command":
@@ -371,7 +469,6 @@ enum CodexBackground {
             }
         default: break
         }
-        if sessions.calls.count > 64 { sessions.calls.removeAll() }
         if sessions.commands.count > 256 {
             sessions.commands = sessions.commands.filter { sessions.status[$0.key]?.lowercased() == "running" }
         }

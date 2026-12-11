@@ -19,6 +19,30 @@ import Testing
         return (app, first, second)
     }
 
+    /// Window > Move Space to: a new window, and the windows not in front.
+    @Test func theWindowMenuListsWhereTheSpaceInFrontCanGo() {
+        let (app, first, second) = app()
+        app.activeWindowID = first.id
+        let menu = MoveSpaceBarMenu(app: app)
+        #expect(menu.items.map(\.title) == ["New Window", "", second.listedTitle])
+        #expect(menu.items[1].isSeparatorItem)
+        #expect(menu.items[0].action == #selector(AppDelegate.moveSpaceToNewWindow))
+        #expect(menu.items[2].action == #selector(AppDelegate.moveSpaceToWindow(_:)))
+        #expect(menu.items[2].representedObject as? WindowState.ID == second.id)
+
+        // Filled again as it opens: another window in front, and one more open.
+        app.activeWindowID = second.id
+        let third = app.newWindow()
+        app.activeWindowID = second.id
+        menu.menuNeedsUpdate(menu)
+        #expect(menu.items.filter { !$0.isSeparatorItem }.map(\.title) == ["New Window", first.listedTitle, third.listedTitle])
+
+        // The only window: a new one is all there is to move to.
+        let alone = AppStore()
+        _ = alone.newWindow()
+        #expect(MoveSpaceBarMenu(app: alone).items.map(\.title) == ["New Window"])
+    }
+
     @Test func aSpaceGoesToAnotherWindowAsItIs() throws {
         let (app, first, second) = app()
         let space = try #require(first.activeSpace)
@@ -139,5 +163,40 @@ import Testing
         #expect(ghostty_config_get(config, &color, "background", 10))
         #expect(UInt32(color.r) << 16 | UInt32(color.g) << 8 | UInt32(color.b) == palette.background)
         #expect(ghostty_config_diagnostics_count(config) == 0)
+    }
+
+    /// Every terminal of a window takes the same config, so a pass over
+    /// them makes it once and each still reads it; one terminal by itself
+    /// makes its own.
+    @Test func aPassMakesAConfigOnceForAllThatTakeIt() {
+        let dark = Palette.dark.makeTerminalController().renderedConfig
+        let light = Palette.light.makeTerminalController().renderedConfig
+        func background(_ config: ghostty_config_t) -> UInt32 {
+            var color = ghostty_config_color_s()
+            guard ghostty_config_get(config, &color, "background", 10) else { return .max }
+            return UInt32(color.r) << 16 | UInt32(color.g) << 8 | UInt32(color.b)
+        }
+
+        var read: [UInt32] = []
+        var made = TerminalLook.made
+        TerminalLook.sharing {
+            for _ in 0 ..< 3 { #expect(TerminalLook.with(dark) { read.append(background($0)) }) }
+            #expect(TerminalLook.made == made + 1)
+            // Another window's, and a pass begun inside this one.
+            TerminalLook.sharing {
+                for _ in 0 ..< 2 { #expect(TerminalLook.with(light) { read.append(background($0)) }) }
+            }
+            #expect(TerminalLook.with(dark) { read.append(background($0)) })
+            #expect(TerminalLook.made == made + 2)
+        }
+        #expect(read == [Palette.dark.background, Palette.dark.background, Palette.dark.background,
+                         Palette.light.background, Palette.light.background, Palette.dark.background])
+
+        // Outside a pass nothing is kept.
+        made = TerminalLook.made
+        read = []
+        for _ in 0 ..< 2 { #expect(TerminalLook.with(dark) { read.append(background($0)) }) }
+        #expect(read == [Palette.dark.background, Palette.dark.background])
+        #expect(TerminalLook.made == made + 2)
     }
 }

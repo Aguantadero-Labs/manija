@@ -43,7 +43,8 @@ final class TerminalSession: Identifiable {
     private(set) var subAgents: [SubAgent] = []
     /// What its agent left running in the background, read with the
     /// sub-agents: those its conversation records, and while it is at its
-    /// prompt any other command of its own still going.
+    /// prompt with no sub-agent at work any other command of its own still
+    /// going (`BackgroundTask.left`).
     private(set) var backgroundTasks: [BackgroundTask] = []
     /// Every command of its agent's still running, as last read.
     @ObservationIgnored private var readBackground: [BackgroundTask] = []
@@ -240,10 +241,9 @@ final class TerminalSession: Identifiable {
         // Asked once: this is called again on a timer while it has a look
         // to take, and a config that cannot be made would be made each time.
         self.look = nil
-        guard let config = TerminalLook.config(look) else { return }
-        // The surface takes what it needs from the config before this returns.
-        ghostty_surface_update_config(raw, config)
-        ghostty_config_free(config)
+        // The surface takes what it needs from the config before this
+        // returns, so the same one can go on to the next terminal.
+        guard TerminalLook.with(look, { ghostty_surface_update_config(raw, $0) }) else { return }
         worn = look
     }
 
@@ -255,7 +255,7 @@ final class TerminalSession: Identifiable {
     func setShown(_ shown: Bool, focus: Bool) {
         self.shown = shown
         drawIfSeen()
-        if !shown { find.giveUpKeyboard() }
+        find.setInView(shown)
         if let view = hostView {
             // Hiding the first responder has AppKit hand the keyboard to
             // whichever view is next; give it up first instead.
@@ -498,10 +498,7 @@ final class TerminalSession: Identifiable {
     /// then nothing.
     private func settleStatus() {
         guard let screen = screenStatus else { return }
-        // A command not recorded as sent to the background may be the one
-        // the turn under way waits on.
-        let atWork = screen == .working || screen == .waiting
-        let background = readBackground.filter { $0.known || !atWork }
+        let background = BackgroundTask.left(of: readBackground, screen: screen, subAgents: subAgents.count)
         if background != backgroundTasks { backgroundTasks = background }
         var next = screen
         if next == .idle, !subAgents.isEmpty { next = .working }
@@ -1570,8 +1567,11 @@ final class WindowState: Identifiable {
     /// libghostty app that was just themed, whose terminals have its colors.
     fileprivate func dress(after changed: TerminalController? = nil) {
         let config = controller.renderedConfig
-        for terminal in spaces.flatMap(\.terminals) {
-            terminal.wear(config, appChanged: terminal.state.controller === changed)
+        // One config for all of them that came from another window.
+        TerminalLook.sharing {
+            for terminal in spaces.flatMap(\.terminals) {
+                terminal.wear(config, appChanged: terminal.state.controller === changed)
+            }
         }
     }
 
@@ -1672,7 +1672,9 @@ final class WindowState: Identifiable {
         space.controller = controller
         add(space, at: before.flatMap { id in spaces.firstIndex { $0.id == id } })
         let config = controller.renderedConfig
-        for terminal in space.terminals { terminal.wear(config) }
+        TerminalLook.sharing {
+            for terminal in space.terminals { terminal.wear(config) }
+        }
     }
 
     /// Shows a file open in one of its spaces, or else in another window;

@@ -27,6 +27,23 @@ import Testing
         #expect(AgentOutput.links(in: "no links here", at: nil).isEmpty)
     }
 
+    /// What may name a file in what an agent says: a code span with a slash
+    /// or a dot in it, and where a Markdown link leads when not the web.
+    @Test func mentions() {
+        let text = """
+        Built `out/Ana Diaz - Report.pdf` in `out/`, with `swift test` and `make`. See [the notes](docs/notes.md#steps), \
+        [a page](<My Pages/index.html>), [the site](https://example.com/a.pdf), [mail](mailto:a@b.co) and \
+        [one more](file:///tmp/a%20b.txt). Version `0.1.7`, not `two
+        lines/a.txt`.
+        ```sh
+        cat build/log.txt
+        ```
+        """
+        #expect(AgentOutput.mentions(in: text)
+            == ["out/Ana Diaz - Report.pdf", "out/", "0.1.7", "docs/notes.md", "My Pages/index.html", "file:///tmp/a%20b.txt"])
+        #expect(AgentOutput.mentions(in: "No span, no link: out/report.pdf").isEmpty)
+    }
+
     @Test func files() {
         #expect(AgentOutput.file(.read, "src/a.swift", in: "/work/app", at: nil)?.target == "/work/app/src/a.swift")
         #expect(AgentOutput.file(.read, "/work/app/../b.txt", in: nil, at: nil)?.target == "/work/b.txt")
@@ -157,6 +174,113 @@ import Testing
             #expect(reading.outputs.first?.kind == .pullRequest, "newest first")
             #expect(!reading.catchingUp)
             #expect(reading.missing.contains("/work/app/gen.txt"))
+        }
+    }
+
+    /// What a command of the agent's made is in no record of a tool: it is
+    /// listed when the agent names it in what it says, and it is there.
+    @Test func whatItNames() throws {
+        try Scratch.folder { folder in
+            let work = folder + "/work"
+            Scratch.write("%PDF", to: work + "/out/Ana Diaz - Report.pdf")
+            Scratch.write("# Notes", to: work + "/docs/notes.md")
+            Scratch.write("print()", to: work + "/src/build.py")
+            Scratch.write("x", to: folder + "/elsewhere/chart.png")
+            func says(_ text: String, sub: Bool = false, at time: String = "2026-12-01T10:00:00.000Z") -> String {
+                line(["type": "assistant", "cwd": work, "timestamp": time, "isSidechain": sub,
+                      "message": ["role": "assistant", "content": [["type": "text", "text": text]]]])
+            }
+            let file = folder + "/s.jsonl"
+            Scratch.write([
+                says("""
+                The PDF is `out/Ana Diaz - Report.pdf`, in `out/`, built by `src/build.py` (see `docs/notes.md:3`). \
+                Also [the chart](\(folder)/elsewhere/chart.png) and `out/none.pdf`. Run `swift test` in `.` or `\(folder)`, not `/dev/null`.
+                """),
+                says("A sub-agent's answer names `docs/` for the agent, not the person.", sub: true),
+                user(["type": "update", "filePath": work + "/docs/notes.md", "structuredPatch": [], "originalFile": "x"]),
+            ].joined(separator: "\n") + "\n", to: file)
+            let reading = Outputs.read([file], spec: spec)
+            #expect(Set(reading.outputs.map { "\($0.kind) \($0.target)" }) == [
+                "named \(work)/out/Ana Diaz - Report.pdf",
+                "named \(work)/out",
+                "named \(work)/src/build.py",
+                "named \(work)/docs/notes.md",
+                "named \(folder)/elsewhere/chart.png",
+            ], "what is there, once; not the folder it works in, one that holds it, a device, or what a sub-agent names")
+            #expect(reading.folders == [work + "/out"])
+            #expect(reading.missing.isEmpty)
+
+            // Gone since: still listed, as no longer there.
+            try FileManager.default.removeItem(atPath: work + "/out/Ana Diaz - Report.pdf")
+            let later = Outputs.read([file], spec: spec)
+            #expect(later.missing == [work + "/out/Ana Diaz - Report.pdf"])
+            #expect(later.outputs.count == 5)
+        }
+    }
+
+    /// What it named is in the order of what the work was for, not of
+    /// when: still there, a file, said in the answer that ended a turn, a
+    /// document or a picture before text before code, the newest, and of
+    /// one answer's the first said.
+    @Test func whatItNamesInOrder() throws {
+        try Scratch.folder { work in
+            let old = Date(timeIntervalSince1970: 1_700_000_000)
+            for name in ["out/report.pdf", "out/chart.png", "notes.md", "data.json", "passing.pdf", "gone.pdf", "earlier.pdf", "logs/run.txt"] {
+                Scratch.write("x", to: work + "/" + name)
+                try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: work + "/" + name)
+            }
+            func says(_ text: String, stop: String, at time: String) -> String {
+                line(["type": "assistant", "cwd": work, "timestamp": time,
+                      "message": ["role": "assistant", "stop_reason": stop, "content": [["type": "text", "text": text]]]])
+            }
+            let file = work + "/s.jsonl"
+            Scratch.write([
+                says("An earlier answer: `earlier.pdf`, kept in `logs/`.", stop: "end_turn", at: "2026-12-01T09:00:00.000Z"),
+                says("Checking `passing.pdf` on the way.", stop: "tool_use", at: "2026-12-01T10:04:00.000Z"),
+                says("Data in `data.json`, notes in `notes.md`. Built `out/report.pdf` and `out/chart.png` in `out/`, from `gone.pdf`.",
+                     stop: "end_turn", at: "2026-12-01T10:05:00.000Z"),
+                says("Reading `notes.md` again.", stop: "tool_use", at: "2026-12-01T10:06:00.000Z"),
+            ].joined(separator: "\n") + "\n", to: file)
+            _ = Outputs.read([file], spec: spec)
+            try FileManager.default.removeItem(atPath: work + "/gone.pdf")
+            let reading = Outputs.read([file], spec: spec)
+            #expect(reading.outputs.map { String($0.target.dropFirst(work.count + 1)) } == [
+                "out/report.pdf", "out/chart.png", "earlier.pdf", "notes.md", "data.json", "passing.pdf", "out", "logs", "gone.pdf",
+            ])
+            #expect(reading.outputs.allSatisfy { $0.kind == .named })
+            // Named in passing after an answer named it: still one the answer named.
+            #expect(reading.outputs.first { $0.target.hasSuffix("notes.md") }?.answered == true)
+        }
+    }
+
+    /// One file is one row, by whatever name: here a link to it.
+    @Test func oneFileIsListedOnce() throws {
+        try Scratch.folder { work in
+            Scratch.write("# Report", to: work + "/out/report.md")
+            try FileManager.default.createSymbolicLink(atPath: work + "/latest.md", withDestinationPath: work + "/out/report.md")
+            let said = line(["type": "assistant", "cwd": work, "timestamp": "2026-12-01T10:05:00.000Z",
+                             "message": ["role": "assistant", "content": [
+                                 ["type": "text", "text": "The report is `latest.md`."],
+                                 ["type": "tool_use", "id": "t1", "name": "Read", "input": ["file_path": work + "/out/report.md"]],
+                             ]]])
+            let wrote = line(["type": "user", "cwd": work, "timestamp": "2026-12-01T10:06:00.000Z",
+                              "toolUseResult": ["type": "update", "filePath": work + "/out/report.md", "structuredPatch": [], "originalFile": "x"],
+                              "message": ["role": "user", "content": []]])
+            let file = work + "/s.jsonl"
+            Scratch.write([said, wrote].joined(separator: "\n") + "\n", to: file)
+            let reading = Outputs.read([file], spec: spec)
+            #expect(reading.outputs.map { "\($0.kind) \($0.target)" } == ["named \(work)/latest.md"])
+        }
+    }
+
+    @Test func aFileAddressNamesThisMacOnly() throws {
+        try Scratch.folder { folder in
+            Scratch.write("x", to: folder + "/a b.txt")
+            let address = URL(fileURLWithPath: folder + "/a b.txt").absoluteString
+            #expect(AgentOutput.named(address, in: nil, at: nil)?.target == folder + "/a b.txt")
+            #expect(AgentOutput.named(address.replacingOccurrences(of: "file://", with: "file://other.example.com"), in: nil, at: nil) == nil)
+            #expect(AgentOutput.named("a b.txt", in: nil, at: nil) == nil, "said nowhere: looked for nowhere")
+            #expect(AgentOutput.named("a b.txt.", in: folder, at: nil)?.target == folder + "/a b.txt", "a sentence's full stop is not its name")
         }
     }
 
@@ -387,6 +511,13 @@ import Testing
         #expect(!CodeChanges.isCode("/r/\(name)"))
     }
 
+    /// What a file is, for the order of what an agent named.
+    @Test func ranked() {
+        for name in ["a.pdf", "a.png", "a.mp4", "a.docx", "a.xlsx", "a.zip", "a.svg"] { #expect(CodeChanges.rank("/r/\(name)") == 0, "\(name)") }
+        for name in ["a.md", "a.txt", "a.rst", "A.MD"] { #expect(CodeChanges.rank("/r/\(name)") == 1, "\(name)") }
+        for name in ["a.swift", "a.json", "a.toml", "a.html", "Makefile"] { #expect(CodeChanges.rank("/r/\(name)") == 2, "\(name)") }
+    }
+
     @Test func inRepositories() throws {
         let git = try #require(Scratch.find("git"))
         try Scratch.folder { folder in
@@ -410,6 +541,35 @@ import Testing
             // Asked once: the answer is kept.
             try FileManager.default.removeItem(atPath: repo + "/.gitignore")
             #expect(CodeChanges.repositories(of: paths) == code)
+        }
+    }
+
+    /// Every answer about code names some of it: code and folders in a
+    /// repository are not what it made for the person, unless git ignores
+    /// them, as it does what a build makes.
+    @Test func namedInARepository() throws {
+        let git = try #require(Scratch.find("git"))
+        try Scratch.folder { folder in
+            let repo = folder + "/repo"
+            Scratch.write("dist/\n", to: repo + "/.gitignore")
+            Scratch.write("x", to: repo + "/src/app.py")
+            Scratch.write("x", to: repo + "/docs/guide.md")
+            Scratch.write("x", to: repo + "/dist/site/index.html")
+            Scratch.run(git, ["init", "-q"], in: repo)
+            let text = "Changed `src/app.py` in `src/`, wrote `docs/guide.md`, and built `dist/site/index.html` into `dist/site/`."
+            let object: [String: Any] = ["type": "assistant", "cwd": repo, "timestamp": "2026-12-01T10:00:00.000Z",
+                                         "message": ["role": "assistant", "content": [["type": "text", "text": text],
+                                                                                       ["type": "tool_use", "id": "t1", "name": "Read", "input": ["file_path": repo + "/src/app.py"]]]]]
+            let file = folder + "/s.jsonl"
+            Scratch.write(String(decoding: try! JSONSerialization.data(withJSONObject: object, options: .withoutEscapingSlashes), as: UTF8.self) + "\n", to: file)
+            let reading = Outputs.read([file], spec: OutputsSpec.all[.claudeCode]!)
+            #expect(Set(reading.outputs.map { "\($0.kind) \($0.target)" }) == [
+                "named \(repo)/docs/guide.md",
+                "named \(repo)/dist/site/index.html",
+                "named \(repo)/dist/site",
+                "read \(repo)/src/app.py",
+            ], "the code it named is still what it read")
+            #expect(reading.folders == [repo + "/dist/site"])
         }
     }
 

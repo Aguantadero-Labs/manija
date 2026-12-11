@@ -344,7 +344,46 @@ enum TerminalLook {
         guard let config = ghostty_config_new() else { return nil }
         ghostty_config_load_file(config, url.path)
         ghostty_config_finalize(config)
+        made += 1
         return config
+    }
+
+    /// How many configs have been made: what the tests count a pass by.
+    private(set) static var made = 0
+
+    /// The configs made in the pass under way, by their contents; nil
+    /// outside one.
+    private static var pass: [String: ghostty_config_t]?
+
+    /// Runs `work`, a pass that gives several terminals their window's
+    /// config. All the terminals of a window take the same one, and making
+    /// it writes a file and has libghostty read it back, on the main
+    /// thread: in a pass each config is made once, for the first terminal
+    /// that takes it, and freed when the pass is over.
+    static func sharing<T>(_ work: () -> T) -> T {
+        // A pass inside another is part of it.
+        guard pass == nil else { return work() }
+        pass = [:]
+        defer {
+            for config in (pass ?? [:]).values { ghostty_config_free(config) }
+            pass = nil
+        }
+        return work()
+    }
+
+    /// Hands `use` the config with these contents: the one the pass under
+    /// way has made of them, else one made now, which is the pass's from
+    /// then on or, outside a pass, freed once `use` returns. False when it
+    /// could not be made.
+    static func with(_ contents: String, _ use: (ghostty_config_t) -> Void) -> Bool {
+        if let kept = pass?[contents] {
+            use(kept)
+            return true
+        }
+        guard let config = config(contents) else { return false }
+        use(config)
+        if pass != nil { pass?[contents] = config } else { ghostty_config_free(config) }
+        return true
     }
 }
 

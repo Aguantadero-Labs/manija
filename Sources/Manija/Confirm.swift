@@ -85,6 +85,17 @@ private func clipboardPreview(_ text: String) -> NSView {
     return scroll
 }
 
+/// What closing says of the one agent it would end. An agent goes by its
+/// own name, and says if it is in the middle of something, or has left
+/// something running. `what`: the thing being closed ("terminal", "tab",
+/// "space").
+func closingText(agent: String, working: Bool, background: [BackgroundTask.Kind], what: String) -> String {
+    if working { return "\(agent) is working in it and will be stopped mid-task." }
+    guard !background.isEmpty else { return "\(agent) is running in it and will be stopped." }
+    return "\(agent) is running in it, with \(BackgroundTask.summary(background)) still going. "
+        + "Closing the \(what) stops \(background.count == 1 ? "it" : "them")."
+}
+
 /// Runs `close` at once when none of `terminals` has a program running;
 /// otherwise warns first, on the key window, that it would be ended.
 /// `what`: the thing being closed ("terminal", "tab", "space").
@@ -97,17 +108,10 @@ func confirmClosing(_ terminals: [TerminalSession], what: String, then close: @e
     alert.alertStyle = .warning
     alert.messageText = "Close this \(what)?"
     if running.count == 1, let agent = running[0].agent {
-        // An agent goes by its own name, and says if it is in the middle of
-        // something, or has left something running.
-        let background = running[0].backgroundTasks
-        if running[0].agentStatus == .working {
-            alert.informativeText = "\(agent.name) is working in it and will be stopped mid-task."
-        } else if !background.isEmpty {
-            alert.informativeText = "\(agent.name) is running in it, with \(BackgroundTask.summary(background.map(\.kind))) "
-                + "still going. Closing it stops them."
-        } else {
-            alert.informativeText = "\(agent.name) is running in it and will be stopped."
-        }
+        alert.informativeText = closingText(
+            agent: agent.name, working: running[0].agentStatus == .working,
+            background: running[0].backgroundTasks.map(\.kind), what: what
+        )
     } else if running.count == 1 {
         let name = running[0].runningProgram.flatMap { $0.isEmpty ? nil : "“\($0)”" } ?? "A program"
         alert.informativeText = "\(name) is still running in it and will be ended."

@@ -461,6 +461,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc func renameWindow() { store?.renamingTitle = true }
 
+    /// Window > Move Space to: the space showing in the key window goes to
+    /// a new window, or to another one open, as from its own menu in the
+    /// sidebar. That menu cannot be reached while the sidebar is hidden.
+    @objc func moveSpaceToNewWindow() {
+        guard let space = store?.activeSpace else { return }
+        app.moveSpaceToNewWindow(space.id)
+    }
+
+    @objc func moveSpaceToWindow(_ sender: NSMenuItem) {
+        guard let space = store?.activeSpace, let target = sender.representedObject as? WindowState.ID else { return }
+        app.moveSpace(space.id, to: target)
+    }
+
     /// Opens the search over the key window, or closes it there.
     @objc func toggleSearch() {
         guard let store else { return }
@@ -537,6 +550,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             item.title = store?.panelShown == true ? "Hide Right Panel" : "Show Right Panel"
             return store != nil
         case #selector(renameWindow): return store != nil
+        // The only space of its window has a window of its own.
+        case #selector(moveSpaceToNewWindow): return (store?.spaces.count ?? 0) > 1 && store?.activeSpace != nil
+        case #selector(moveSpaceToWindow(_:)): return store?.activeSpace != nil
         case #selector(toggleSearch): return store != nil
         case #selector(showFind), #selector(findSelection): return findTerminal != nil
         case #selector(findNext), #selector(findPrevious): return findTerminal?.find.canMove == true
@@ -633,9 +649,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             add(m, "Toggle Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])
             m.addItem(.separator())
             add(m, "Rename Window…", #selector(renameWindow), "")
+            m.addItem(withTitle: "Move Space to", action: nil, keyEquivalent: "").submenu = MoveSpaceBarMenu(app: app)
             NSApp.windowsMenu = m
         }
         return main
+    }
+}
+
+/// Move Space to, in the Window menu: New Window, and every window open but
+/// the one in front, named as the Window menu names them. Its items go up
+/// the responder chain to the app delegate, which moves the space showing
+/// in the key window and greys out what cannot be done. Filled as it
+/// opens, since windows come, go and are renamed.
+@MainActor
+final class MoveSpaceBarMenu: NSMenu, NSMenuDelegate {
+    private let app: AppStore
+
+    init(app: AppStore) {
+        self.app = app
+        super.init(title: "Move Space to")
+        delegate = self
+        fill()
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === self else { return }
+        fill()
+    }
+
+    func fill() {
+        removeAllItems()
+        addItem(withTitle: "New Window", action: #selector(AppDelegate.moveSpaceToNewWindow), keyEquivalent: "")
+        let front = app.activeWindow?.id
+        let others = app.windows.filter { $0.id != front }
+        if !others.isEmpty { addItem(.separator()) }
+        for other in others {
+            let item = addItem(withTitle: other.listedTitle, action: #selector(AppDelegate.moveSpaceToWindow(_:)), keyEquivalent: "")
+            item.representedObject = other.id
+        }
     }
 }
 

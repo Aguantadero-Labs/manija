@@ -202,7 +202,8 @@ or the ✕ closes it and gives the terminal the keyboard. With the keyboard
 back in the terminal and the bar still open, ⌘G moves and Escape closes it.
 Each side of a split has its own bar, and a tab left and come back to keeps
 its bar. `swift test` covers what is searched for (`FindNeedles`), the count
-(`Finding`) and a search in a real terminal (`FindingInATerminal`).
+(`Finding`) and the bar on a surface of libghostty's own, with no shell and
+in a window never shown (`FindingInATerminal`).
 
 Not tried in a running app: text typed with an input method that composes
 it, several lines pasted into the field, a terminal narrower than about 400
@@ -233,10 +234,43 @@ What it leaves out, and what it stands on:
   waits for that "no match picked" before it takes a count again, so one
   still on its way for the text before is not shown for the new one. A
   release that stopped sending it would leave the count at the first
-  text's; `FindingInATerminal` fails first.
+  text's; `FindingInATerminal` searches a surface of libghostty's own for
+  one text and then another, and fails first.
+- **libghostty can take a pick back.** On a search begun as the terminal's
+  screen was written to, a match picked at once is reported picked and, 25
+  to 50 ms after the search began, not picked: the bar goes back to the
+  count, and the next Return picks again. Seen on a surface with no shell
+  in a test, 80 times of 80, and never in 125 with the pick 80 ms or more
+  after the count, the screen quiet for 300 ms before the search, or a
+  second text searched for 300 ms later. A pick that had stood was kept
+  when a line was written after it (20 of 20). Not looked for in the app,
+  where it would take Return within a moment of the last letter typed,
+  while output comes. `FindingInATerminal` writes its screen and searches
+  at once, so it goes by what the bar said when the pick came.
 - **One or two letters wait 0.3 seconds** before they are searched for, as
   in Ghostty's own app, since so short a text matches all over a long
   scrollback. Return searches at once.
+- **The count is shown ten times a second at most**, and not while its
+  terminal is out of view (`TerminalFind.show`): a report at once when none
+  was shown in the last 0.1 seconds, else the latest once they have gone
+  by. libghostty-spm passes on every report of its search, and each one
+  that changed the count drew the bar again, also in a tab out of view.
+  libghostty holds its own reports back: with 9,000 lines a second written
+  to a surface, each one a match, it reported a count 38 times a second, 24
+  to 32 ms apart, and with a match picked a pick with each count. So the
+  pace takes the bar from 38 changes a second to 10, not from thousands.
+  That was measured on a surface with no shell in a test, on this Mac,
+  with libghostty-spm 2.2.2026113001; what drawing the bar costs in the
+  app, with the pace or without, was not measured, and a search while
+  output pours in is still not tried there. The 0.1 seconds is a choice,
+  not a measurement. `swift test` covers the pace (`Finding`).
+- **The text searched for is the start of one line**: 1000 characters at
+  most, read from the first 16,000 scalars of the first line with anything
+  on it (`TerminalFind.needle`). A selection can be the whole scrollback
+  (⌘A, then ⌘E), and reading all of it for its first line took 0.1 to
+  0.6 seconds for 10 MB, timed in a program of its own on this Mac, not in
+  the app. A line with more than 16 scalars to a character, which no real
+  text has, gives fewer than 1000 characters.
 
 #### The viewer: not tried in a running app, and what it leaves out
 
@@ -404,7 +438,9 @@ Left out on purpose, each a place to start:
 
 #### Only a whole space moves from one window to another
 
-A space goes to another window from its menu (Move to) or by dragging it onto
+A space goes to another window from its menu (Move to), from Window > Move
+Space to for the one showing (`MoveSpaceBarMenu` in
+`Sources/Manija/main.swift`), or by dragging it onto
 that window's sidebar (`AppStore.moveSpace` in `Sources/Manija/Model.swift`,
 `SpaceDrop` and `SpaceListDrop` in `Sources/Manija/Views.swift`). A single
 terminal or a tab dragged out of its window still lands nowhere: a terminal
@@ -419,10 +455,15 @@ dragged terminal up in its own window only.
 What a moved space leaves out:
 
 - It is dropped on a sidebar. A window whose sidebar is hidden takes a space
-  from the menu only, and nothing dropped on its terminals or its tab bar.
-- The menu names the other windows as the Window menu does. Two windows with
+  from the menus only, and nothing dropped on its terminals or its tab bar.
+- The menus name the other windows as the Window menu does. Two windows with
   no name of their own, both showing a space of the same name, read the same
   there.
+- Window > Move Space to moves the space showing in the window in front,
+  which is how a window with its sidebar hidden sends one. It has no
+  shortcut, and the search (⌘P) does not list it. Not tried in a running
+  app: `swift test` covers what it lists (`MovingSpaces`), and its moves
+  are the ones the space's own menu makes.
 - The Git tab's choice of another repository, made for a terminal of the
   space, stays with the window it was made in and is not taken along.
 - A page open in the viewer goes with its space, and is drawn again from its
@@ -584,9 +625,21 @@ call run in the background and a Monitor.
   command run with `!` at the prompt, if it took the same shell, would count
   as a Monitor while it ran.
 - A command the conversation does not record as sent to the background (one
-  moved there with ctrl+b, one started by a sub-agent, or one further back
-  than the 4 MB read) counts only while the agent is at its prompt, and goes
-  by its command, not its description.
+  moved there with ctrl+b, one a sub-agent sent there, or one further back
+  than the 4 MB read) counts only while the agent is at its prompt with no
+  sub-agent at work (`BackgroundTask.left`), and goes by its command, not
+  its description. Until then it may be the command a turn is waiting on.
+  A sub-agent's commands run under the agent's process as the agent's own
+  do, also while the agent is back at its prompt, and each one a sub-agent
+  ran was listed as a background command while it lasted. So one moved to
+  the background with ctrl+b is not listed while a sub-agent works, and
+  shows again when it is done. `swift test` covers the rule (`Background`);
+  it was not tried in the app with a real sub-agent in the background.
+- Of the commands a conversation records as sent to the background, the
+  128 newest are known (`Newest`): the conversation does not say when one
+  has ended, so none is ever taken off. One still running after 128 more
+  were started is found by its process all the same, and then counts and
+  is named as one the conversation does not record.
 - A `/loop` waiting for its next turn (`ScheduleWakeup`) and a scheduled
   task (`CronCreate`) have no process, and do not count. A sub-agent started
   in the background counts as a sub-agent, so the agent shows as working.
@@ -611,6 +664,17 @@ its sandbox could not start them inside the one these checks ran in.
   agents running the same command can be given each other's process.
 - Its rollout is read back 4 MB the first time. A session started further
   back has no known command, and does not count.
+- Its states are read as the source of Codex 0.174.0 defines them
+  (`WorldStateItem`, `CommandSessionsState`): a whole one is all there is,
+  so with no `command_sessions` in it there are none, and any other is a
+  merge patch on the one before, where null takes a session away. The
+  conversations on this Mac hold 23 whole states, none with sessions, and
+  3 patches that take one away. `swift test` covers both with lines made
+  up to that shape (`Background`); it was not tried in the app with a real
+  Codex.
+- Codex lists 16 sessions in a state at most, those with the lowest
+  numbers (`MAX_SESSIONS` in the same source). With more open, the newest
+  are not listed, and do not count. Read in the source, not tried.
 - The command is read out of the JavaScript of its `exec` call
   (`tools.exec_command({cmd:"…"})`), a double-quoted string only; one the
   model wrote another way is not read. With several such calls in one
@@ -620,6 +684,12 @@ its sandbox could not start them inside the one these checks ran in.
   app server lets the conversation go: about 50 seconds after, when tried.
   Until then they keep running, under no agent Manija can see.
 - OpenCode's Shell and Terminals tabs and Pi were not looked at.
+
+A task is listed by one line, 120 characters at most
+(`BackgroundTask.heading`): what the agent called it, or the first line of
+its command. Under the pointer its row shows the first 8 lines of the
+command, 600 characters at most (`BackgroundTask.tip`). `swift test` covers
+both (`Background`); neither was seen in the app.
 
 #### Showing a sub-agent presses keys in the agent's terminal
 
@@ -784,6 +854,38 @@ no badge, with no error. What follows from this:
   [Decisions](#decisions).
 - **The throttle is per app.** The development and the production app each
   keep their own, and neither knows of claude-monitor's.
+- **Limit resets are not shown.** Claude Code and Codex can both give an
+  account a reset of its limits, but the card does not say whether one is
+  held. What is known, from the strings in Claude Code 2.1.341 and Codex
+  0.174.0 and one read of a real account on 2026-12-09:
+  - Claude Code's `/limit-reset` (`cedar_ember` inside it) asks the same
+    endpoint with `?cedar_ember=1&skip_spend=1`. That one request returns the
+    usual `limits` and a `cedar_ember` block: `eligible`,
+    `ineligible_reason`, `at_limit`, `exhausted`, `grants`, `next_grant_id`,
+    `weekly_resets_at`, `cooldown_until`, `event_props`. Without the flag,
+    the key is there but null. Kinds of reset are `5-hour`, `weekly`, `full`
+    and `fable`. Its text says the 5-hour one "uses weekly limit", one a
+    week, and others are held until a date ("first expires", "use by"),
+    some only usable at a limit. No price appears, and buying more is
+    another feature (`/usage-credits`). So a reset seems free of money but
+    not of usage, which is not confirmed: what each grant holds
+    (`billing_path`, `use_requires_limit` are among the names in the
+    binary) was not seen, as the account read held none.
+  - It answered `"eligible": false, "ineligible_reason": "surface"` to a
+    request from curl. The server seems to decide by which client asks, so
+    Manija would likely be refused too. Getting around that means passing
+    for Claude Code, which Manija should not do.
+  - Codex calls them rate limit reset credits. `chatgpt.com/backend-api/wham/usage`
+    returns `rate_limit_reset_credits.available_count`, and
+    `/wham/rate-limit-reset-credits` the details (`reset_type`,
+    `granted_at`, a status of available, redeeming or redeemed, and when
+    one expires, "Does not expire" among them). They are granted, labelled
+    "Full reset", and kept apart from the paid `credits` balance, so they
+    look free. Neither endpoint was called.
+  - Codex writes no resets into its rollout files, which are all Manija
+    reads of it. Showing them means asking the ChatGPT backend with the
+    login in `auth.json`, the first request made for Codex, and whether it
+    too refuses a client other than Codex is unknown.
 
 ### Agent resume
 
@@ -915,11 +1017,82 @@ no badge, with no error. What follows from this:
   from its messages' text.
 - **Outputs see only what the agent's records say.** A file written by a
   command (`cp`, `curl -o`, a script's output) is listed only when Claude
-  Code puts it in Bash's `bashEditDiff`. A link counts when Claude fetched
+  Code puts it in Bash's `bashEditDiff`, or when the agent names it in what
+  it says (next). A link counts when Claude fetched
   it or wrote it in a reply; links in a tool's output, and in what the person
   typed, are left out. An artifact counts when its link is in the result of a
   call that publishes or edits one. A file that was read and then changed is
   listed once, as changed.
+- **What a command made is listed when the agent names it**, under "Named"
+  (`AgentOutput.mentions`, `AgentOutput.named`): what is in a code span, or
+  where a Markdown link leads, in what it says, when a file or a folder by
+  that name is on disk. A conversation that built PDFs with a script listed
+  the script and the files it read, and neither the PDFs nor their folder.
+  What it leaves out, and what was chosen:
+  - A path in plain words, outside a code span or a link, is not looked
+    for: it may have spaces in it, and where it ends is a guess. Nor is a
+    pattern (`out/*.pdf`).
+  - It has to be there when its line is read. One named before it was made
+    and not again after is not listed; nor is one gone by the time the
+    conversation is read, while one that goes later stays, struck through,
+    until the app starts again.
+  - A name that does not start at the root is looked for in the folder its
+    line was said in (`cwd`) and nowhere else: not in the project's folder,
+    when the agent has moved from it.
+  - Code in a repository and a repository's own folders are not listed
+    when named (`CodeChanges.repositories`: in a work tree, not ignored, of
+    a type that is code, as a folder's name is): every answer about code
+    names some. So a folder in a repository is listed only when git ignores
+    it, as it does what a build makes. Outside a repository everything it
+    names is listed, code too.
+  - Not the folder it works in, one above it, or one above the home
+    folder. Any other folder is listed, the system's too (`/tmp`).
+  - What a sub-agent names is not taken (`isSidechain`), nor what the
+    person or a tool's output names.
+  - A file it named is listed once, as named, and no longer under Changed
+    or Read. One of its own (its scratchpad, memory, plans) is there too,
+    not under Agent. One file is one row by whatever name it was given, in
+    every section: another case, on a disk that takes either, or a link to
+    it (`Outputs.Status.File`, the disk and the number `stat` gives; named
+    before changed before read). So two names for one file, hard links,
+    are one row as well, and the row has the name as the agent spelled it.
+    No two rows of the conversation it was written for were one file.
+  - Named is not newest first, as the other sections are, but in the order
+    of what the work was for (`Outputs.ranked`): what is still there before
+    what is gone; files before folders; what an answer that ended a turn
+    named (`stop_reason` `end_turn`) before what was named in passing,
+    between calls of its tools; a document or a picture before text, and
+    text before code (`CodeChanges.rank`, by the file's type); then the
+    newest; and of one answer's, the first said. Newest first put two
+    notes changed minutes before, and three folders, above the PDFs the
+    work was for, which fell under "Show all". The cost: an old picture
+    stays above a text written now, and a folder is under every file, the
+    one that holds them too. The last answer before a person's next
+    message was marked `end_turn` 335 times of 345, in 40 conversations
+    of Claude Code 2.1.330 to 2.1.345 on this Mac; one marked otherwise
+    counts as said in passing.
+  - A folder goes by when it was named, not by its own time, which changes
+    with whatever is put in it, by Finder too. An app, or any other folder
+    Finder shows as one file, is among the folders.
+  - Each such piece of text is looked for on disk as its line is read: 27
+    of them in that conversation's 12 answers, 1.1 ms in all, and 46 in the
+    34 answers of one about code, 1.2 ms, in a debug test build on this
+    Mac. Not measured in the app.
+  - A name on a volume that does not answer (a network share gone away)
+    holds the reading up while the disk is asked, as a file read from one
+    already did each time the tab looked.
+  - "Named" is a choice of word for the heading.
+
+  `swift test` covers it (`OutputLinks`, `ClaudeOutputLines`,
+  `CodeOrContent`). The list was drawn to a picture off screen, with
+  made-up rows, in Dark and Light, and looked at. The reading was run on
+  that conversation (23 MB), read-only: it lists the two PDFs still
+  there first, then four files of text and code, then the folder the PDFs
+  are in and eight more folders. Not tried in the VM. The development
+  build was looked at by hand once, which is where the first order, newest
+  first, was found wrong; the order above was not looked at there. No row
+  was clicked: a folder is to open in Finder as any other does
+  (`Opening.open`).
 - **Outputs are listed by when they were last named, or a file by when it
   last changed on disk if that is later** (`Outputs.read`, one `stat` a
   file each read, in place of the check that it is there). So a file a
@@ -1975,6 +2148,11 @@ in `docs/gaps.md` there.
   a font atlas each, for a move that happens now and then; one app for
   every window would give them all one theme. A window that closed keeps
   its app alive for as long as a terminal opened in it lives on elsewhere.
+  A config for a surface is written to a file and read back by libghostty,
+  0.3 ms each time in a debug test build on this Mac. A move, or a change
+  of theme, makes it once for all the terminals of a window that take it
+  (`TerminalLook.sharing`). A terminal moved before it had a surface takes
+  its config later, on the agents' timer, and makes its own.
 - **A space dragged to another window moves when it is let go, not as it
   passes over.** Within a window the list reorders under the pointer, which
   moves no terminal. Across windows each pass would take the terminals'

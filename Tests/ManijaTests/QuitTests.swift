@@ -8,6 +8,18 @@ import Testing
         QuitCandidate(name: name, title: "Fix it", isAgent: true, status: status, subAgents: subAgents, background: background)
     }
 
+    @Test func closingSaysWhatAnAgentLeftRunning() {
+        #expect(closingText(agent: "Claude Code", working: true, background: [.monitor], what: "tab")
+            == "Claude Code is working in it and will be stopped mid-task.")
+        #expect(closingText(agent: "Codex", working: false, background: [], what: "terminal")
+            == "Codex is running in it and will be stopped.")
+        // One task is "it", more are "them".
+        #expect(closingText(agent: "Claude Code", working: false, background: [.monitor], what: "tab")
+            == "Claude Code is running in it, with 1 monitor still going. Closing the tab stops it.")
+        #expect(closingText(agent: "Claude Code", working: false, background: [.command, .monitor, .command], what: "space")
+            == "Claude Code is running in it, with 1 monitor and 2 background commands still going. Closing the space stops them.")
+    }
+
     /// Its conversation comes back at the next launch; what it left running does not.
     @Test func agentsWithWorkInTheBackgroundAreInterrupted() {
         let warning = QuitWarning([agent(.background, background: [.monitor, .command, .command])])

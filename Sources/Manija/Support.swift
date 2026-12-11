@@ -103,6 +103,41 @@ final class FileMemo<Value> {
     }
 }
 
+/// Values by key, the newest `limit` of them: one more put in drops the one
+/// put in longest ago. For what the fold of a conversation keeps, which
+/// only grows: emptied at a limit instead, it lost the entry just made
+/// with the old ones.
+struct Newest<Key: Hashable, Value: Equatable>: Equatable {
+    let limit: Int
+    private(set) var values: [Key: Value] = [:]
+    /// The keys, the one put in longest ago first.
+    private var order: [Key] = []
+
+    init(limit: Int) {
+        self.limit = limit
+    }
+
+    var isEmpty: Bool { values.isEmpty }
+    var count: Int { values.count }
+
+    /// Setting one that is there keeps its place; nil takes it out.
+    subscript(key: Key) -> Value? {
+        get { values[key] }
+        set {
+            guard let newValue else { return _ = removeValue(forKey: key) }
+            if values.updateValue(newValue, forKey: key) == nil { order.append(key) }
+            while order.count > limit { values[order.removeFirst()] = nil }
+        }
+    }
+
+    @discardableResult
+    mutating func removeValue(forKey key: Key) -> Value? {
+        guard let value = values.removeValue(forKey: key) else { return nil }
+        if let index = order.firstIndex(of: key) { order.remove(at: index) }
+        return value
+    }
+}
+
 /// A file of JSON lines read from its end: the first time back from the
 /// end, a step at a time, until a line holds one of `until` (at most
 /// `reach`), and after that only what was added. The lines that hold one of `markers` are

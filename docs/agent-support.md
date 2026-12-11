@@ -112,20 +112,22 @@ to the background, or a monitor, a command whose output the agent is given
 line by line as it comes. While one runs and the agent is at its prompt, its
 status is "in background" rather than idle, and each is listed under it in
 the Agents tab with what the agent called it, its kind and how long it has
-run. Quitting with one running asks first, as for an agent at work: the
+run: one line, the first of its command when the agent gave it no name,
+with the start of the command under the pointer. Quitting with one running
+asks first, as for an agent at work: the
 agent's conversation comes back at the next launch, but what it left running
 does not. Closing its terminal says so too.
 
 | Agent | Found by | Named from |
 | --- | --- | --- |
 | Claude Code | the shells directly under its process that source its shell snapshot (`shell-snapshots/snapshot-…`) and `eval` the command; one writing to `tasks/<id>.output` is a command, one writing elsewhere (a socket) a Monitor | its `<session>.jsonl`: a Bash call with `run_in_background` and the `backgroundTaskId` its result gives, or a Monitor call, with their `description`; read back 4 MB the first time, then only what is added |
-| Codex | its rollout: the sessions the latest `world_state` records as `Running` in `command_sessions`, each found still running as a process under Codex's app server (or under Codex, with `--no-daemon`) whose arguments are its command | the `cmd` of the `exec_command` call whose output gave its `session_id`, read as for Claude Code |
+| Codex | its rollout: the sessions its `world_state` lines leave as `Running` in `command_sessions` (a whole state, then the patches on it), each found still running as a process under Codex's app server (or under Codex, with `--no-daemon`) whose arguments are its command | the `cmd` of the `exec_command` call whose output gave its `session_id`, read as for Claude Code |
 
 For Claude Code, a command the conversation does not record as sent to the
 background, as one moved there with ctrl+b, or one recorded further back
-than was read, is counted only while the agent is at its prompt, since
-until then it may be the command its turn is waiting on. It goes by its
-command.
+than was read, is counted only while the agent is at its prompt with no
+sub-agent at work, since until then it may be the command its turn, or a
+sub-agent's, is waiting on. It goes by its command.
 
 Codex calls these background terminals; its `/ps` lists them and `/stop`
 ends them. It writes to its rollout only while it works, so one that ends
@@ -185,11 +187,28 @@ and nothing above is read or asked.
 
 The Outputs tab of the right panel lists what the agent in the terminal you
 are in has made and pointed at in its current conversation: pull requests,
-published artifacts, files it changed, links, and files it read. A link opens
+published artifacts, the files and folders it named, files it changed,
+links, and files it read. A link opens
 in the browser; a file opens, and its folder button or menu shows it in
 Finder. A conversation is found as for resuming it, and read from where the
 last look stopped, at most 8 MB a look, parsing only the lines that can hold
 an output. Only while the tab is showing.
+
+What it named is under "Named", after the pull requests and the artifacts:
+a file or a folder that what the agent says to you names in a code span
+(`` `out/report.pdf` ``) or as where a Markdown link leads, when one by
+that name is on disk (`AgentOutput.named`). What a command of its made, a
+PDF a script built or the folder it is in, is in no record of a tool, and
+is listed only this way. A name that does not start at the root is looked
+for in the folder it was said in. A file it named is listed once, there,
+whatever else it did with it, and a folder opens in Finder. They are in
+the order of what the work was for (`Outputs.ranked`): files before
+folders, what an answer that ended a turn named before what was named in
+passing, a document or a picture before text and text before code, then
+the newest. Left out: code
+it named in a repository and a repository's own folders, as every answer
+about code names some; the folder it works in and those above it; and what
+a sub-agent names, which is for the agent.
 
 Code it changed in a repository is left out, as the Git tab's to show, and
 counted under a "Code" heading, a line per repository it worked in
@@ -226,4 +245,4 @@ heading; these two start closed, the rest open.
 
 | Agent | Read from | What is taken |
 | --- | --- | --- |
-| Claude Code | its `<session>.jsonl` and its sub-agents' `<session>/subagents/agent-*.jsonl` | pull requests from Bash's `gitOperation` (one it says was created only when it is the one pull request address the command printed), and the latest from `pr-link` until the reading catches up; files changed from Write and Edit results (`structuredPatch`) and Bash's `bashEditDiff`; files read from Read calls; links from WebFetch calls and from what it says, with the words of a Markdown link or a web search's page title as their title, but not those in what it read of other conversations; artifacts, with their titles, from the results of calls that publish one: the Artifact tool's `url` and `title`, or the JSON an artifacts MCP server answers with; failing those, the `claude.ai/artifact/` links in them |
+| Claude Code | its `<session>.jsonl` and its sub-agents' `<session>/subagents/agent-*.jsonl` | pull requests from Bash's `gitOperation` (one it says was created only when it is the one pull request address the command printed), and the latest from `pr-link` until the reading catches up; files changed from Write and Edit results (`structuredPatch`) and Bash's `bashEditDiff`; files read from Read calls; links from WebFetch calls and from what it says, with the words of a Markdown link or a web search's page title as their title, but not those in what it read of other conversations; artifacts, with their titles, from the results of calls that publish one: the Artifact tool's `url` and `title`, or the JSON an artifacts MCP server answers with; failing those, the `claude.ai/artifact/` links in them; files and folders named from the code spans and Markdown links of what it says, not a sub-agent's (`isSidechain`), each looked for on disk |
