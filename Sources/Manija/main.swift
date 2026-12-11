@@ -24,6 +24,7 @@ final class MainWindow: NSWindow {
             guard let self, self.tabPress == nil else { return }
             self.isMovable = !over
         }
+        store.onBarDoubleClick = { [weak self] in self?.barDoubleClicked() }
     }
 
     let state: WindowState
@@ -151,7 +152,8 @@ final class MainWindow: NSWindow {
         if event.type == .flagsChanged { commandChanged(event.modifierFlags) }
         // The title sits inside the title bar, where AppKit answers a double
         // click by zooming the window before any view hears of it. On the
-        // title it renames instead; anywhere else in the bar it still zooms.
+        // title it renames instead; anywhere else in the bar that does
+        // nothing of its own, the bar zooms the window (`barDoubleClicked`).
         if event.type == .leftMouseDown, event.clickCount == 2, isOnTitle(event.locationInWindow) {
             barPress = nil
             titlePress = true
@@ -184,6 +186,22 @@ final class MainWindow: NSWindow {
 
     /// A double click on the title is under way: its release is not passed on.
     private var titlePress = false
+
+    /// The brand row, the tab bar and the row of the right panel's tabs are
+    /// this window's title bar, so a double click on a part of them that
+    /// does nothing else does what one on a title bar does: zooms the
+    /// window, or brings it back to the size it had, unless System Settings
+    /// says to minimize it or to do nothing. The bars tell which part it
+    /// was on (`zoomsWindow` in `Views.swift`), and so does the sidebar, of
+    /// the room under its list.
+    private func barDoubleClicked() {
+        guard !styleMask.contains(.fullScreen), attachedSheet == nil else { return }
+        switch TitleBarDoubleClick.chosen {
+        case .zoom: zoom(nil)
+        case .minimize: miniaturize(nil)
+        case .nothing: break
+        }
+    }
 
     private func isOnTitle(_ point: NSPoint) -> Bool {
         guard state.sidebarShown, !state.renamingTitle, attachedSheet == nil, state.search == nil else { return false }

@@ -1403,6 +1403,10 @@ final class WindowState: Identifiable {
     /// Told when the pointer goes over a tab and when it leaves: the window
     /// must not be draggable from there, or a press on a tab moves the window.
     @ObservationIgnored var onTabHover: ((Bool) -> Void)?
+    /// Told of a double click on a part of the top bars that does nothing
+    /// else, or on the room under the sidebar's list: the window answers it
+    /// as a title bar does.
+    @ObservationIgnored var onBarDoubleClick: (() -> Void)?
     /// The tab being dragged to a new place in the bar.
     var draggingTab: Tab.ID?
 

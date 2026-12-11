@@ -21,6 +21,27 @@ final class MainReleased<Value: AnyObject>: @unchecked Sendable {
     }
 }
 
+/// What a double click on a window's title bar does: the person's choice in
+/// System Settings (Desktop & Dock), which macOS keeps for every app.
+enum TitleBarDoubleClick: Equatable {
+    case zoom, minimize, nothing
+
+    static var chosen: TitleBarDoubleClick {
+        TitleBarDoubleClick(setting: UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick"))
+    }
+
+    /// `setting`: Maximize, Fill, Minimize or None; nothing until it is
+    /// changed, which zooms. Fill zooms too: there is no asking macOS to
+    /// fill the screen with a window, and this app's windows zoom to all of it.
+    init(setting: String?) {
+        switch setting {
+        case "Minimize": self = .minimize
+        case "None": self = .nothing
+        default: self = .zoom
+        }
+    }
+}
+
 func isDirectory(_ path: String) -> Bool {
     var directory: ObjCBool = false
     return FileManager.default.fileExists(atPath: path, isDirectory: &directory) && directory.boolValue

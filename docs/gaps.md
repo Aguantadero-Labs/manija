@@ -1151,6 +1151,28 @@ stand-in agent under `scripts/`, run through `../manija-vm`.
   stayed put, and the bar looked the same. A real trackpad on a real
   desktop was not tried, and neither was a bar with more tabs than fit,
   which still has to scroll sideways.
+- **A double click on the top bars was clicked by a program, in the VM on
+  macOS 27, not by hand.** It zoomed the window and brought it back from
+  blank parts of the brand row (beside the title, each side), of the tab bar
+  (near its top edge and near its bottom, after the last tab, beside the
+  window buttons with the sidebar hidden, and across the bar of a window
+  with no space), of the row of the right panel's tabs (each end), and of
+  the room under the sidebar's list, also after the list had grown. It
+  did not from a row of that list, the gutter beside one, the 14 points
+  under the last one, the Spaces row, the + button (two tabs opened), a tab, a panel tab, the
+  sidebar button, the panel button (its second click lands on bare bar,
+  the button having moved away, and still nothing), the title (it renames)
+  or the field that opens there, in full screen, or after a drag of the
+  window by the bar followed by one click. With the system setting written as
+  `None` it did nothing, and as `Minimize` it minimized. Not tried: `Fill`,
+  which is answered as a zoom (see [Decisions](#decisions)); a trackpad's
+  tap; a second display; and a window whose zoomed size is the size it
+  already has, where a zoom has nothing to go back to. Which part of a bar
+  does nothing else is SwiftUI's call, not a list kept by hand: the double
+  click is a gesture on the bar (`zoomsWindow` in
+  `Sources/Manija/Views.swift`), which a button or a tab inside it takes
+  first. If a control added to a bar zooms the window when clicked twice,
+  it is drawing without taking clicks of its own.
 - **Renaming a window was compiled, not used.** Not tried in a running app:
   the double click on the brand row (it sits in the part of the window that
   drags it and that AppKit treats as the title bar), the field taking the
@@ -1892,6 +1914,22 @@ in `docs/gaps.md` there.
   under the rows names the swatch under the pointer, or the window's theme,
   since the swatches show no tooltip (one set on them never appeared in the
   VM).
+- **A double click on the bars at the top of a window does what macOS does
+  for one on a title bar**, as chosen in System Settings > Desktop & Dock:
+  zoom (and back), minimize, or nothing (`TitleBarDoubleClick` in
+  `Sources/Manija/Support.swift`). The app reads that choice and acts on it
+  itself, because the bars are its own views and AppKit has no call that
+  means "a double click on the title bar". So "Fill", the fourth choice,
+  zooms: macOS offers no way to ask for a fill, and a window of this app
+  zooms to the whole screen anyway; the margins of tiled windows are the
+  difference. The three bars at the top answer it, and so does the bare
+  room under the sidebar's list of spaces, added on request on 2026-12-10:
+  under the list only, measured from where the list ends
+  (`Sidebar` in `Sources/Manija/Views.swift`), so that a double click that
+  misses a row by a little, beside it or just under the last one, does not
+  resize the window. The Spaces row under the title, the headers of
+  terminals and files, and the empty parts of the panels do not: they are
+  content.
 - **A window's title belongs to the window** and is saved with it, like its
   theme. It replaces the app's name in the brand row and, in the Window menu
   and Mission Control, the "space — app" name as a whole. Emptying it gives

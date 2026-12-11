@@ -167,6 +167,16 @@ What is in the code today:
   (`SearchSource` in `Sources/Manija/Search.swift`), listed once when the
   search opens; each query is matched off the main thread, one at a time,
   and typing again cancels the one under way.
+- The bars along the top of a window are its title bar: the row with its
+  name over the sidebar, the tab bar, and the row of the right panel's tabs.
+  Drag the window by any of them, and double-click a part of them that does
+  nothing else (beside the name, after the last tab, around the panel's
+  tabs, beside the window buttons when the sidebar is hidden) to zoom the
+  window, and again to bring it back to the size it had. The bare room
+  under the sidebar's list of spaces does the same. It follows "Double-click a
+  window's title bar to" in System Settings > Desktop & Dock: set to
+  minimize, it minimizes; set to do nothing, it does nothing. Buttons and
+  tabs take their own clicks, and a double click on the name renames.
 - A title per window: double-click the name at the top of the sidebar, or
   choose Window > Rename Window, to call a window something other than the
   app's name. It is saved with the window; emptying it brings the app's name

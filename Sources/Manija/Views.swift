@@ -58,6 +58,18 @@ struct WindowContent: View {
     }
 }
 
+extension View {
+    /// For a bar at the top of the window, which stands in for its title
+    /// bar, and for the bare room under the sidebar's list: a double click
+    /// on a part of it that does nothing else zooms the window, as one on a
+    /// title bar does (`MainWindow.barDoubleClicked`). A button or a tab in
+    /// the bar takes its own clicks first, so this hears only of the ones
+    /// on the bar itself.
+    func zoomsWindow(_ store: WindowState) -> some View {
+        contentShape(Rectangle()).onTapGesture(count: 2) { store.onBarDoubleClick?() }
+    }
+}
+
 // MARK: - Sidebar
 
 /// An edge dragged to move it: between a side panel and the work area, or
@@ -170,7 +182,7 @@ struct BrandRow: View {
         // A title too long to centre stops short of the search and the palette.
         .padding(.trailing, centered ? Self.side - 8 : 10 + 2 * ThemeButton.width + 2 + 4)
         .frame(height: Theme.brandHeight)
-        .contentShape(Rectangle())
+        .zoomsWindow(store)
         .contextMenu {
             Button("Rename Window…") { store.renamingTitle = true }
             if store.title != nil {
@@ -221,6 +233,8 @@ struct Sidebar: View {
     @State private var terminalTarget: Space.ID?
     /// Where a space dragged in from another window would land if let go.
     @State private var arriving: SpaceSpot?
+    /// How tall the list is drawn: under that, the sidebar is bare.
+    @State private var listHeight: CGFloat = 0
 
     /// The space being dragged, to a new place in the list or to another
     /// window's. The app keeps it: the drag can end in any window.
@@ -327,6 +341,14 @@ struct Sidebar: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.bottom, 14)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
+            }
+            // The room under the list is as bare as the bars at the top, and
+            // a double click there zooms the window as one on them does.
+            // Under the list only: beside a row, a click that misses it by a
+            // little must not resize the window.
+            .overlay {
+                Color.clear.zoomsWindow(store).padding(.top, listHeight)
             }
             // The room under the list takes a space too: it goes last.
             .onDrop(of: [DragItem.space], delegate: SpaceListDrop(store: store, dragging: dragging, arriving: $arriving))
@@ -719,6 +741,7 @@ struct WorkArea: View {
                 .padding(.trailing, 8)
             }
             .background(theme.chrome)
+            .zoomsWindow(store)
             theme.border.frame(height: 1)
 
             // Every terminal of every space stays mounted, so switching
@@ -1026,6 +1049,7 @@ struct RightPanel: View {
             .frame(maxWidth: .infinity, alignment: .center)
             .frame(height: Theme.tabBarHeight)
             .clipped()
+            .zoomsWindow(store)
             theme.border.frame(height: 1)
             switch store.panelTab {
             case .agents: AgentList(store: store)
