@@ -678,6 +678,12 @@ its sandbox could not start them inside the one these checks ran in.
   Until then they keep running, under no agent Manija can see.
 - OpenCode's Shell and Terminals tabs and Pi were not looked at.
 
+A task is listed by one line, 120 characters at most
+(`BackgroundTask.heading`): what the agent called it, or the first line of
+its command. Under the pointer its row shows the first 8 lines of the
+command, 600 characters at most (`BackgroundTask.tip`). `swift test` covers
+both (`Background`); neither was seen in the app.
+
 #### Showing a sub-agent presses keys in the agent's terminal
 
 No agent has a command, option or socket that opens a sub-agent, so

@@ -114,6 +114,31 @@ import Testing
         #expect(launches.calls["toolu_328"] != nil && launches.calls["toolu_200"] == nil)
     }
 
+    @Test func aTitleAndATipAreTheStartOfACommand() {
+        #expect(BackgroundTask.heading("npm run dev") == "npm run dev")
+        #expect(BackgroundTask.heading("\n  npm run dev  \n") == "npm run dev")
+        // A script in a heredoc goes by its first line.
+        let script = "cat > build.sh <<'EOF'\n" + String(repeating: "echo step\n", count: 5000) + "EOF"
+        #expect(BackgroundTask.heading(script) == "cat > build.sh <<'EOF'…")
+        #expect(BackgroundTask.heading(String(repeating: "a", count: 500)) == String(repeating: "a", count: 120) + "…")
+        #expect(BackgroundTask.heading("") == "" && BackgroundTask.heading(" \n ") == "")
+        #expect(BackgroundTask.brief("a\nb\nc\nd", lines: 3, length: 100) == "a\nb\nc…")
+        #expect(BackgroundTask.brief("a\nb\nc\n", lines: 3, length: 100) == "a\nb\nc")
+        #expect(BackgroundTask.brief("👩‍💻👩‍💻👩‍💻", lines: 1, length: 2) == "👩‍💻👩‍💻…")
+
+        func task(_ title: String, _ command: String) -> BackgroundTask {
+            BackgroundTask(id: 1, kind: .command, title: title, command: command, started: Date(), known: true)
+        }
+        // Its command once when it has no other name, its name before it otherwise.
+        #expect(task("npm run dev", "npm run dev").tip == "npm run dev\nbackground command · click to show its agent's terminal")
+        #expect(task("Dev server", "npm run dev").tip
+            == "Dev server\nnpm run dev\nbackground command · click to show its agent's terminal")
+        let tip = task(BackgroundTask.heading(script), script).tip
+        #expect(tip.hasPrefix("cat > build.sh <<'EOF'\necho step\n"))
+        #expect(tip.split(separator: "\n").count == BackgroundTask.tipLines + 1)
+        #expect(tip.count < BackgroundTask.tipLength + 80)
+    }
+
     @Test func theNewestOfAnythingAreKept() {
         var kept = Newest<String, Int>(limit: 2)
         kept["a"] = 1

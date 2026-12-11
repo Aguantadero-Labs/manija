@@ -46,6 +46,56 @@ struct BackgroundTask: Identifiable, Equatable {
         return running.filter { $0.known || !waitedOn }
     }
 
+    /// The longest title, as a sub-agent's, and how much of a command a
+    /// row says under the pointer.
+    static let titleLength = 120
+    static let tipLines = 8
+    static let tipLength = 600
+
+    /// The start of a text, for a row or for under the pointer: from its
+    /// first character that is not a blank, `lines` lines and `length`
+    /// characters at most, and "…" where more follows. A command can be a
+    /// whole script written out in a heredoc, so no more of it is read.
+    static func brief(_ text: String, lines: Int, length: Int) -> String {
+        var index = text.startIndex
+        while index < text.endIndex, text[index].isWhitespace { index = text.index(after: index) }
+        var kept = ""
+        var rows = 1
+        var count = 0
+        while index < text.endIndex, count < length {
+            let character = text[index]
+            if character.isNewline {
+                if rows == lines { break }
+                rows += 1
+            }
+            kept.append(character)
+            count += 1
+            index = text.index(after: index)
+        }
+        // Blanks at its end are not more of it; nor is a text of them alone.
+        var blanks = 0
+        while index < text.endIndex, text[index].isWhitespace, blanks < 256 {
+            index = text.index(after: index)
+            blanks += 1
+        }
+        while kept.last?.isWhitespace == true { kept.removeLast() }
+        return index < text.endIndex ? kept + "…" : kept
+    }
+
+    /// A title: the first line of what the agent called it, or of its command.
+    static func heading(_ text: String) -> String {
+        brief(text, lines: 1, length: titleLength)
+    }
+
+    /// What its row says under the pointer: its title when that is a name
+    /// the agent gave it, the start of its command, and what kind it is.
+    var tip: String {
+        let shown = Self.brief(command, lines: Self.tipLines, length: Self.tipLength)
+        let named = title != Self.heading(command)
+        return [named ? title : "", shown, "\(kindLabel) · click to show its agent's terminal"]
+            .filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
     /// "1 monitor", "2 background commands", "1 monitor and 2 background
     /// commands": what `tasks` are, counted by kind.
     static func summary(_ tasks: [Kind]) -> String {
@@ -129,7 +179,7 @@ enum ClaudeBackground {
             kind = .monitor
             launch = launches.monitors.last { $0.command == shell.command }
         }
-        let title = launch?.description.isEmpty == false ? launch!.description : shell.command
+        let title = BackgroundTask.heading(launch?.description.isEmpty == false ? launch!.description : shell.command)
         return BackgroundTask(
             id: pid, kind: kind, title: title.isEmpty ? "command" : title, command: shell.command,
             started: shell.started, known: launch != nil
@@ -303,7 +353,7 @@ enum CodexBackground {
             else { return nil }
             claimed.insert(process.pid)
             return BackgroundTask(
-                id: process.pid, kind: .command, title: session.command, command: session.command,
+                id: process.pid, kind: .command, title: BackgroundTask.heading(session.command), command: session.command,
                 started: ProcessFiles.started(process.pid) ?? Date(), known: true
             )
         }

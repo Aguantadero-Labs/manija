@@ -1612,7 +1612,7 @@ struct BackgroundRow: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: select)
         .onHover { hovered = $0 }
-        .help("\(task.title == task.command ? task.command : "\(task.title)\n\(task.command)")\n\(task.kindLabel) · click to show its agent's terminal")
+        .help(task.tip)
     }
 }
 

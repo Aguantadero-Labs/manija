@@ -112,7 +112,9 @@ to the background, or a monitor, a command whose output the agent is given
 line by line as it comes. While one runs and the agent is at its prompt, its
 status is "in background" rather than idle, and each is listed under it in
 the Agents tab with what the agent called it, its kind and how long it has
-run. Quitting with one running asks first, as for an agent at work: the
+run: one line, the first of its command when the agent gave it no name,
+with the start of the command under the pointer. Quitting with one running
+asks first, as for an agent at work: the
 agent's conversation comes back at the next launch, but what it left running
 does not. Closing its terminal says so too.
 
