@@ -112,6 +112,12 @@ frame of whatever terminal is in front.
   formatters, `NSRegularExpression`s and the home folder are static.
   `SelectableLabel` caches its sizes. The agents' timer runs these twice a
   second for every terminal.
+- **Take the start of a text without reading the rest.** A terminal's
+  selection can be its whole scrollback, 10 MB. `split` goes through all of
+  a text even when only its first piece is kept: the find bar's first line
+  took 0.1 to 0.6 s that way, and under 1 ms for the same texts read
+  scalar by scalar up to the line's end or a limit (`TerminalFind.needle`).
+  Timed in a program of its own, not in the app.
 
 ## Measuring a change
 

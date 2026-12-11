@@ -29,6 +29,33 @@ import Testing
         #expect(TerminalFind.needle(from: long).count == TerminalFind.limit)
     }
 
+    /// A whole scrollback can be selected and searched for (⌘E): only its
+    /// first line is read, and a line of any length only so far.
+    @Test func aTextOfAnyLengthGivesTheStartOfItsFirstLine() {
+        let row = "drwxr-xr-x  12 user  staff  384 Dec 11 10:02 Sources "
+        let lines = String(repeating: row + "\n", count: 20000)
+        #expect(TerminalFind.needle(from: lines) == row)
+        let line = String(repeating: row, count: 20000)
+        #expect(TerminalFind.needle(from: line) == String(line.prefix(TerminalFind.limit)))
+        // Blank lines before it, however many, are passed over.
+        #expect(TerminalFind.needle(from: String(repeating: "\r\n", count: 20000) + "one\ntwo") == "one")
+        // Characters of several scalars each are counted whole.
+        let coders = String(repeating: "👩‍💻", count: TerminalFind.limit + 50)
+        #expect(TerminalFind.needle(from: coders) == String(repeating: "👩‍💻", count: TerminalFind.limit))
+    }
+
+    /// A line is read `reach` scalars in. One with more to a character than
+    /// any real text gives fewer characters than the limit, each whole.
+    @Test func aLineIsReadOnlySoFar() {
+        let marks = String(repeating: "\u{301}", count: TerminalFind.reach)
+        // The one character it holds is cut short, and so left out.
+        #expect(TerminalFind.needle(from: "e" + marks + "x") == "")
+        #expect(TerminalFind.needle(from: "ab" + marks + "x") == "a")
+        // What comes after that much is not looked at: here, the line's end.
+        let far = String(repeating: "a", count: TerminalFind.reach) + "\nnext"
+        #expect(TerminalFind.needle(from: far) == String(repeating: "a", count: TerminalFind.limit))
+    }
+
     @Test func needlesAreAlikeButForTheCaseOfASCIILetters() {
         #expect(TerminalFind.alike("Needle", "nEEDLE"))
         #expect(!TerminalFind.alike("needle", "needl"))

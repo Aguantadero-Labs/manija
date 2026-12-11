@@ -51,23 +51,56 @@ final class TerminalFind {
 
     /// The longest text searched for.
     nonisolated static let limit = 1000
+    /// How much of a line is read for it, in scalars: more than `limit`
+    /// characters of any real text come to, joined emoji and all.
+    nonisolated static let reach = limit * 16
 
     /// What of a typed or pasted text can be searched for: its first line
     /// with anything on it, a tab as a blank and no other control
     /// character, none of which a terminal's line holds, and no more than
     /// `limit` characters. Blanks at its ends are kept: they are searched
     /// for too.
+    ///
+    /// The text can be a whole scrollback, selected and sent here with ⌘E,
+    /// so it is read no further than the end of that line, or `reach`
+    /// scalars into it: splitting all of it into lines to keep the first
+    /// took 0.1 to 0.6 s for 10 MB, on the main thread. A line that long
+    /// gives what whole characters its first `reach` scalars hold.
     nonisolated static func needle(from text: String) -> String {
-        let line = text.split(omittingEmptySubsequences: true, whereSeparator: \.isNewline).first ?? ""
         var needle = String.UnicodeScalarView()
-        for scalar in line.unicodeScalars {
+        var read = 0
+        var cut = false
+        for scalar in text.unicodeScalars {
+            if endsLine(scalar) {
+                if read > 0 { break }
+                continue
+            }
+            guard read < reach else {
+                cut = true
+                break
+            }
+            read += 1
             if scalar == "\t" {
                 needle.append(" ")
             } else if scalar.properties.generalCategory != .control {
                 needle.append(scalar)
             }
         }
-        return String(String(needle).prefix(limit))
+        var kept = Substring(String(needle))
+        // Stopped inside the line: its last character may be part of one.
+        if cut { kept = kept.dropLast() }
+        return String(kept.prefix(limit))
+    }
+
+    /// Whether a scalar ends a line. These are the scalars
+    /// `Character.isNewline` goes by, and each is a character by itself
+    /// (or half of a "\r\n"), so lines end here where they would if the
+    /// text were split by its characters.
+    private nonisolated static func endsLine(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x0A ... 0x0D, 0x85, 0x2028, 0x2029: true
+        default: false
+        }
     }
 
     /// Whether Ghostty takes two needles for the same search: alike but for

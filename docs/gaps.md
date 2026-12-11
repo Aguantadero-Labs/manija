@@ -237,6 +237,13 @@ What it leaves out, and what it stands on:
 - **One or two letters wait 0.3 seconds** before they are searched for, as
   in Ghostty's own app, since so short a text matches all over a long
   scrollback. Return searches at once.
+- **The text searched for is the start of one line**: 1000 characters at
+  most, read from the first 16,000 scalars of the first line with anything
+  on it (`TerminalFind.needle`). A selection can be the whole scrollback
+  (⌘A, then ⌘E), and reading all of it for its first line took 0.1 to
+  0.6 seconds for 10 MB, timed in a program of its own on this Mac, not in
+  the app. A line with more than 16 scalars to a character, which no real
+  text has, gives fewer than 1000 characters.
 
 #### The viewer: not tried in a running app, and what it leaves out
 
