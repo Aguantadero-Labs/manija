@@ -1,4 +1,5 @@
 import AppKit
+import GhosttyKit
 import GhosttyTerminal
 import SwiftUI
 
@@ -324,6 +325,26 @@ final class ThemeMenu: NSMenu, NSMenuDelegate {
 
     func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
         name.title = item?.representedObject is String ? item?.title ?? own : own
+    }
+}
+
+/// A window's config for one terminal to take by itself: a terminal moved
+/// in from another window belongs to that window's libghostty app, which
+/// gives it its own colors (`TerminalSession.wear`).
+@MainActor
+enum TerminalLook {
+    /// What a controller rendered, as a config libghostty can give a
+    /// surface; the caller frees it. libghostty reads a config from a file
+    /// only, so it is written out for the read and removed after it.
+    static func config(_ contents: String) -> ghostty_config_t? {
+        let url = TerminalController.managedConfigDirectory
+            .appendingPathComponent("ghostty-config-\(UUID().uuidString).conf")
+        guard (try? contents.write(to: url, atomically: true, encoding: .utf8)) != nil else { return nil }
+        defer { try? FileManager.default.removeItem(at: url) }
+        guard let config = ghostty_config_new() else { return nil }
+        ghostty_config_load_file(config, url.path)
+        ghostty_config_finalize(config)
+        return config
     }
 }
 

@@ -16,9 +16,18 @@ What is in the code today:
   It, and the right panel, can be dragged to as much as 40% of the window's
   width; a window made narrower narrows them to that, and gives back the
   width they were dragged to when it grows again. Spaces
-  can be reordered by dragging, renamed, and given an emoji. A terminal
+  can be reordered by dragging (into the room under the list to go last),
+  renamed, and given an emoji. A terminal
   dragged from the sidebar onto another space of the window moves there as a
   new tab, its shell and screen as they were.
+- A space moves to another window with everything in it, its terminals'
+  shells and screens as they were and its files still open. Right-click it in
+  the sidebar and pick Move to, then New Window or one of the other windows
+  open; or drag it onto another window's sidebar, where a line shows where it
+  will land: above the space it is over, or last under the list. Its
+  terminals take that window's theme, and the ones it opens from then on are
+  that window's. The window comes to the front showing it. A window left with
+  no space closes, and the only space of a window cannot go to a new one.
 - Tabs are reordered by dragging them along the tab bar, or by dragging a
   terminal over another row of its space in the sidebar.
 - A link in a terminal, an agent's conversation included, opens with a

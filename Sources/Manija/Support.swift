@@ -8,6 +8,19 @@ extension Array {
     }
 }
 
+/// Holds an object that must be let go of on the main thread, a view say,
+/// for a keeper whose own last reference can be dropped anywhere: a
+/// terminal's is sometimes dropped by a task reading files off it.
+final class MainReleased<Value: AnyObject>: @unchecked Sendable {
+    var value: Value?
+
+    deinit {
+        guard !Thread.isMainThread, let value else { return }
+        nonisolated(unsafe) let held = value
+        DispatchQueue.main.async { _ = held }
+    }
+}
+
 func isDirectory(_ path: String) -> Bool {
     var directory: ObjCBool = false
     return FileManager.default.fileExists(atPath: path, isDirectory: &directory) && directory.boolValue

@@ -91,7 +91,9 @@ off in Settings.
 
 Open as many windows as you like. Windows hold spaces, spaces hold tabs, and
 a tab splits into up to four terminals. Every window keeps its own layout,
-title, theme and panels, and comes back as you left it.
+title, theme and panels, and comes back as you left it. A space moves to
+another window, or to a new one of its own, from its menu or by dragging it
+there: whatever runs in it keeps running.
 
 ![A grid of Manija's themes: Dark, Light, and a dark and a light variant of Grey, Ash, Blue, Purple, Orange, Red, Green, Brown, Yellow, Pink and Cyan](https://manija.sh/img/themes.png)
 

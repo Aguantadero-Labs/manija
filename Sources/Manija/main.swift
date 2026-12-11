@@ -215,6 +215,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func applicationDidFinishLaunching(_: Notification) {
         NSApp.mainMenu = makeMenu()
         app.onReveal = { [weak self] id in self?.reveal(id) }
+        // A space moved to a window of its own, and the window a move emptied.
+        app.onOpen = { [weak self] state, opener in self?.show(state, from: self?.windows[opener]) }
+        app.onEmptied = { [weak self] id in self?.windows[id]?.close() }
         ConfigFiles.removeStale()
         restore()
         NSApp.activate(ignoringOtherApps: true)
@@ -382,17 +385,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func openWindow(restoring saved: WindowSnapshot?) {
         let key = NSApp.keyWindow
-        let state = app.newWindow(restoring: saved)
+        show(app.newWindow(restoring: saved), restoring: saved, from: key)
+    }
+
+    /// Puts a window's state on screen. `opener`: the window a new one is
+    /// opened from, the key window or the one a space was moved out of.
+    private func show(_ state: WindowState, restoring saved: WindowSnapshot? = nil, from opener: NSWindow?) {
         let window = MainWindow(store: state)
         window.delegate = self
         windows[state.id] = window
         if let frame = saved?.frame, NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) {
             // A saved window comes back where it was, unless that screen is gone.
             window.setFrame(frame, display: false)
-        } else if let key {
-            // A new one steps down from the key window.
-            window.setFrame(key.frame, display: false)
-            window.setFrameTopLeftPoint(window.cascadeTopLeft(from: key.cascadeTopLeft(from: .zero)))
+        } else if let opener {
+            // A new one steps down from the window it was opened from.
+            window.setFrame(opener.frame, display: false)
+            window.setFrameTopLeftPoint(window.cascadeTopLeft(from: opener.cascadeTopLeft(from: .zero)))
         } else {
             window.center()
         }

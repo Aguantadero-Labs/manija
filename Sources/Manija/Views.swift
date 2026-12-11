@@ -216,11 +216,19 @@ private struct ThemeButton: View {
 struct Sidebar: View {
     @Environment(\.theme) private var theme
     let store: WindowState
-    /// The space being dragged to a new place in the list.
-    @State private var dragging: Space.ID?
     /// The terminal being dragged to another space, and the space it is over.
     @State private var draggingTerminal: TerminalSession.ID?
     @State private var terminalTarget: Space.ID?
+    /// Where a space dragged in from another window would land if let go.
+    @State private var arriving: SpaceSpot?
+
+    /// The space being dragged, to a new place in the list or to another
+    /// window's. The app keeps it: the drag can end in any window.
+    private var dragging: Binding<Space.ID?> {
+        Binding(get: { store.app?.draggingSpace }, set: { next in
+            if store.app?.draggingSpace != next { store.app?.draggingSpace = next }
+        })
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -246,6 +254,7 @@ struct Sidebar: View {
                       VStack(spacing: 0) {
                         SpaceRow(
                             space: space,
+                            window: store,
                             // ⌘1 to ⌘9 go to the first nine.
                             shortcut: store.shortcutHints ? store.spaces.firstIndex { $0.id == space.id }.flatMap { $0 < 9 ? $0 + 1 : nil } : nil,
                             active: space.id == store.activeSpaceID,
@@ -254,8 +263,10 @@ struct Sidebar: View {
                         )
                         .onDrag {
                             let id = space.id
-                            dragging = id
-                            return DragItem(id, as: DragItem.space) { if dragging == id { dragging = nil } }
+                            dragging.wrappedValue = id
+                            return DragItem(id, as: DragItem.space) {
+                                if dragging.wrappedValue == id { dragging.wrappedValue = nil }
+                            }
                         }
                         // A row per tab; a split tab is its terminals and files, joined by tree lines.
                         ForEach(space.tabs) { tab in
@@ -273,7 +284,7 @@ struct Sidebar: View {
                                     close: { space.askToClose(pane.id) }
                                 )
                                 .onDrop(of: [DragItem.terminal], delegate: SpaceDrop(
-                                    target: space.id, store: store, dragging: $dragging,
+                                    target: space.id, store: store, dragging: dragging, arriving: $arriving,
                                     terminal: $draggingTerminal, terminalTarget: $terminalTarget, row: tab.id
                                 ))
                                 if pane.terminal != nil {
@@ -293,31 +304,58 @@ struct Sidebar: View {
                             }
                         }
                       }
-                      .opacity(dragging == space.id ? 0.5 : 1)
+                      .opacity(dragging.wrappedValue == space.id ? 0.5 : 1)
                       .overlay {
                           // Where a terminal let go here would land.
                           if terminalTarget == space.id {
                               RoundedRectangle(cornerRadius: 8).strokeBorder(theme.accent, lineWidth: 1.5)
                           }
                       }
+                      // Where a space from another window would: above this one.
+                      .overlay(alignment: .top) {
+                          if arriving == .before(space.id) { ArrivalLine().offset(y: -1) }
+                      }
                       .onDrop(of: [DragItem.space, DragItem.terminal], delegate: SpaceDrop(
-                          target: space.id, store: store, dragging: $dragging,
+                          target: space.id, store: store, dragging: dragging, arriving: $arriving,
                           terminal: $draggingTerminal, terminalTarget: $terminalTarget
                       ))
                     }
                 }
+                // Or after the last one.
+                .overlay(alignment: .bottom) {
+                    if arriving == .last { ArrivalLine().offset(y: 1) }
+                }
                 .padding(.horizontal, 8)
                 .padding(.bottom, 14)
             }
+            // The room under the list takes a space too: it goes last.
+            .onDrop(of: [DragItem.space], delegate: SpaceListDrop(store: store, dragging: dragging, arriving: $arriving))
         }
         .background(theme.chrome)
         // A drag let go anywhere but on a space tells nobody; the
         // pointer coming back with no button down means it is over.
         .onHover { _ in
             guard NSEvent.pressedMouseButtons == 0 else { return }
-            if dragging != nil { dragging = nil }
+            if dragging.wrappedValue != nil { dragging.wrappedValue = nil }
             if draggingTerminal != nil { (draggingTerminal, terminalTarget) = (nil, nil) }
+            if arriving != nil { arriving = nil }
         }
+    }
+}
+
+/// Where in a window's list a space dragged in from another window would
+/// land: before one of its spaces, or after them all.
+enum SpaceSpot: Equatable {
+    case before(Space.ID)
+    case last
+}
+
+/// The line that shows where such a space would land.
+private struct ArrivalLine: View {
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Capsule().fill(theme.accent).frame(height: 2)
     }
 }
 
@@ -353,12 +391,15 @@ final class DragItem: NSItemProvider {
 
 /// What a space does with a drag over it. A dragged space is reordered as
 /// it passes over each other one, so the list shows where the drop will
-/// land. A dragged terminal marks the space it is over and moves into it
-/// when let go; over its own space it does nothing.
+/// land. One dragged in from another window moves only when let go, its
+/// terminals with it, and until then a line shows where. A dragged terminal
+/// marks the space it is over and moves into it when let go; over its own
+/// space it does nothing.
 struct SpaceDrop: DropDelegate {
     let target: Space.ID
     let store: WindowState
     @Binding var dragging: Space.ID?
+    @Binding var arriving: SpaceSpot?
     @Binding var terminal: TerminalSession.ID?
     @Binding var terminalTarget: Space.ID?
     /// The tab whose row this is, when it is a terminal's row and not the
@@ -366,43 +407,104 @@ struct SpaceDrop: DropDelegate {
     /// that tab's place.
     var row: Tab.ID?
 
+    /// The space this drag carries. What the app holds alone is not enough:
+    /// it can be left over from a drag whose end was never heard.
+    private func space(in info: DropInfo) -> Space.ID? {
+        info.hasItemsConforming(to: [DragItem.space]) ? dragging : nil
+    }
+
     /// Whether the terminal being dragged is one of another space.
     private var takesTerminal: Bool {
         guard let terminal, let space = store.spaces.first(where: { $0.id == target }) else { return false }
         return !space.terminals.contains { $0.id == terminal }
     }
 
-    func dropEntered(info _: DropInfo) {
+    func dropEntered(info: DropInfo) {
         if takesTerminal { terminalTarget = target }
         if let terminal, let row, let space = store.spaces.first(where: { $0.id == target }),
            let own = space.tabs.first(where: { $0.terminals.contains { $0.id == terminal } }), own.id != row
         {
             withAnimation(.easeInOut(duration: 0.15)) { space.moveTab(own.id, onto: row) }
         }
-        guard let dragging, dragging != target else { return }
-        withAnimation(.easeInOut(duration: 0.15)) { store.moveSpace(dragging, onto: target) }
+        guard let dragging = space(in: info), dragging != target else { return }
+        if store.holds(dragging) {
+            withAnimation(.easeInOut(duration: 0.15)) { store.moveSpace(dragging, onto: target) }
+        } else {
+            arriving = .before(target)
+        }
     }
 
     func dropExited(info _: DropInfo) {
         if terminalTarget == target { terminalTarget = nil }
+        if arriving == .before(target) { arriving = nil }
     }
 
     func dropUpdated(info _: DropInfo) -> DropProposal? {
         DropProposal(operation: terminal != nil && !takesTerminal && row == nil ? .cancel : .move)
     }
 
-    func performDrop(info _: DropInfo) -> Bool {
+    func performDrop(info: DropInfo) -> Bool {
         if let terminal, takesTerminal {
             withAnimation(.easeInOut(duration: 0.15)) { store.moveTerminal(terminal, to: target) }
         }
-        (dragging, terminal, terminalTarget) = (nil, nil, nil)
+        if let dragging = space(in: info) { store.takeDropped(dragging, before: target) }
+        (dragging, arriving, terminal, terminalTarget) = (nil, nil, nil, nil)
         return true
+    }
+}
+
+/// What the room under a window's spaces does with a space dragged over
+/// it: one of its own goes last, and one from another window lands last
+/// when let go.
+struct SpaceListDrop: DropDelegate {
+    let store: WindowState
+    @Binding var dragging: Space.ID?
+    @Binding var arriving: SpaceSpot?
+
+    func dropEntered(info _: DropInfo) {
+        guard let dragging else { return }
+        guard store.holds(dragging) else { return arriving = .last }
+        if let last = store.spaces.last, last.id != dragging {
+            withAnimation(.easeInOut(duration: 0.15)) { store.moveSpace(dragging, onto: last.id) }
+        }
+    }
+
+    func dropExited(info _: DropInfo) {
+        if arriving == .last { arriving = nil }
+    }
+
+    func dropUpdated(info _: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info _: DropInfo) -> Bool {
+        if let dragging { store.takeDropped(dragging, before: nil) }
+        (dragging, arriving) = (nil, nil)
+        return true
+    }
+}
+
+private extension WindowState {
+    /// Whether a space is one of this window's.
+    func holds(_ space: Space.ID) -> Bool {
+        spaces.contains { $0.id == space }
+    }
+
+    /// Takes in a space of another window let go over this one's list. Once
+    /// the drag is over: the move takes the row it is dragged by out of its
+    /// window, and brings this one to the front.
+    func takeDropped(_ space: Space.ID, before: Space.ID?) {
+        guard !holds(space), let app else { return }
+        let id = id
+        DispatchQueue.main.async { app.moveSpace(space, to: id, before: before) }
     }
 }
 
 struct SpaceRow: View {
     @Environment(\.theme) private var theme
     @Bindable var space: Space
+    /// The window it is in.
+    let window: WindowState
     /// The number that selects it with Command, while Command is held.
     let shortcut: Int?
     let active: Bool
@@ -488,7 +590,31 @@ struct SpaceRow: View {
         .onHover { hovered = $0 }
         .contextMenu {
             Button("Rename…", action: rename)
+            MoveSpaceMenu(space: space.id, window: window)
             Button("Close Space", action: close)
+        }
+    }
+}
+
+/// Move to, in a space's menu: a new window, or any other one open. A view
+/// of its own, so that a window renamed or showing another space draws
+/// this again and not every row of every sidebar.
+private struct MoveSpaceMenu: View {
+    let space: Space.ID
+    let window: WindowState
+
+    var body: some View {
+        if let app = window.app {
+            Menu("Move to") {
+                // The only space of its window has a window of its own.
+                Button("New Window") { app.moveSpaceToNewWindow(space) }
+                    .disabled(window.spaces.count < 2)
+                let others = app.windows.filter { $0.id != window.id }
+                if !others.isEmpty { Divider() }
+                ForEach(others) { other in
+                    Button(other.listedTitle) { app.moveSpace(space, to: other.id) }
+                }
+            }
         }
     }
 }
