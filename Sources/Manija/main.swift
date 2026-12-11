@@ -24,6 +24,7 @@ final class MainWindow: NSWindow {
             guard let self, self.tabPress == nil else { return }
             self.isMovable = !over
         }
+        store.onBarDoubleClick = { [weak self] in self?.barDoubleClicked() }
     }
 
     let state: WindowState
@@ -151,7 +152,8 @@ final class MainWindow: NSWindow {
         if event.type == .flagsChanged { commandChanged(event.modifierFlags) }
         // The title sits inside the title bar, where AppKit answers a double
         // click by zooming the window before any view hears of it. On the
-        // title it renames instead; anywhere else in the bar it still zooms.
+        // title it renames instead; anywhere else in the bar that does
+        // nothing of its own, the bar zooms the window (`barDoubleClicked`).
         if event.type == .leftMouseDown, event.clickCount == 2, isOnTitle(event.locationInWindow) {
             barPress = nil
             titlePress = true
@@ -185,6 +187,22 @@ final class MainWindow: NSWindow {
     /// A double click on the title is under way: its release is not passed on.
     private var titlePress = false
 
+    /// The brand row, the tab bar and the row of the right panel's tabs are
+    /// this window's title bar, so a double click on a part of them that
+    /// does nothing else does what one on a title bar does: zooms the
+    /// window, or brings it back to the size it had, unless System Settings
+    /// says to minimize it or to do nothing. The bars tell which part it
+    /// was on (`zoomsWindow` in `Views.swift`), and so does the sidebar, of
+    /// the room under its list.
+    private func barDoubleClicked() {
+        guard !styleMask.contains(.fullScreen), attachedSheet == nil else { return }
+        switch TitleBarDoubleClick.chosen {
+        case .zoom: zoom(nil)
+        case .minimize: miniaturize(nil)
+        case .nothing: break
+        }
+    }
+
     private func isOnTitle(_ point: NSPoint) -> Bool {
         guard state.sidebarShown, !state.renamingTitle, attachedSheet == nil, state.search == nil else { return false }
         return state.titleFrame.contains(CGPoint(x: point.x, y: frame.height - point.y))
@@ -215,6 +233,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func applicationDidFinishLaunching(_: Notification) {
         NSApp.mainMenu = makeMenu()
         app.onReveal = { [weak self] id in self?.reveal(id) }
+        // A space moved to a window of its own, and the window a move emptied.
+        app.onOpen = { [weak self] state, opener in self?.show(state, from: self?.windows[opener]) }
+        app.onEmptied = { [weak self] id in self?.windows[id]?.close() }
         ConfigFiles.removeStale()
         restore()
         NSApp.activate(ignoringOtherApps: true)
@@ -382,17 +403,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func openWindow(restoring saved: WindowSnapshot?) {
         let key = NSApp.keyWindow
-        let state = app.newWindow(restoring: saved)
+        show(app.newWindow(restoring: saved), restoring: saved, from: key)
+    }
+
+    /// Puts a window's state on screen. `opener`: the window a new one is
+    /// opened from, the key window or the one a space was moved out of.
+    private func show(_ state: WindowState, restoring saved: WindowSnapshot? = nil, from opener: NSWindow?) {
         let window = MainWindow(store: state)
         window.delegate = self
         windows[state.id] = window
         if let frame = saved?.frame, NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) {
             // A saved window comes back where it was, unless that screen is gone.
             window.setFrame(frame, display: false)
-        } else if let key {
-            // A new one steps down from the key window.
-            window.setFrame(key.frame, display: false)
-            window.setFrameTopLeftPoint(window.cascadeTopLeft(from: key.cascadeTopLeft(from: .zero)))
+        } else if let opener {
+            // A new one steps down from the window it was opened from.
+            window.setFrame(opener.frame, display: false)
+            window.setFrameTopLeftPoint(window.cascadeTopLeft(from: opener.cascadeTopLeft(from: .zero)))
         } else {
             window.center()
         }

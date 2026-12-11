@@ -27,6 +27,8 @@ libghostty-spm release from 2.2.0 up, and that package releases often. If a
 release renames or restructures the field, the lookup returns nil without any
 error; then no terminal is ever reported as having a program running, so the
 close and quit warnings stop appearing and the agent status icons disappear.
+A terminal moved to another window would also keep the colors of the window
+it came from (`TerminalSession.wear` gives its surface the new window's).
 `Package.resolved` pins the revision for now, so this happens only after a
 `swift package update`. Suggested fix: pin the package with `exact:`, and move
 to its public API where there is one (`TerminalView.foregroundPid` gives the
@@ -146,8 +148,8 @@ Known limits:
   out into a window of its own, and the bar does not scroll while dragging.
 - A terminal dragged in the sidebar always lands as a new last tab of the
   space, whatever row it is let go on. It cannot be dropped into a split or
-  onto a space of another window. Within its own space, dragging it over
-  another row reorders the tabs.
+  onto a space of another window (a whole space can: see below). Within its
+  own space, dragging it over another row reorders the tabs.
 - A terminal dragged out of a split leaves the split; its neighbors take the
   room.
 
@@ -315,21 +317,73 @@ Left out on purpose, each a place to start:
   the window. A file is opened from the Outputs tab, a terminal, or a link
   in another page.
 
-#### Nothing can be dragged from one window to another
+#### Only a whole space moves from one window to another
 
-A terminal, a tab or a space dragged out of its window lands nowhere: a
-terminal moves only between the spaces of its own window, a tab only along its
-own bar, a space only within its own sidebar. This affects anyone who keeps
-several windows and wants to regroup work across them; today the terminal has
-to be closed and started again in the other window. Where a fix would start:
-each window has its own libghostty app (`WindowState.controller` in
-`Sources/Manija/Model.swift`), which is what its terminals take their colors
-from, and a terminal is made for one of them, so moving one across windows
-means either re-homing its surface or sharing one controller between windows.
-After that, the drop side is `SpaceDrop` in `Sources/Manija/Views.swift`,
-which looks the dragged terminal up in its own window's state only, and
-`WindowState.moveTerminal`, which would have to take a terminal from another
-window's space.
+A space goes to another window from its menu (Move to) or by dragging it onto
+that window's sidebar (`AppStore.moveSpace` in `Sources/Manija/Model.swift`,
+`SpaceDrop` and `SpaceListDrop` in `Sources/Manija/Views.swift`). A single
+terminal or a tab dragged out of its window still lands nowhere: a terminal
+moves only between the spaces of its own window, a tab only along its own
+bar. To move one terminal to another window today, give it a space of its own
+first (drag it onto one) and move that. Where a fix would start: what moving
+a space does for each of its terminals (`TerminalSession.carryView` and
+`wear`) works for one terminal as well; `WindowState.moveTerminal` would have
+to take a terminal from another window's space, and `SpaceDrop` looks a
+dragged terminal up in its own window only.
+
+What a moved space leaves out:
+
+- It is dropped on a sidebar. A window whose sidebar is hidden takes a space
+  from the menu only, and nothing dropped on its terminals or its tab bar.
+- The menu names the other windows as the Window menu does. Two windows with
+  no name of their own, both showing a space of the same name, read the same
+  there.
+- The Git tab's choice of another repository, made for a terminal of the
+  space, stays with the window it was made in and is not taken along.
+- A page open in the viewer goes with its space, and is drawn again from its
+  file in the new window: where it was scrolled to is not kept.
+
+After a space is dragged out of a window that is behind, into the one in
+front, that window behind comes forward at the next drag begun anywhere in
+the app, over the window being worked in, and that drag is lost if it ends
+under it. A click anywhere in between prevents it. This affects someone who
+moves or reorders several spaces one after another by dragging; the menu
+does not do it. It was seen in the VM, where a program does the dragging,
+and not tried with a mouse. Three things were tried and changed nothing:
+`NSApp.preventWindowOrdering()` when the space is let go, when its drag
+starts (`.onDrag` in `Sidebar`), and at each drag event of a window that is
+not the key one (`MainWindow.sendEvent`). What is known: a drag that only
+reorders spaces inside a window that is behind leaves that window in front
+once it is over, so macOS, or SwiftUI's drag, does bring the window a drag
+began in forward; in a move to another window the app brings the other one
+forward first (`AppStore.moveSpace` calls `reveal`), and what is left over
+is acted on at the start of the next drag. Where a fix would start: what a
+click clears, which is probably the mouse-up the window behind never gets,
+the drag having taken it.
+
+What was tried, in the VM on macOS 27 with three windows in three themes
+(the `windows` scene), a release build: Move to another window from the
+menu, of a window in front and of one behind; a script printing a line every
+two seconds kept its process and went on printing across each move, and
+what was on screen came along; the moved terminals took the new window's
+colors, kept them when the window they came from was given another theme,
+and followed the new window's when that one was; a drag onto a space of
+another window landed above it, and one let go under the list landed last,
+with the line showing where; a drag given up left everything as it was;
+the last space moved out closed its window, and its terminals went on in
+the other after that; Move to New Window, which was greyed out for a
+window's only space; a split in the moved space, whose new terminal looked
+the same as the old; closing a moved space, which asked about its two
+programs and ended them; a space with a Markdown file open beside its
+terminals, which came along still open and drawn in the new window's
+theme; a new theme for a window holding terminals whose own window had
+closed, which they took; the state saved afterwards, which listed each
+space under the window it had ended in; and reordering spaces within one
+window, over a space and into the room under the list. Not tried: a move
+to a window that is minimized, in full screen or on another desktop; a
+space with an agent in it (the VM's scene has none logged in), though
+nothing about an agent is tied to its window; and letting go of a dragged
+space on another app or the desktop.
 
 #### A window's desktop is remembered through calls macOS does not document
 
@@ -1097,6 +1151,28 @@ stand-in agent under `scripts/`, run through `../manija-vm`.
   stayed put, and the bar looked the same. A real trackpad on a real
   desktop was not tried, and neither was a bar with more tabs than fit,
   which still has to scroll sideways.
+- **A double click on the top bars was clicked by a program, in the VM on
+  macOS 27, not by hand.** It zoomed the window and brought it back from
+  blank parts of the brand row (beside the title, each side), of the tab bar
+  (near its top edge and near its bottom, after the last tab, beside the
+  window buttons with the sidebar hidden, and across the bar of a window
+  with no space), of the row of the right panel's tabs (each end), and of
+  the room under the sidebar's list, also after the list had grown. It
+  did not from a row of that list, the gutter beside one, the 14 points
+  under the last one, the Spaces row, the + button (two tabs opened), a tab, a panel tab, the
+  sidebar button, the panel button (its second click lands on bare bar,
+  the button having moved away, and still nothing), the title (it renames)
+  or the field that opens there, in full screen, or after a drag of the
+  window by the bar followed by one click. With the system setting written as
+  `None` it did nothing, and as `Minimize` it minimized. Not tried: `Fill`,
+  which is answered as a zoom (see [Decisions](#decisions)); a trackpad's
+  tap; a second display; and a window whose zoomed size is the size it
+  already has, where a zoom has nothing to go back to. Which part of a bar
+  does nothing else is SwiftUI's call, not a list kept by hand: the double
+  click is a gesture on the bar (`zoomsWindow` in
+  `Sources/Manija/Views.swift`), which a button or a tab inside it takes
+  first. If a control added to a bar zooms the window when clicked twice,
+  it is drawing without taking clicks of its own.
 - **Renaming a window was compiled, not used.** Not tried in a running app:
   the double click on the brand row (it sits in the part of the window that
   drags it and that AppKit treats as the title bar), the field taking the
@@ -1786,6 +1862,39 @@ in `docs/gaps.md` there.
   all of them.
 - **Themes, the sidebar width and the right panel belong to the window**, not
   to the app or the space, and are saved with it.
+- **A terminal moved to another window stays with the libghostty app of the
+  window it was opened in, and is given the new window's colors by itself.**
+  A surface cannot change apps, and its shell and screen live in it, so the
+  space takes its terminals' views along (`TerminalSession.carryView`: the
+  view is held while SwiftUI lets go of it in one window and asks for it in
+  the other, `makePlatformView`) and nothing is started again. The new
+  window's config is given to each moved surface alone
+  (`ghostty_surface_update_config`, `TerminalSession.wear`). An app gives
+  every one of its surfaces its config whenever it is themed, those in
+  other windows too, so every change of theme goes over the terminals of
+  every window and puts back what such a terminal should wear
+  (`WindowState.dress`). The alternatives cost something all the time: one
+  libghostty app per space, or per terminal, means more of them to tick and
+  a font atlas each, for a move that happens now and then; one app for
+  every window would give them all one theme. A window that closed keeps
+  its app alive for as long as a terminal opened in it lives on elsewhere.
+- **A space dragged to another window moves when it is let go, not as it
+  passes over.** Within a window the list reorders under the pointer, which
+  moves no terminal. Across windows each pass would take the terminals'
+  views to the other window and size their surfaces to it, and back again
+  if the drag went on; so the window only draws a line where the space
+  would land, and the terminals move once. Nothing watches the pointer
+  meanwhile: the sidebars hear of the drag as they do of any other. The
+  move is made a turn of the run loop after the drop, so the drag is over
+  before the row it was dragged by leaves its window.
+- **A window whose last space moves out closes**, where one whose last
+  space is closed stays open and empty (a gap above). Moved, the work is in
+  the other window, and an empty one left behind is only something to
+  close. For the same reason the only space of a window is not offered a
+  new window: it has one.
+- **A space moved to a new window gets the theme any new window would**:
+  another one at random, dark or light like the window it left, unless
+  that is turned off in Settings. Its terminals change color with it.
 - **A new window takes a random theme of the same kind** as the window it
   was opened from, dark for dark and light for light, one no open window has
   while there is one (Settings, "Randomize new window theme", on by
@@ -1805,6 +1914,22 @@ in `docs/gaps.md` there.
   under the rows names the swatch under the pointer, or the window's theme,
   since the swatches show no tooltip (one set on them never appeared in the
   VM).
+- **A double click on the bars at the top of a window does what macOS does
+  for one on a title bar**, as chosen in System Settings > Desktop & Dock:
+  zoom (and back), minimize, or nothing (`TitleBarDoubleClick` in
+  `Sources/Manija/Support.swift`). The app reads that choice and acts on it
+  itself, because the bars are its own views and AppKit has no call that
+  means "a double click on the title bar". So "Fill", the fourth choice,
+  zooms: macOS offers no way to ask for a fill, and a window of this app
+  zooms to the whole screen anyway; the margins of tiled windows are the
+  difference. The three bars at the top answer it, and so does the bare
+  room under the sidebar's list of spaces, added on request on 2026-12-10:
+  under the list only, measured from where the list ends
+  (`Sidebar` in `Sources/Manija/Views.swift`), so that a double click that
+  misses a row by a little, beside it or just under the last one, does not
+  resize the window. The Spaces row under the title, the headers of
+  terminals and files, and the empty parts of the panels do not: they are
+  content.
 - **A window's title belongs to the window** and is saved with it, like its
   theme. It replaces the app's name in the brand row and, in the Window menu
   and Mission Control, the "space — app" name as a whole. Emptying it gives

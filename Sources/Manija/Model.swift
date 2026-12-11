@@ -86,6 +86,10 @@ final class TerminalSession: Identifiable {
 
     /// Its AppKit view, once SwiftUI has made it.
     @ObservationIgnored private weak var hostView: TerminalHostView?
+    /// That view, held while its space is on its way to another window. Its
+    /// surface, and so its shell and screen, live in the view, and the
+    /// window it leaves lets go of it. The window it arrives in takes it.
+    @ObservationIgnored private let carried = MainReleased<TerminalHostView>()
     /// Whether its tab is the one on screen.
     @ObservationIgnored private var shown = true
 
@@ -154,6 +158,13 @@ final class TerminalSession: Identifiable {
             },
         ]
         state.makePlatformView = { [weak self] in
+            // The view it has, when it has one: SwiftUI asks again when its
+            // space has moved to another window, and a new view would be a
+            // new surface with a new shell.
+            if let view = self?.carried.value ?? self?.hostView {
+                self?.carried.value = nil
+                return view
+            }
             let view = TerminalHostView(frame: .zero)
             view.isHidden = self?.shown == false
             self?.hostView = view
@@ -184,6 +195,42 @@ final class TerminalSession: Identifiable {
         state.onClipboardConfirmationRequest = { [weak self] request in
             confirmClipboard(request, on: self?.hostView?.window)
         }
+    }
+
+    /// Keeps its view until another window shows it (`carried`).
+    func carryView() {
+        if let hostView { carried.value = hostView }
+    }
+
+    /// The config of the window it is in, while its surface has yet to take
+    /// it, and the one its surface last took by itself.
+    @ObservationIgnored private var look: String?
+    @ObservationIgnored private var worn: String?
+
+    /// Takes the colors of the window it is in, given as that window's
+    /// config. Its surface belongs for good to the libghostty app of the
+    /// window it was opened in, and takes every config that app is given;
+    /// in another window it is given that window's by itself. `appChanged`:
+    /// its own app has just been given a config, so its surface has that one.
+    func wear(_ config: String, appChanged: Bool = false) {
+        if appChanged { worn = nil }
+        look = config
+        dress()
+    }
+
+    /// Gives its surface the config it is to wear, once it has a surface.
+    private func dress() {
+        guard let look else { return }
+        guard look != worn ?? state.controller.renderedConfig else { return self.look = nil }
+        guard let raw = rawSurface else { return }
+        // Asked once: this is called again on a timer while it has a look
+        // to take, and a config that cannot be made would be made each time.
+        self.look = nil
+        guard let config = TerminalLook.config(look) else { return }
+        // The surface takes what it needs from the config before this returns.
+        ghostty_surface_update_config(raw, config)
+        ghostty_config_free(config)
+        worn = look
     }
 
     /// Shows or hides it as its tab comes and goes. Every terminal stays
@@ -366,6 +413,8 @@ final class TerminalSession: Identifiable {
     /// its screen. Called on a timer. `seen`: the person has it in front of them.
     func refreshAgent(seen: Bool) {
         guard let raw = rawSurface else { return }
+        // Moved to another window before it had a surface to color.
+        if look != nil { dress() }
         let group = foregroundGroup(raw)
         refreshShellFolder(group)
         typeResume(raw, group)
@@ -1117,8 +1166,9 @@ final class Space: Identifiable {
     /// Called when its last tab closes: the window closes it then. A tab
     /// can hold files alone, so a space can outlive its last terminal.
     @ObservationIgnored var onEmpty: (() -> Void)?
-    /// Its window's libghostty app: what its terminals take their colors from.
-    @ObservationIgnored private let controller: TerminalController
+    /// Its window's libghostty app: what its new terminals are made in, and
+    /// take their colors from. The window it moves to sets its own.
+    @ObservationIgnored fileprivate var controller: TerminalController
 
     init(name: String, emoji: String, controller: TerminalController) {
         self.name = name
@@ -1353,6 +1403,10 @@ final class WindowState: Identifiable {
     /// Told when the pointer goes over a tab and when it leaves: the window
     /// must not be draggable from there, or a press on a tab moves the window.
     @ObservationIgnored var onTabHover: ((Bool) -> Void)?
+    /// Told of a double click on a part of the top bars that does nothing
+    /// else, or on the room under the sidebar's list: the window answers it
+    /// as a title bar does.
+    @ObservationIgnored var onBarDoubleClick: (() -> Void)?
     /// The tab being dragged to a new place in the bar.
     var draggingTab: Tab.ID?
 
@@ -1417,9 +1471,25 @@ final class WindowState: Identifiable {
     var palette: Palette {
         didSet {
             _ = ConfigFiles.noting { controller.setTheme(palette.terminalTheme) }
+            // Its app gave the new colors to every terminal opened in this
+            // window, those now in another window too, and to none that
+            // came from one.
+            for window in app?.windows ?? [self] { window.dress(after: controller) }
             onPalette?()
         }
     }
+
+    /// Gives each of its terminals this window's colors. `changed`: the
+    /// libghostty app that was just themed, whose terminals have its colors.
+    fileprivate func dress(after changed: TerminalController? = nil) {
+        let config = controller.renderedConfig
+        for terminal in spaces.flatMap(\.terminals) {
+            terminal.wear(config, appChanged: terminal.state.controller === changed)
+        }
+    }
+
+    /// The app it is a window of; set by the app.
+    @ObservationIgnored fileprivate(set) weak var app: AppStore?
     /// Themes what is drawn around the content; set by the window that shows it.
     @ObservationIgnored var onPalette: (() -> Void)?
 
@@ -1449,14 +1519,16 @@ final class WindowState: Identifiable {
         title = name.isEmpty || name == AppIdentity.name ? nil : name
     }
 
-    /// A new window with one space, or a saved one with its spaces.
+    /// A new window with one space, a saved one with its spaces, or one for
+    /// a space moved out of another window (`holding`).
     /// `palette`: a new window's theme; a saved window brings its own.
-    init(restoring saved: WindowSnapshot? = nil, palette: Palette = .dark) {
+    init(restoring saved: WindowSnapshot? = nil, palette: Palette = .dark, holding moved: Space? = nil) {
         let palette = Palette.named(saved?.theme) ?? palette
         self.palette = palette
         controller = palette.makeTerminalController()
         if let saved = saved?.title { rename(saved) }
         for space in saved?.spaces ?? [] { add(Space(restoring: space, controller: controller)) }
+        if let moved { take(moved) }
         if let width = saved?.sidebarWidth {
             sidebarWidth = max(width, Theme.sidebarMinWidth)
         }
@@ -1486,13 +1558,34 @@ final class WindowState: Identifiable {
     }
 
     /// A space lives as long as it has a tab, of terminals or files.
-    private func add(_ space: Space) {
+    /// `index`: its place in the list; last when nil.
+    private func add(_ space: Space, at index: Int? = nil) {
         space.onEmpty = { [weak self, weak space] in
             guard let self, let space else { return }
             self.closeSpace(space.id)
         }
         space.showOpenFile = { [weak self] path in self?.showFile(path) }
-        spaces.append(space)
+        spaces.insert(space, at: index ?? spaces.count)
+    }
+
+    /// Lets a space go to another window. Its terminals keep their views,
+    /// which this window stops showing, until that window shows them. What
+    /// this one shows next is as when a space closes.
+    fileprivate func release(_ id: Space.ID) -> Space? {
+        guard let space = spaces.first(where: { $0.id == id }) else { return nil }
+        for terminal in space.terminals { terminal.carryView() }
+        closeSpace(id)
+        return space
+    }
+
+    /// Takes in a space from another window, before one of its own or
+    /// after them all. Its terminals are as they were, in this window's
+    /// colors; the terminals it opens from now on are this window's.
+    fileprivate func take(_ space: Space, before: Space.ID? = nil) {
+        space.controller = controller
+        add(space, at: before.flatMap { id in spaces.firstIndex { $0.id == id } })
+        let config = controller.renderedConfig
+        for terminal in space.terminals { terminal.wear(config) }
     }
 
     /// Shows a file open in one of its spaces, or else in another window;
@@ -1567,15 +1660,19 @@ final class AppStore {
         windows.first { $0.id == activeWindowID } ?? windows.last
     }
 
+    /// `holding`: a space moved out of `opener`, for the window to start with.
     @discardableResult
-    func newWindow(restoring saved: WindowSnapshot? = nil) -> WindowState {
+    func newWindow(restoring saved: WindowSnapshot? = nil, holding moved: Space? = nil,
+                   from opener: WindowState? = nil) -> WindowState {
         // A saved window brings its own theme; a new one starts from the
         // one it was opened from.
-        let from = activeWindow?.palette ?? .dark
-        let palette = saved == nil && activeWindow != nil && Settings.randomTheme
+        let opener = opener ?? activeWindow
+        let from = opener?.palette ?? .dark
+        let palette = saved == nil && opener != nil && Settings.randomTheme
             ? Palette.another(like: from, avoiding: Set(windows.map(\.palette.id)))
             : from
-        let window = WindowState(restoring: saved, palette: palette)
+        let window = WindowState(restoring: saved, palette: palette, holding: moved)
+        window.app = self
         let id = window.id
         window.showFileElsewhere = { [weak self] path in
             guard let self else { return nil }
@@ -1597,6 +1694,47 @@ final class AppStore {
     func closeWindow(_ id: WindowState.ID) {
         windows.removeAll { $0.id == id }
         if activeWindowID == id { activeWindowID = windows.last?.id }
+    }
+
+    // MARK: Moving a space to another window
+
+    /// The space being dragged in a sidebar. The app keeps it, not the
+    /// window it is dragged from: it can be let go in any of them.
+    var draggingSpace: Space.ID?
+
+    /// Shows a window made here, stepping down from the one it was opened
+    /// from; and closes one. Set by the app, which has the windows.
+    @ObservationIgnored var onOpen: ((WindowState, _ from: WindowState.ID) -> Void)?
+    @ObservationIgnored var onEmptied: ((WindowState.ID) -> Void)?
+
+    /// The window a space is in.
+    func window(of space: Space.ID) -> WindowState? {
+        windows.first { $0.spaces.contains { $0.id == space } }
+    }
+
+    /// Moves a space to another window, before one of that window's spaces
+    /// or after them all. Its terminals go as they are, shells and screens,
+    /// and take that window's colors. That window comes to the front
+    /// showing it, and the one it left closes if nothing is left in it.
+    func moveSpace(_ id: Space.ID, to target: WindowState.ID, before: Space.ID? = nil) {
+        guard let from = window(of: id), from.id != target,
+              let to = windows.first(where: { $0.id == target }),
+              let space = from.release(id)
+        else { return }
+        to.take(space, before: before)
+        reveal(window: target, space: id)
+        if from.spaces.isEmpty { onEmptied?(from.id) }
+    }
+
+    /// Moves a space to a new window of its own, themed as any window
+    /// opened from the one it leaves. Nil for the only space of its window,
+    /// which has one already.
+    @discardableResult
+    func moveSpaceToNewWindow(_ id: Space.ID) -> WindowState? {
+        guard let from = window(of: id), from.spaces.count > 1, let space = from.release(id) else { return nil }
+        let window = newWindow(holding: space, from: from)
+        onOpen?(window, from.id)
+        return window
     }
 
     /// Brings a window to the front; set by the app, which has the windows.
