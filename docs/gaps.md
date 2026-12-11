@@ -854,6 +854,38 @@ no badge, with no error. What follows from this:
   [Decisions](#decisions).
 - **The throttle is per app.** The development and the production app each
   keep their own, and neither knows of claude-monitor's.
+- **Limit resets are not shown.** Claude Code and Codex can both give an
+  account a reset of its limits, but the card does not say whether one is
+  held. What is known, from the strings in Claude Code 2.1.341 and Codex
+  0.174.0 and one read of a real account on 2026-12-09:
+  - Claude Code's `/limit-reset` (`cedar_ember` inside it) asks the same
+    endpoint with `?cedar_ember=1&skip_spend=1`. That one request returns the
+    usual `limits` and a `cedar_ember` block: `eligible`,
+    `ineligible_reason`, `at_limit`, `exhausted`, `grants`, `next_grant_id`,
+    `weekly_resets_at`, `cooldown_until`, `event_props`. Without the flag,
+    the key is there but null. Kinds of reset are `5-hour`, `weekly`, `full`
+    and `fable`. Its text says the 5-hour one "uses weekly limit", one a
+    week, and others are held until a date ("first expires", "use by"),
+    some only usable at a limit. No price appears, and buying more is
+    another feature (`/usage-credits`). So a reset seems free of money but
+    not of usage, which is not confirmed: what each grant holds
+    (`billing_path`, `use_requires_limit` are among the names in the
+    binary) was not seen, as the account read held none.
+  - It answered `"eligible": false, "ineligible_reason": "surface"` to a
+    request from curl. The server seems to decide by which client asks, so
+    Manija would likely be refused too. Getting around that means passing
+    for Claude Code, which Manija should not do.
+  - Codex calls them rate limit reset credits. `chatgpt.com/backend-api/wham/usage`
+    returns `rate_limit_reset_credits.available_count`, and
+    `/wham/rate-limit-reset-credits` the details (`reset_type`,
+    `granted_at`, a status of available, redeeming or redeemed, and when
+    one expires, "Does not expire" among them). They are granted, labelled
+    "Full reset", and kept apart from the paid `credits` balance, so they
+    look free. Neither endpoint was called.
+  - Codex writes no resets into its rollout files, which are all Manija
+    reads of it. Showing them means asking the ChatGPT backend with the
+    login in `auth.json`, the first request made for Codex, and whether it
+    too refuses a client other than Codex is unknown.
 
 ### Agent resume
 
