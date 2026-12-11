@@ -18,7 +18,8 @@ final class TerminalFind {
     /// when the bar closes, and is there selected when it opens again.
     private(set) var query = ""
     /// How many matches there are, as far as the search has counted; nil
-    /// before it says.
+    /// before it says. This and `selected` are what the bar shows: they
+    /// follow the search's reports at a pace (`show`).
     private(set) var total: Int?
     /// Which match is picked, counted from the newest, the lowest on the
     /// terminal; nil while none is.
@@ -43,8 +44,20 @@ final class TerminalFind {
     /// The needle waiting to be sent.
     @ObservationIgnored private var waiting: DispatchWorkItem?
 
-    init(pause: TimeInterval = 0.3) {
+    /// How long the bar keeps a count before it takes the next.
+    @ObservationIgnored private let pace: TimeInterval
+    /// The count and the pick as the search last reported them.
+    @ObservationIgnored private var heard: (total: Int?, selected: Int?) = (nil, nil)
+    /// When the bar last took them, by the system's uptime, and the turn
+    /// in which it takes them next while it has to wait.
+    @ObservationIgnored private var showed = -TimeInterval.infinity
+    @ObservationIgnored private var showing: DispatchWorkItem?
+    /// Whether its terminal is in view.
+    @ObservationIgnored private var inView = true
+
+    init(pause: TimeInterval = 0.3, pace: TimeInterval = 0.1) {
         self.pause = pause
+        self.pace = pace
     }
 
     // MARK: What is searched for
@@ -151,6 +164,9 @@ final class TerminalFind {
     private func forget() {
         sent = nil
         stale = 0
+        showing?.cancel()
+        showing = nil
+        heard = (nil, nil)
         if total != nil { total = nil }
         if selected != nil { selected = nil }
     }
@@ -169,17 +185,45 @@ final class TerminalFind {
         case let .total(count):
             // One still on its way from a search since stopped says nothing.
             guard stale == 0, sent != nil || count == nil else { return }
-            if count != total { total = count }
+            heard.total = count
+            show()
         case let .selected(index):
             guard stale == 0 else {
                 if index == nil {
                     stale -= 1
-                    if selected != nil { selected = nil }
+                    heard.selected = nil
+                    show()
                 }
                 return
             }
-            if index != selected { selected = index }
+            heard.selected = index
+            show()
         }
+    }
+
+    /// Gives the bar what the search last reported: at once when it took
+    /// nothing in the last `pace`, else when that has gone by, and then
+    /// only the latest. libghostty counts again as its terminal's text
+    /// changes and every report is passed on, so while output with matches
+    /// in it pours in the bar would be drawn again for each one. Out of
+    /// view it takes nothing until it is back (`setInView`).
+    private func show() {
+        guard inView, showing == nil, heard.total != total || heard.selected != selected else { return }
+        let wait = showed + pace - ProcessInfo.processInfo.systemUptime
+        guard wait > 0 else { return showNow() }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.showNow() }
+        }
+        showing = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+    }
+
+    private func showNow() {
+        showing = nil
+        guard inView, heard.total != total || heard.selected != selected else { return }
+        showed = ProcessInfo.processInfo.systemUptime
+        if heard.total != total { total = heard.total }
+        if heard.selected != selected { selected = heard.selected }
     }
 
     /// Whether there is a match to go to.
@@ -271,9 +315,13 @@ final class TerminalFind {
         field.window?.makeFirstResponder(field)
     }
 
-    /// Lets go of the keyboard as its terminal goes out of view, or what is
-    /// typed next would go to a field nobody sees.
-    func giveUpKeyboard() {
+    /// Its terminal goes out of view, or comes back. Out of view the bar
+    /// lets go of the keyboard, or what is typed next would go to a field
+    /// nobody sees, and takes no count, which nobody would read; back in
+    /// view it takes the latest.
+    func setInView(_ inView: Bool) {
+        self.inView = inView
+        guard !inView else { return show() }
         wantsKeyboard = false
         if hasKeyboard { field?.window?.makeFirstResponder(nil) }
     }

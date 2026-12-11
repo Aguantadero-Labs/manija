@@ -255,7 +255,7 @@ final class TerminalSession: Identifiable {
     func setShown(_ shown: Bool, focus: Bool) {
         self.shown = shown
         drawIfSeen()
-        if !shown { find.giveUpKeyboard() }
+        find.setInView(shown)
         if let view = hostView {
             // Hiding the first responder has AppKit hand the keyboard to
             // whichever view is next; give it up first instead.

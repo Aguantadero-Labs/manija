@@ -237,6 +237,20 @@ What it leaves out, and what it stands on:
 - **One or two letters wait 0.3 seconds** before they are searched for, as
   in Ghostty's own app, since so short a text matches all over a long
   scrollback. Return searches at once.
+- **The count is shown ten times a second at most**, and not while its
+  terminal is out of view (`TerminalFind.show`): a report at once when none
+  was shown in the last 0.1 seconds, else the latest once they have gone
+  by. libghostty-spm passes on every report of its search, and each one
+  that changed the count drew the bar again, also in a tab out of view.
+  libghostty holds its own reports back: with 9,000 lines a second written
+  to a surface, each one a match, it reported a count 38 times a second, 24
+  to 32 ms apart, and with a match picked a pick with each count. So the
+  pace takes the bar from 38 changes a second to 10, not from thousands.
+  That was measured on a surface with no shell in a test, on this Mac,
+  with libghostty-spm 2.2.2026113001; what drawing the bar costs in the
+  app, with the pace or without, was not measured, and a search while
+  output pours in is still not tried there. The 0.1 seconds is a choice,
+  not a measurement. `swift test` covers the pace (`Finding`).
 - **The text searched for is the start of one line**: 1000 characters at
   most, read from the first 16,000 scalars of the first line with anything
   on it (`TerminalFind.needle`). A selection can be the whole scrollback

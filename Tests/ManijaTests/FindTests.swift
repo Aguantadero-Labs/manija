@@ -72,9 +72,10 @@ import Testing
 @MainActor
 @Suite struct Finding {
     /// A find whose actions are noted down. `pause`: how long a short
-    /// needle waits.
-    private func find(pause: TimeInterval = 60) -> (TerminalFind, () -> [String]) {
-        let find = TerminalFind(pause: pause)
+    /// needle waits. `pace`: how long the bar keeps a count; none, so each
+    /// report shows at once.
+    private func find(pause: TimeInterval = 60, pace: TimeInterval = 0) -> (TerminalFind, () -> [String]) {
+        let find = TerminalFind(pause: pause, pace: pace)
         var actions: [String] = []
         find.perform = { action in
             actions.append(action)
@@ -268,6 +269,44 @@ import Testing
         // And every Escape after it, with no search, changes nothing.
         find.report(.ended)
         #expect(!find.shown)
+    }
+
+    /// As when output with matches in it pours in: the first count shows
+    /// at once, and of those that follow only the latest, a pace later.
+    @Test func countsThatKeepComingAreShownAtAPace() async throws {
+        let (find, _) = find(pace: 0.2)
+        find.open()
+        find.type("needle")
+        find.report(.total(1))
+        #expect(find.count == "1 match")
+        for count in 2 ... 50 { find.report(.total(count)) }
+        find.report(.selected(0))
+        #expect(find.count == "1 match")
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(find.count == "1 of 50")
+        // One that waits is not shown once the search has stopped.
+        find.report(.total(51))
+        find.type("")
+        #expect(find.count == nil)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(find.total == nil)
+        // The next search's first count shows at once again.
+        find.type("hay")
+        find.report(.total(9))
+        #expect(find.count == "9 matches")
+    }
+
+    @Test func noCountIsTakenWhileTheTerminalIsOutOfView() {
+        let (find, _) = find()
+        find.open()
+        find.type("needle")
+        find.report(.total(3))
+        find.setInView(false)
+        find.report(.total(4))
+        find.report(.selected(1))
+        #expect(find.count == "3 matches")
+        find.setInView(true)
+        #expect(find.count == "2 of 4")
     }
 
     @Test func aTerminalWithNoSurfaceIsNotCountedAsSearching() {
