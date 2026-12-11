@@ -189,6 +189,55 @@ Known limits:
   arrow's.
 - The bar has no list of all its tabs. The sidebar has them.
 
+#### Find in a terminal: what was tried, and what it leaves out
+
+The find bar (`TerminalFind`, `FindBar` and `FindField` in
+`Sources/Manija/Find.swift`; its commands are in `Sources/Manija/main.swift`)
+was tried in the VM on a terminal with 120 lines of output, on a dark and a
+light theme. ⌘F opens it with the keyboard, typing marks and counts the
+matches, Return (as a key, and as the "confirm" accessibility sends),
+⇧Return, ⌘G and ⇧⌘G go through them, ⌘E searches for a word selected in
+the terminal, a text with no match says so and dims the arrows, and Escape
+or the ✕ closes it and gives the terminal the keyboard. With the keyboard
+back in the terminal and the bar still open, ⌘G moves and Escape closes it.
+Each side of a split has its own bar, and a tab left and come back to keeps
+its bar. `swift test` covers what is searched for (`FindNeedles`), the count
+(`Finding`) and a search in a real terminal (`FindingInATerminal`).
+
+Not tried in a running app: text typed with an input method that composes
+it, several lines pasted into the field, a terminal narrower than about 400
+points (the bar is 340 points wide at most and narrows with the terminal,
+its field first), and a search while output pours in.
+
+What it leaves out, and what it stands on:
+
+- **Terminals only.** A file in the viewer has no find.
+- **Plain text, whatever the case of the letters.** No regular expressions,
+  whole words or matching of case: libghostty's search has none.
+- **The marks have libghostty's colors in every theme**, black on yellow,
+  and on orange for the match picked. They read on the two themes tried. A
+  palette could give its own with `search-background`, `search-foreground`,
+  `search-selected-background` and `search-selected-foreground`, where the
+  terminal's look is made (`terminalTheme` in `Sources/Manija/Themes.swift`).
+- **⌘G and ⇧⌘G do nothing while the bar is closed.** The text last typed
+  is kept, so they could open the bar and search for it.
+- **The text is not shared.** Each terminal keeps its own, and the system's
+  find pasteboard is neither read nor written, so ⌘E in another app does
+  not carry over.
+- **Escape with the bar open does not reach the program in the terminal.**
+  It closes the bar (libghostty's own key for it), and vim or an agent gets
+  the next press.
+- **The count stands on the order of libghostty's reports**, measured on
+  libghostty-spm 2.2.2026113001: a changed text is answered with a count of
+  0, then "no match picked", then its own count. `TerminalFind.report`
+  waits for that "no match picked" before it takes a count again, so one
+  still on its way for the text before is not shown for the new one. A
+  release that stopped sending it would leave the count at the first
+  text's; `FindingInATerminal` fails first.
+- **One or two letters wait 0.3 seconds** before they are searched for, as
+  in Ghostty's own app, since so short a text matches all over a long
+  scrollback. Return searches at once.
+
 #### The viewer: not tried in a running app, and what it leaves out
 
 The Markdown and plain text viewer (`Sources/Manija/Viewer.swift`; the tab
@@ -1383,6 +1432,13 @@ in `docs/gaps.md` there.
 
 ## Decisions
 
+- **Find in a terminal is libghostty's search, not one of the app's.** It
+  runs on a thread of its own, the renderer draws the marks, and it keeps
+  up with new output. A search written here would read the scrollback on
+  the main thread, where the terminal is drawn
+  ([performance.md](performance.md)), and would be a second thing to keep
+  right. The cost is that the search has only what libghostty gives it: no
+  regular expressions, and its own colors.
 - **Too many tabs get arrows over the ends of the bar, and keep their
   width.** The other way is tabs that narrow until they all fit, as a
   browser's do. A terminal's tab is told from the others by its folder, and

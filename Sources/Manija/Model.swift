@@ -83,6 +83,8 @@ final class TerminalSession: Identifiable {
     @ObservationIgnored var focusObserver: AnyCancellable?
     /// Shows a file in the viewer; set by the space.
     @ObservationIgnored var onOpenFile: ((String) -> Void)?
+    /// Its find bar (⌘F), shown or not.
+    let find = TerminalFind()
 
     /// Its AppKit view, once SwiftUI has made it.
     @ObservationIgnored private weak var hostView: TerminalHostView?
@@ -195,6 +197,18 @@ final class TerminalSession: Identifiable {
         state.onClipboardConfirmationRequest = { [weak self] request in
             confirmClipboard(request, on: self?.hostView?.window)
         }
+        // The find bar asks libghostty's search for what is typed in it and
+        // shows what the search reports. libghostty's own keys ask for the
+        // bar too (⌘F, and ⌘E with the selection) and end the search
+        // (Escape): a request for the bar is answered a turn later, once
+        // libghostty is done with the key, since the bar searches at once.
+        find.perform = { [weak self] action in self?.state.performBindingAction(action) ?? false }
+        find.onClose = { [weak self] in self?.state.requestFocus() }
+        state.onSearch = { [weak self] event in
+            guard let find = self?.find else { return }
+            guard case .started = event else { return find.report(event) }
+            DispatchQueue.main.async { find.report(event) }
+        }
     }
 
     /// Keeps its view until another window shows it (`carried`).
@@ -241,6 +255,7 @@ final class TerminalSession: Identifiable {
     func setShown(_ shown: Bool, focus: Bool) {
         self.shown = shown
         drawIfSeen()
+        if !shown { find.giveUpKeyboard() }
         if let view = hostView {
             // Hiding the first responder has AppKit hand the keyboard to
             // whichever view is next; give it up first instead.

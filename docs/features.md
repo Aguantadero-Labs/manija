@@ -38,6 +38,23 @@ What is in the code today:
   scrolled into view when it changes, so a new tab, the next or previous
   one (⌘} and ⌘{), or one picked in the sidebar or the search is never left
   out of sight, and it stays in view when its title makes it wider.
+- Find in a terminal (⌘F, or Edit > Find…): a bar over the top right corner
+  of the terminal with the keyboard, with one line to type in. It searches
+  that terminal's screen and scrollback as you type, whatever the case of
+  the letters, marks every match on the terminal, and says how many there
+  are: "17 matches", "3 of 17" once one is picked, or "No matches". Return,
+  ⌘G or the bar's up arrow goes to the next match, from the newest up;
+  ⇧Return, ⇧⌘G or the down arrow goes back down; past the last, both go
+  round to the first. ⌘E (Use Selection for Find) searches for what is
+  selected in the terminal. Escape or the bar's ✕ closes it: the marks go,
+  the terminal takes the keyboard back and stays where the search left it.
+  ⌘F while it is open selects its text, to type over. Each terminal has its
+  own bar and keeps what was last typed in it. Of a text pasted in, only its
+  first line is kept, with a tab as a blank; blanks at the ends are searched
+  for as typed. The searching is libghostty's own, on a thread of its own,
+  and new output is searched as it comes (`TerminalFind` in
+  `Sources/Manija/Find.swift`). One or two letters wait a third of a second
+  for more typing before they are searched for; Return searches at once.
 - A link in a terminal, an agent's conversation included, opens with a
   click while Command is held (Command and Shift while the program there
   takes the mouse for itself, as Claude Code does on its full screen):

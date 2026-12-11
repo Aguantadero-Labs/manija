@@ -147,6 +147,9 @@ read-only.
 
 - **libghostty inside.** Every terminal runs on libghostty, inside a native
   macOS app.
+- **Find what scrolled by.** ⌘F searches a terminal's screen and scrollback
+  as you type, marks every match and counts them. Return goes up through
+  them, ⇧Return back down.
 - **Nothing pasted behind your back.** Manija asks before a paste that could
   run commands. Programs can't read your clipboard, and a setting makes them
   ask before changing it.
