@@ -16,6 +16,35 @@ import Testing
     }
 }
 
+/// Which scroll bars the app asks AppKit for, by the choice in System
+/// Settings.
+@Suite struct ScrollBarChoices {
+    @Test(arguments: [nil, "Automatic", "WhenScrolling", "something newer"] as [String?])
+    func liesOverTheContentUnlessToldOtherwise(setting: String?) {
+        #expect(ScrollBars.choice(over: setting) == "WhenScrolling")
+    }
+
+    @Test func leavesAlwaysAlone() {
+        #expect(ScrollBars.choice(over: "Always") == nil)
+    }
+
+    /// The choice is read back as the setting, and what else the app was
+    /// launched with is still there.
+    @Test func goesAmongTheLaunchArguments() {
+        let defaults = UserDefaults.standard
+        let other = "scrollBarsTestArgument"
+        var arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        arguments[other] = "kept"
+        defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+        let before = defaults.string(forKey: ScrollBars.key)
+
+        ScrollBars.choose(defaults)
+
+        #expect(defaults.string(forKey: ScrollBars.key) == (before == "Always" ? "Always" : "WhenScrolling"))
+        #expect(defaults.string(forKey: other) == "kept")
+    }
+}
+
 /// The arrows over the ends of the tab bar: which tab each brings into
 /// view, and that a press on one is not a press on the tab under it.
 @MainActor

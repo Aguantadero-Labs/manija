@@ -2205,6 +2205,26 @@ in `docs/gaps.md` there.
   resize the window. The Spaces row under the title, the headers of
   terminals and files, and the empty parts of the panels do not: they are
   content.
+- **Scroll bars lie over the content, with no track, unless System Settings
+  says Always.** macOS draws a scroll bar one of two ways: over the content,
+  showing while it scrolls, or in a track beside it, there all the time.
+  Left on Automatic (System Settings > Appearance, Show scroll bars) it is
+  the track whenever a mouse is connected: a strip in the system's grey,
+  square at both ends, down the edge of the sidebar and of the right panel,
+  which took room from the rows and looked like nothing else in the window.
+  Since 2026-12-13, on request, the app asks AppKit for the first kind
+  (`ScrollBars` in `Sources/Manija/Support.swift`): at launch it puts
+  `AppleShowScrollBars` among the defaults of the launch arguments, which
+  are read before the person's own and are never saved. It holds for every
+  scroll view of the app, so for the viewer's pages, the search, Settings
+  and the update window as well. Always is left as it is: someone who chose
+  to see scroll bars all the time keeps them, track and all. The other ways
+  were to set the kind on each scroll view, which SwiftUI gives no way to
+  do; to save the setting in the app's own defaults, where it would outlive
+  the code; and to draw the bars here. The choice is read once, at launch:
+  one changed in System Settings while the app runs is taken up when the
+  app is next opened. Checked in the VM, whose pointer is a mouse, with the
+  sidebar's list; not with a mouse connected to a Mac.
 - **A window's title belongs to the window** and is saved with it, like its
   theme. It replaces the app's name in the brand row and, in the Window menu
   and Mission Control, the "space — app" name as a whole. Emptying it gives

@@ -42,6 +42,37 @@ enum TitleBarDoubleClick: Equatable {
     }
 }
 
+/// Which scroll bars the app's lists and pages get. macOS has two kinds: one
+/// that lies over the content, with nothing behind it, and shows while it
+/// scrolls; and one in a track of its own beside the content, there all the
+/// time. Which one is the person's choice in System Settings > Appearance
+/// (Show scroll bars), and left on Automatic it is the track whenever a
+/// mouse is connected. The track is a strip in the system's grey, square at
+/// both ends, down the edge of a pane that is otherwise the theme's. So the
+/// app asks for the first kind, unless the person chose Always.
+enum ScrollBars {
+    /// The setting, in the defaults macOS keeps for every app.
+    static let key = "AppleShowScrollBars"
+
+    /// What AppKit is told in place of `setting`, or nil to leave it.
+    /// `setting`: Automatic, WhenScrolling or Always; nothing until it is
+    /// changed, which is Automatic.
+    static func choice(over setting: String?) -> String? {
+        setting == "Always" ? nil : "WhenScrolling"
+    }
+
+    /// Run at launch, before any view is made: AppKit keeps what it first
+    /// reads. The choice goes among the defaults of the launch arguments,
+    /// which are read before the person's own and are never saved, so
+    /// nothing is written to anyone's settings.
+    static func choose(_ defaults: UserDefaults = .standard) {
+        guard let choice = choice(over: defaults.string(forKey: key)) else { return }
+        var arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        arguments[key] = choice
+        defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+    }
+}
+
 func isDirectory(_ path: String) -> Bool {
     var directory: ObjCBool = false
     return FileManager.default.fileExists(atPath: path, isDirectory: &directory) && directory.boolValue
