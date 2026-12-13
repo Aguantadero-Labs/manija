@@ -112,15 +112,22 @@ What is in the code today:
   agent in the window, the ones that need
   you first: failed, asking, done, working, idle, the latest to change on top
   of each. The order holds still while
-  the pointer is over the list. A row is three lines: the terminal's title,
+  the pointer is over the list. A row is two lines: the terminal's title,
   the same one its tab and the sidebar show (what the agent says it is doing,
   when it titles its terminal; "Terminal" until a title is set), with the
-  status beside it; the folder, after a folder icon or, in a git worktree, a
-  branch icon (its tooltip names the repository), and selectable to be
-  copied while a plain click still picks the row; and badges, each an icon
-  and a word, for the space, the agent, its mode and its model. The agent's icon is the
-  mark of the company or project behind it, in the badge's own tone; Crush,
-  the one without a mark, keeps the sparkles symbol. Under a Claude Code, Codex, OpenCode or Pi
+  status beside it; then the space, its emoji and its name, and at the other
+  end, a tone down, the agent and its mode. The agent is the mark of the
+  company or project behind it with its model and effort after it
+  ("Fable 5.2 · xhigh"); its name stands in until the model is known, and
+  goes before the model for Crush, the one without a mark, which keeps the
+  sparkles symbol. When the line does not fit the panel, the space gives up
+  its name and keeps its emoji; narrower still, the mode keeps only its icon,
+  and the model drops fast mode or ultracode, then its effort, then its name.
+  The row of the terminal in front has a third line, its folder, after a
+  folder icon or, in a git worktree, a branch icon (its tooltip names the
+  repository). A click on that icon opens the folder in Finder, and the path
+  can be selected to be copied while a plain click still picks the row. The
+  other rows give their folder in their tooltip. Under a Claude Code, Codex, OpenCode or Pi
   agent are the sub-agents it has running; a click on one has the agent show
   it in its terminal (Pi has no view of them, so its terminal is shown), and
   a click on the agent brings its main conversation back. Under a Claude
@@ -250,11 +257,10 @@ What is in the code today:
   agent's rules are an entry in `ModeSpec.all` (`Sources/Manija/Modes.swift`);
   an agent without one shows no mode. The badge's icon follows what the mode
   comes to (plans, asks, edits, acts on its own, unrestricted).
-- The agent's model and effort as one badge in its row of the Agents tab
+- The agent's model and effort after its mark in its row of the Agents tab
   ("Opus 5.5 · high"), with "fast" or "ultracode" after them when Claude
-  Code's fast mode or ultracode is on. It sits on the badges' line when it
-  fits, else on a line of its own under them, and its tooltip gives the
-  model as the agent names it. Claude Code's comes from the last answer in
+  Code's fast mode or ultracode is on. Its tooltip gives the agent's name
+  and the model as the agent names it. Claude Code's comes from the last answer in
   its conversation, Codex's from the settings in its rollout, Pi's and
   OpenCode's from their screens, and before the first answer from the
   options it was started with. Each agent's is an entry in `ModelSpec.all`

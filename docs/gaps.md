@@ -1241,20 +1241,30 @@ no badge, with no error. What follows from this:
 - **The record names are Claude Code 2.1.334's** (`pr-link`, `gitOperation`,
   `bashEditDiff`, `structuredPatch`). They are not documented and can change
   in any release; one renamed lists nothing of its kind, with no error.
-- **The agent row was seen in two themes and two widths only.** The row
-  (`AgentRow` in `Sources/Manija/Views.swift`) is the terminal's title and
-  the status, the folder, and badges for space, agent and mode
-  (`AgentBadge` in `Sources/Manija/Agents.swift`). The screenshots show it in
-  Dark and Light as they were before they were made black and white, in a
-  panel 330 and 480 points wide. Those two as they are now and the other
-  twenty-two themes, and how the badges give way in a panel narrower than that (the
-  space's name cut first, then the agent's, the mode never), were not
-  looked at. The model badge has been seen on the badges' line ("Opus 5.5 ·
-  high", in a dark theme, a panel 400 points wide); on the line of its own
-  it moves to when that line is full (`ViewThatFits`), it has not.
+- **The agent row in two lines was drawn, and run in the app once by
+  hand.** The row (`AgentRowView` in `Sources/Manija/AgentRow.swift`) was
+  laid out off screen from made-up agents and looked at
+  (`AgentRows.pictures`, [building.md](building.md)): in all twenty-four
+  themes in a panel 400 points wide, and in Cyan Dark and Light at 340 and
+  270 as well, where its second line gives way (`AgentRowFacts.lines`,
+  which `swift test` holds to its order). It was then run in a debug build
+  on one Mac and found to work; what was tried there was not written down.
+  So these may not have been: the click on the folder's icon for a folder
+  that is a package, or one that is gone (`Opening.open` selects the first
+  in Finder and does nothing for the second); a panel too narrow for the
+  second line; and the tooltips. It has not been through the VM. Its cost
+  was not measured either
+  ([performance.md](performance.md)): a row whose second line does not fit
+  is measured against up to six ways to write it (`ViewThatFits`), where it
+  was two.
+- **Only the row in front shows its folder.** The others give it in their
+  tooltip, where it can be neither copied nor opened: click the row first.
+  A row's menu with Copy Path and Open in Finder would reach it without
+  that; `AgentRowView` is where it would go.
 - **An agent that does not title its terminal has a row led by whatever the
   title is**: the shell's title (often the folder or the command), or
-  "Terminal" when nothing set one. Which agent it is is still in its badge.
+  "Terminal" when nothing set one. Which agent it is is still in its mark, on
+  the row's second line.
 - **An agent's title can carry its own mark** (Claude Code's "✳", a spinner
   frame while it works), which then sits beside the row's status icon. It is
   shown as the tab shows it, not stripped.
@@ -1803,11 +1813,35 @@ in `docs/gaps.md` there.
   Ten Claude Code agents all said "Claude Code" first, and what tells them
   apart is what each is doing. The title is `TerminalSession.tabTitle`
   (`Sources/Manija/Model.swift`), the one rule the tab bar, the sidebar and
-  the row share, so the three cannot disagree. The name moved to a badge.
+  the row share, so the three cannot disagree. The name moved to a badge,
+  and from there to the agent's mark (below).
+- **An agent's row is two lines, and only the row in front shows its
+  folder.** It was four in a panel at its usual width: the title, the
+  folder, three badges and the model, seven facts of one weight in a block
+  a hundred points tall for each agent. Now the title and the status are
+  followed by one line, the space at its start and, a tone down at its end,
+  the agent's mark with its model and its mode. The agent's name went: the
+  mark says which agent it is, and on ten Claude Code agents the name said
+  the same thing ten times. It is still shown before a model is known and
+  for an agent with no mark, and it is in the tooltip. The folder went to a
+  third line on the row in front, the one most likely to be copied or
+  opened, and to the tooltip on the others. The other layout tried kept
+  every fact on three lines (the space and the folder, then the agent and
+  its mode); two lines were picked over it, with the folder given up. When
+  the second line does not fit, the space gives up its name before anything
+  after it gives up a word: its emoji still says which space it is, and the
+  sidebar has the name. The lines are as far apart as they were (9 points),
+  so the Processes rows, spaced the same, still match.
+- **The folder's icon opens the folder, and the path beside it does not.**
+  A click on the path picks the row and a drag selects it, so the icon is
+  the one place a click can mean "open" without taking either away. It goes
+  through `Opening.open`, as every path an agent names does: the folder is
+  the one the agent says it works in, and one that is a package (an app, a
+  project) is selected in Finder, not opened.
 - **The agent's badge shows the mark of the company or project behind it,
   in one colour.** It replaced one "sparkles" symbol for every agent, which
   told none apart at a glance. The marks are vector path data in
-  `Sources/Manija/AgentLogos.swift`, drawn in the badge's muted tone, so
+  `Sources/Manija/AgentLogos.swift`, drawn in the badge's own tone, so
   colour is still kept for the status; the usage card shows the same marks.
   They are the vendors' marks rather than each command line tool's own (the
   OpenAI knot for Codex, Gemini's star for Gemini CLI): those are the ones

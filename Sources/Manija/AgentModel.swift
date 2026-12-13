@@ -23,6 +23,11 @@ struct AgentModel: Equatable {
         return parts.joined(separator: " · ")
     }
 
+    /// The same without fast mode or ultracode: "Opus 5.5 · high".
+    var short: String {
+        [model.map(Self.display), effort].compactMap { $0 }.joined(separator: " · ")
+    }
+
     /// What its badge says on hover, with the model as the agent names it.
     var help: String {
         var parts = [model.map { "Model: \($0)" }, effort.map { "effort \($0)" }].compactMap { $0 }
