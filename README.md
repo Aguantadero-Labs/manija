@@ -62,9 +62,10 @@ want to know at a glance which one needs them.
 
 The Agents tab lists every coding agent in the window, sorted by who needs
 you most: failed, asking, done, working, in background, idle. Each row shows what the agent
-is up to, its status and its folder, with badges for its space, the agent,
-its mode (plan, manual, auto) and the model it answers with and its effort
-("Opus 5.5 · high"). Sub-agents show up under their parent; click
+is up to and its status, then its space and, after the agent's mark, the
+model it answers with, its effort ("Opus 5.5 · high") and its mode (plan,
+manual, auto). The row in front adds its folder: click the folder's icon to
+open it in Finder. Sub-agents show up under their parent; click
 one and Claude Code, Codex or OpenCode opens it in its terminal. What Claude
 Code or Codex left running in the background, a monitor or a command, is
 listed there too: while one runs, the agent is "in background" rather than

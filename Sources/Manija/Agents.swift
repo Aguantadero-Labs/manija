@@ -458,7 +458,10 @@ struct AgentBadge: View {
     var emoji = ""
     var agent: Agent?
     let symbol: String
+    /// Empty for the icon alone.
     let text: String
+    /// A tone down, for what is read after the rest.
+    var quiet = false
 
     var body: some View {
         HStack(spacing: 4) {
@@ -466,17 +469,19 @@ struct AgentBadge: View {
                 Text(emoji).font(.system(size: 11))
             } else if let agent, AgentLogo.mark(for: agent) != nil {
                 AgentIcon(agent: agent, size: 11)
-                    .foregroundStyle(theme.muted)
+                    .foregroundStyle(quiet ? theme.dim : theme.muted)
             } else {
                 Image(systemName: symbol)
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(theme.dim)
             }
-            Text(text)
-                .font(.system(size: 11.5))
-                .foregroundStyle(theme.muted)
-                .lineLimit(1)
-                .truncationMode(.tail)
+            if !text.isEmpty {
+                Text(text)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(quiet ? theme.dim : theme.muted)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
         }
     }
 }

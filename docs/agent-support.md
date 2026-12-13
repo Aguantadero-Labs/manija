@@ -77,8 +77,8 @@ you, working, done, in background, idle.
 
 ## Model
 
-The model the agent answers with and its effort, as one badge in its row
-("Opus 5.5 · high"), with "fast" or "ultracode" after them when on. A Claude
+The model the agent answers with and its effort, after the agent's mark in
+its row ("Opus 5.5 · high"), with "fast" or "ultracode" after them when on. A Claude
 model is named as people say it; any other as the agent names it, which the
 tooltip always gives. Before the agent has said anything, the options it was
 started with are shown, if any.
