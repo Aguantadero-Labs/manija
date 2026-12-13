@@ -218,6 +218,10 @@ What is in the code today:
   another theme at random, dark or light like the window it was opened from
   (Settings, "Randomize new window theme", on by default); off, it takes
   that window's theme.
+- Scroll bars lie over the lists and pages and show while they scroll, with
+  no track of their own, with a mouse connected too. With "Show scroll bars"
+  set to Always in System Settings > Appearance they stay in their track, as
+  in any other app.
 - Windows, spaces, tab layouts, themes and each terminal's folder are saved
   to `~/Library/Application Support/Manija/state.json` when the app goes to the
   background and when it quits, and reopened at launch. A restored terminal is

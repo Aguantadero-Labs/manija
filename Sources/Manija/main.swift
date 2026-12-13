@@ -695,6 +695,8 @@ final class MoveSpaceBarMenu: NSMenu, NSMenuDelegate {
 
 MainActor.assumeIsolated {
     AgentResume.forgetLaunchingAgent()
+    // Before AppKit reads which scroll bars to draw.
+    ScrollBars.choose()
     let app = NSApplication.shared
     // Before anything reads a setting.
     Settings.migrate()
