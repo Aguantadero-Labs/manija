@@ -159,9 +159,10 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer MANIJA_BENCH=1 swift te
 
 `Tests/ManijaTests/AgentRowTests.swift` draws the Agents tab to pictures, to
 look at a change to its rows without running the app: made-up agents, in a
-panel 400, 340 and 270 points wide, one PNG a theme (`agents-<theme>.png`)
-in the folder named. `MANIJA_AGENTS_THEMES=cyan-dark,light` draws only
-those. Nothing is shown on screen.
+panel 400, 340, 270 and 200 points wide, one PNG a theme
+(`agents-<theme>.png`) in the folder named, which is made if it is not
+there. `MANIJA_AGENTS_THEMES=cyan-dark,light` draws only those. Nothing is
+shown on screen.
 
 ```sh
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer MANIJA_AGENTS_PICTURE=/tmp/agents swift test --filter AgentRows
