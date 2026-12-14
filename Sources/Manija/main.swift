@@ -244,7 +244,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         // Leeway to fire with the system's other wakeups rather than on its own.
         agentTimer?.tolerance = 0.1
+        followOption()
     }
+
+    // MARK: The Option key
+
+    /// Follows Option going down and up, in whichever of the app's windows
+    /// has the keyboard: a folder's mark under the pointer is a terminal's
+    /// meanwhile (`OptionKey`). Heard only when a modifier key changes.
+    private func followOption() {
+        optionMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
+            OptionKey.shared.follow(event.modifierFlags)
+            return event
+        }
+    }
+
+    private var optionMonitor: Any?
+
+    /// Option may have gone down, or up, while another app had the keyboard.
+    func applicationDidBecomeActive(_: Notification) { OptionKey.shared.follow(NSEvent.modifierFlags) }
 
     // MARK: Agents
 
@@ -349,7 +367,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         ConfigFiles.removeOwn()
     }
     /// Also when the app goes to the background, so a crash loses little.
-    func applicationDidResignActive(_: Notification) { save(waiting: false) }
+    /// Option let go from then on is not heard of here.
+    func applicationDidResignActive(_: Notification) {
+        save(waiting: false)
+        OptionKey.shared.follow([])
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool { true }
 

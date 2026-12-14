@@ -65,7 +65,9 @@ you most: failed, asking, done, working, in background, idle. Each row shows wha
 is up to and its status, then its space and, after the agent's mark, the
 model it answers with, its effort ("Opus 5.5 · high") and its mode (plan,
 manual, auto). The row in front adds its folder: click the folder's icon to
-open it in Finder. Sub-agents show up under their parent; click
+open it in Finder, or hold Option, which turns it into a terminal icon, and
+click for a new terminal there, beside the one you're in. Sub-agents show up
+under their parent; click
 one and Claude Code, Codex or OpenCode opens it in its terminal. What Claude
 Code or Codex left running in the background, a monitor or a command, is
 listed there too: while one runs, the agent is "in background" rather than
@@ -129,7 +131,8 @@ pointed at: pull requests, published artifacts, files and folders it named
 in its answers (a PDF its script made, say), changed files, links, and files
 it read. Code it changed in your repo is left to the Git tab, but docs,
 images and reports stay. Click a link to open it, a file to open it, or the
-folder button to show it in Finder. Click a heading to fold its section.
+folder button to show it in Finder (Option-click it for a terminal in that
+folder). Click a heading to fold its section.
 Claude Code for now.
 
 A Markdown or text file the agent wrote opens beside its terminal, drawn as
@@ -141,7 +144,8 @@ writing it. Click it in Outputs, or Command-click its path in a terminal.
 The Git tab shows the repo of the terminal you're in: branch, ahead and
 behind, staged and changed files with line counts. Click a file to see its
 diff. If the agent there changed other repos too, pick them from the
-header. The folder button on hover opens the repo in Finder. Pull requests
+header. The folder button on hover opens the repo in Finder, or with Option
+held a terminal in it. Pull requests
 the agent opened or mentioned for that repo show under the header. It's
 read-only.
 

@@ -78,6 +78,17 @@ func isDirectory(_ path: String) -> Bool {
     return FileManager.default.fileExists(atPath: path, isDirectory: &directory) && directory.boolValue
 }
 
+/// The folder at `path`, or the nearest one above it that is there: a
+/// file's own folder, and for a path that is gone the first folder up that
+/// is left. Nil for a path that does not start at the root.
+func nearestFolder(to path: String) -> String? {
+    // As written: made standard, `/private/tmp` would come back as `/tmp`.
+    var folder = path
+    guard folder.hasPrefix("/") else { return nil }
+    while folder != "/", !isDirectory(folder) { folder = (folder as NSString).deletingLastPathComponent }
+    return folder
+}
+
 /// The home folder, read once: paths are shortened with it on every redraw.
 let homeFolder = NSHomeDirectory()
 

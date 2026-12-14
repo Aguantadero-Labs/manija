@@ -117,7 +117,7 @@ struct AgentRowView: View {
                 // The path can be selected to be copied, and its icon opens it.
                 if active {
                     HStack(spacing: 4) {
-                        AgentFolderButton(folder: facts.folder, worktreeOf: facts.worktreeOf)
+                        AgentFolderButton(folder: facts.folder, worktreeOf: facts.worktreeOf, rowHovered: hovered)
                         SelectableLabel(text: shortPath(facts.folder), color: theme.muted, click: select)
                     }
                 }
@@ -156,22 +156,33 @@ struct AgentRowView: View {
 }
 
 /// The icon before an agent's folder, a branch for a git worktree. A click
-/// on it, and not on the path beside it, opens the folder in Finder.
+/// on it, and not on the path beside it, opens the folder in Finder; with
+/// Option held, a terminal there instead (`TerminalOpener`), and while
+/// Option is down with the pointer on its row the icon is a terminal's.
 private struct AgentFolderButton: View {
     @Environment(\.theme) private var theme
+    @Environment(\.openTerminal) private var openTerminal
     let folder: String
     let worktreeOf: String?
+    /// The pointer is on its row: only then does it follow the Option key
+    /// (`OptionKey`), which is not read otherwise.
+    let rowHovered: Bool
     @State private var hovered = false
 
     var body: some View {
         // `Opening`, as for any path an agent names: a folder that is a
         // package (an app, a project) is selected in Finder, not opened, and
         // so is a file, which a terminal can report as its folder.
-        Button { Opening.openFolder(folder) } label: {
-            Image(systemName: worktreeOf == nil ? "folder" : "arrow.triangle.branch")
+        Button {
+            if TerminalOpener.asked { openTerminal(folder) } else { Opening.openFolder(folder) }
+        } label: {
+            Image(systemName: rowHovered && OptionKey.shared.held ? TerminalOpener.symbol
+                : worktreeOf == nil ? "folder" : "arrow.triangle.branch")
                 .font(.system(size: 9.5, weight: .medium))
                 .foregroundStyle(hovered ? theme.foreground : theme.dim)
                 .frame(width: 12)
+                // Short of the path beside it by a point.
+                .markHighlight(hovered, diameter: 18, in: theme)
                 // Easier to hit than the icon, in the room around it and
                 // short of the path beside it.
                 .padding(EdgeInsets(top: 5, leading: 5, bottom: 5, trailing: 2))
@@ -180,7 +191,8 @@ private struct AgentFolderButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .help((worktreeOf.map { "Git worktree of \(shortPath($0))" } ?? "Folder") + " · click to open it in Finder")
+        .onChange(of: rowHovered) { if rowHovered { OptionKey.shared.look() } }
+        .help((worktreeOf.map { "Git worktree of \(shortPath($0))" } ?? "Folder") + " · click to open it in Finder\n\(TerminalOpener.hint)")
         .accessibilityLabel("Open folder in Finder")
     }
 }

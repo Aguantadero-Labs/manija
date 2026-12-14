@@ -107,6 +107,30 @@ import Testing
         }
     }
 
+    /// Where a terminal opens for what a folder's icon stands for: the
+    /// folder, a file's folder, and for what is gone the nearest folder
+    /// still there.
+    @Test func aTerminalOpensInTheNearestFolder() throws {
+        try Scratch.folder { folder in
+            try FileManager.default.createDirectory(atPath: folder + "/docs/Thing.app/Contents", withIntermediateDirectories: true)
+            Scratch.write("x", to: folder + "/docs/plan.md")
+            #expect(nearestFolder(to: folder + "/docs") == folder + "/docs")
+            #expect(nearestFolder(to: folder + "/docs/plan.md") == folder + "/docs")
+            #expect(nearestFolder(to: folder + "/docs/gone/deeper/report.pdf") == folder + "/docs")
+            // A file taken for a folder, as a terminal can report its own to be.
+            #expect(nearestFolder(to: folder + "/docs/plan.md/under") == folder + "/docs")
+            // An app is a folder to a shell, and nothing runs by being in it.
+            #expect(nearestFolder(to: folder + "/docs/Thing.app") == folder + "/docs/Thing.app")
+            try FileManager.default.createSymbolicLink(atPath: folder + "/link", withDestinationPath: folder + "/docs")
+            #expect(nearestFolder(to: folder + "/link") == folder + "/link")
+            #expect(nearestFolder(to: "/") == "/")
+            #expect(nearestFolder(to: "/manija-none-\(UUID().uuidString)/a/b") == "/")
+            // No place: a path from nowhere in particular.
+            #expect(nearestFolder(to: "docs/plan.md") == nil)
+            #expect(nearestFolder(to: "") == nil)
+        }
+    }
+
     @Test func readingAFile() {
         Scratch.folder { folder in
             Scratch.write("one\ntwo\nthree\n", to: folder + "/a.txt")
@@ -820,6 +844,70 @@ import Testing
         #expect(space.split(.vertical))
         space.openFile("/a/last.md")
         #expect(space.tabs.map { shape($0.root) } == ["(H (V T T) T)", "F", "(H F F)", "F", "T"])
+    }
+
+    /// A terminal opened in a folder goes where a file would, with the
+    /// keyboard: on the right of a tab not split across, the whole height
+    /// of it, else in a new tab after it.
+    @Test func aTerminalOpensInAFolderWhereAFileWould() throws {
+        try Scratch.folder { folder in
+            try FileManager.default.createDirectory(atPath: folder + "/docs", withIntermediateDirectories: true)
+            Scratch.write("# Plan\n", to: folder + "/docs/plan.md")
+            let space = space()
+            space.newTab()
+            let first = try #require(space.tabs.first)
+            space.selectTab(first.id)
+            let terminal = try #require(space.activeTerminal)
+            first.shares.horizontal = 0.7
+
+            let beside = try #require(space.openTerminal(in: folder))
+            #expect(space.tabs.map { shape($0.root) } == ["(H T T)", "T"])
+            #expect(first.terminals.map(\.id) == [terminal.id, beside.id])
+            #expect(first.shares[.horizontal] == 0.5)
+            #expect(space.activeTerminal === beside)
+            #expect(space.panelTerminal === beside)
+            #expect(beside.cwd == folder)
+
+            // No room on the right now: a tab of its own after this one, in
+            // the folder of the file it was asked for.
+            let own = try #require(space.openTerminal(in: folder + "/docs/plan.md"))
+            #expect(space.tabs.map { shape($0.root) } == ["(H T T)", "T", "T"])
+            #expect(space.activeTab === space.tabs[1])
+            #expect(space.activeTerminal === own)
+            #expect(own.cwd == folder + "/docs")
+
+            // Beside that one, and for what is gone the nearest folder left.
+            let third = try #require(space.openTerminal(in: folder + "/gone/report.pdf"))
+            #expect(space.tabs.map { shape($0.root) } == ["(H T T)", "(H T T)", "T"])
+            #expect(third.cwd == folder)
+
+            // Beside two one over the other: the whole height. Beside a file: a new tab.
+            space.selectTab(try #require(space.tabs.last).id)
+            #expect(space.split(.vertical))
+            space.openTerminal(in: folder)
+            #expect(space.tabs.map { shape($0.root) } == ["(H T T)", "(H T T)", "(H (V T T) T)"])
+            space.newTab()
+            space.openFile(folder + "/docs/plan.md")
+            space.openTerminal(in: folder)
+            #expect(space.tabs.map { shape($0.root) } == ["(H T T)", "(H T T)", "(H (V T T) T)", "(H T F)", "T"])
+
+            // A path that names no place opens nothing.
+            #expect(space.openTerminal(in: "docs") == nil)
+            #expect(space.tabs.count == 5)
+        }
+    }
+
+    /// What a folder's mark follows to show a terminal's: Option down,
+    /// whatever else is held with it.
+    @Test func theOptionKeyIsFollowed() {
+        let key = OptionKey()
+        #expect(!key.held)
+        key.follow([.option])
+        #expect(key.held)
+        key.follow([.option, .shift])
+        #expect(key.held)
+        key.follow([.command])
+        #expect(!key.held)
     }
 
     /// A file's place splits as a terminal's does, once each way, for a

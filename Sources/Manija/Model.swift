@@ -1287,15 +1287,36 @@ final class Space: Identifiable {
         // Open in another space, or another window: shown there.
         if let viewer = showOpenFile?(path) { return viewer }
         let viewer = FileViewer(path: path, folder: activeTerminal?.cwd ?? activeViewer?.folder, origin: panelTerminal?.id)
-        if let tab = activeTab, !tab.root.splits(.horizontal) {
-            tab.shares[.horizontal] = 0.5
-            tab.root = .split(.horizontal, tab.root, .viewer(viewer))
-        } else {
-            let index = tabs.firstIndex { $0.id == activeTabID }.map { $0 + 1 } ?? tabs.count
-            tabs.insert(Tab(root: .viewer(viewer)), at: index)
-        }
+        place(.viewer(viewer))
         select(viewer.id)
         return viewer
+    }
+
+    /// Opens a terminal where `path` is, with the keyboard, in the place a
+    /// file opens in (`openFile`): in the folder itself, in a file's folder,
+    /// or for what is gone in the nearest folder still there
+    /// (`nearestFolder`). Nil, and nothing opened, for a path that names no
+    /// place.
+    @discardableResult
+    func openTerminal(in path: String) -> TerminalSession? {
+        guard let folder = nearestFolder(to: path) else { return nil }
+        let terminal = makeTerminal(in: folder)
+        place(.leaf(terminal))
+        select(terminal.id)
+        return terminal
+    }
+
+    /// Puts a file, or a terminal opened in a folder, on the right of the
+    /// tab in front, the whole height of it, when that tab is not split
+    /// across yet, else in a new tab after it.
+    private func place(_ node: PaneNode) {
+        if let tab = activeTab, !tab.root.splits(.horizontal) {
+            tab.shares[.horizontal] = 0.5
+            tab.root = .split(.horizontal, tab.root, node)
+        } else {
+            let index = tabs.firstIndex { $0.id == activeTabID }.map { $0 + 1 } ?? tabs.count
+            tabs.insert(Tab(root: node), at: index)
+        }
     }
 
     /// Takes in a terminal from another space of the window, as a new tab
