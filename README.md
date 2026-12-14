@@ -18,7 +18,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="https://manija.sh/img/hero-light.png">
-  <img src="https://manija.sh/img/hero-dark.png" alt="A Manija window: three spaces in the sidebar, split terminals in the middle, and the Agents panel on the right listing Claude Code agents that are working, waiting and done, with their sub-agents and a usage card at the bottom">
+  <img src="https://manija.sh/img/hero-dark.png" alt="A Manija window: three spaces in the sidebar, split terminals in the middle, and the Agents panel on the right listing Claude Code agents that are working, waiting and done, with sub-agents, a command one left running in the background, and a usage card at the bottom">
 </picture>
 
 <p align="center"><a href="https://manija.sh/img/demo.mp4">Watch four agents at work in one window</a> (half a minute, at twice the speed)</p>
@@ -58,7 +58,7 @@ want to know at a glance which one needs them.
 
 ## Agents
 
-<img src="https://manija.sh/img/agents.png" width="478" alt="The Agents tab: four Claude Code agents, one waiting for you, one done and two working, each row led by what the agent is doing, with its folder and badges for its space, the agent, its mode (manual, auto, plan) and its model and effort ("Haiku 5.5 · medium"), and sub-agents listed under the two that are working">
+<img src="https://manija.sh/img/agents.png" width="478" alt="The Agents tab: four Claude Code agents, one waiting for you, one done and two working, each in a row of two lines: what it is doing and its state, then its space, its model and effort (&quot;Haiku 5.5 · medium&quot;) and its mode (manual, auto, plan). The selected one also shows its folder, the one done has a test runner it left running in the background, and one of the two working lists its sub-agents">
 
 The Agents tab lists every coding agent in the window, sorted by who needs
 you most: failed, asking, done, working, in background, idle. Each row shows what the agent
@@ -124,7 +124,7 @@ The Processes tab lists everything else running in the window's terminals,
 with its command line and how long it's been going. Click one to jump to its
 terminal.
 
-![A Manija window with the Outputs tab open in the right panel: two pull requests, an artifact, a Markdown file the agent wrote, three links it fetched or named, and a Code line saying it changed three files in the storefront repository](https://manija.sh/img/outputs.png)
+![A Manija window with the Outputs tab open in the right panel: two pull requests, an artifact, the two files the agent named in its answer, three links it fetched or named, and a Code line saying it changed three files in the storefront repository](https://manija.sh/img/outputs.png)
 
 The Outputs tab shows what the agent in the terminal you're in has made and
 pointed at: pull requests, published artifacts, files and folders it named
