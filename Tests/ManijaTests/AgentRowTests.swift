@@ -38,6 +38,15 @@ import Testing
         #expect(facts(.claudeCode, model: AgentModel(effort: "high")).lines.first?.agent == "Claude Code · high")
     }
 
+    /// Ultracode switched on before the first answer is all that is known
+    /// of the model: with it dropped, the name is not left with a dot after it.
+    @Test func aModelThatIsUltracodeAloneLeavesTheNameWhole() {
+        for agent in [Agent.claudeCode, .crush] {
+            let said = facts(agent, model: AgentModel(ultracode: true)).lines.map(\.agent)
+            #expect(said == ["\(agent.name) · ultracode", "\(agent.name) · ultracode", agent.name, ""])
+        }
+    }
+
     @Test func anAgentWithNoMarkKeepsItsName() {
         #expect(AgentLogo.mark(for: .crush) == nil)
         let lines = facts(.crush, model: AgentModel(model: "gpt-6-luna", effort: "high")).lines

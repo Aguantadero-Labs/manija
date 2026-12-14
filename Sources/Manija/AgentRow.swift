@@ -45,7 +45,9 @@ extension AgentRowFacts {
         // The agent's name stands in for a model not known yet, and goes
         // before one for an agent with no mark to tell it by.
         let name = agent.flatMap { AgentLogo.mark(for: $0) == nil || model?.model == nil ? $0.name : nil }
-        let said = { (model: String?) in [name, model].compactMap { $0 }.joined(separator: " · ") }
+        // A model can be ultracode alone, switched on before the first
+        // answer: without it nothing is left to say after the name.
+        let said = { (model: String?) in [name, model].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ") }
         let word = mode?.label ?? ""
         let kept = mode?.kind == .other ? word : ""
         let full = said(model?.label)
