@@ -5,6 +5,14 @@ heading for the release notes and for the update window, so each item is one
 line of plain text. [docs/releasing.md](docs/releasing.md) says when it is
 written.
 
+## 0.1.9-alpha
+
+- An agent's row in the Agents tab is two lines: what it is doing and its status, then its space and, after the agent's mark, its model, effort and mode. When the panel is narrow, the space keeps only its emoji and the model gives up its details first.
+- The row of the terminal in front shows its folder. Click the folder's icon to open it in Finder, or hold Option and click for a new terminal in that folder.
+- Option-click the folder button in the Outputs and Git tabs to open a terminal there too, or pick New Terminal Here from the row's menu.
+- Scroll bars lie over lists and pages and show only while they scroll, also with a mouse connected, unless System Settings says to always show them.
+- The folder buttons in the Outputs and Git tabs, and the agent row's folder icon, open Finder only for a folder. Anything else, such as an app an agent made, is only shown in Finder and never run.
+
 ## 0.1.8-alpha
 
 - Find in a terminal with ⌘F: it searches the screen and the scrollback as you type, marks every match and counts them. Return and ⇧Return go through them, and ⌘E searches for what is selected.
