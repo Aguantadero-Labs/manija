@@ -38,6 +38,15 @@ import Testing
         #expect(facts(.claudeCode, model: AgentModel(effort: "high")).lines.first?.agent == "Claude Code · high")
     }
 
+    /// Ultracode switched on before the first answer is all that is known
+    /// of the model: with it dropped, the name is not left with a dot after it.
+    @Test func aModelThatIsUltracodeAloneLeavesTheNameWhole() {
+        for agent in [Agent.claudeCode, .crush] {
+            let said = facts(agent, model: AgentModel(ultracode: true)).lines.map(\.agent)
+            #expect(said == ["\(agent.name) · ultracode", "\(agent.name) · ultracode", agent.name, ""])
+        }
+    }
+
     @Test func anAgentWithNoMarkKeepsItsName() {
         #expect(AgentLogo.mark(for: .crush) == nil)
         let lines = facts(.crush, model: AgentModel(model: "gpt-6-luna", effort: "high")).lines
@@ -174,17 +183,18 @@ import Testing
 
     /// Draws the Agents tab with made-up agents to pictures, to look at:
     /// MANIJA_AGENTS_PICTURE names a folder, and each picture there is one
-    /// theme, `agents-<theme>.png`, with the panel at its usual width, at a
-    /// narrower one and near its narrowest. MANIJA_AGENTS_THEMES names the
+    /// theme, `agents-<theme>.png`, with the panel at its usual width, at two
+    /// narrower ones and at its narrowest. MANIJA_AGENTS_THEMES names the
     /// themes, with commas between; without it, every one. Nothing is shown
     /// on screen: the views are laid out in a window that is never put up.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["MANIJA_AGENTS_PICTURE"] != nil))
     func pictures() throws {
         let folder = try #require(ProcessInfo.processInfo.environment["MANIJA_AGENTS_PICTURE"])
         let wanted = ProcessInfo.processInfo.environment["MANIJA_AGENTS_THEMES"]?.split(separator: ",").map(String.init)
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         for palette in Palette.all where wanted?.contains(palette.id) != false {
             try draw(
-                Sheet(widths: [Theme.panelWidth, 340, 270]).environment(\.theme, ThemeColors(palette: palette)),
+                Sheet(widths: [Theme.panelWidth, 340, 270, Theme.panelMinWidth]).environment(\.theme, ThemeColors(palette: palette)),
                 dark: palette.isDark, to: "\(folder)/agents-\(palette.id).png"
             )
         }

@@ -21,6 +21,14 @@ repository names.
   else in Finder. A link in a page that leads to a file
   the viewer does not show is revealed in Finder, not opened
   (`ViewerPane.follow`).
+- **Open a folder only when it is one.** `NSWorkspace.open(_:)` opens a
+  folder that is a package in its app, and an app runs. The Outputs tab
+  opened the folder nearest a file that was gone that way: a file named
+  inside an app the agent had made, and deleted, ran the app on a click.
+  And a terminal's folder is what the program in it reports (OSC 7), which
+  can be a file: the agent row's folder icon would have opened it in its
+  app. Use `Opening.openFolder`, which opens a folder in Finder and only
+  selects anything else there.
 - **Read only the kinds of file needed, told from their bytes.** Check
   `CGImageSourceGetType` against a short list (`Pictures.kinds`) before
   reading anything else from a picture. The name says nothing: a PNG named

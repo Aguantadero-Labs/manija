@@ -1241,26 +1241,51 @@ no badge, with no error. What follows from this:
 - **The record names are Claude Code 2.1.334's** (`pr-link`, `gitOperation`,
   `bashEditDiff`, `structuredPatch`). They are not documented and can change
   in any release; one renamed lists nothing of its kind, with no error.
-- **The agent row in two lines was drawn, and run in the app once by
-  hand.** The row (`AgentRowView` in `Sources/Manija/AgentRow.swift`) was
-  laid out off screen from made-up agents and looked at
-  (`AgentRows.pictures`, [building.md](building.md)): in all twenty-four
-  themes in a panel 400 points wide, and in Cyan Dark and Light at 340 and
-  270 as well, where its second line gives way (`AgentRowFacts.lines`,
-  which `swift test` holds to its order). It was then run in a debug build
-  on one Mac and found to work; what was tried there was not written down.
-  So these may not have been: the click on the folder's icon for a folder
-  that is a package, or one that is gone (`Opening.open` selects the first
-  in Finder and does nothing for the second); a panel too narrow for the
-  second line; and the tooltips. It has not been through the VM. Its cost
-  was not measured either
-  ([performance.md](performance.md)): a row whose second line does not fit
-  is measured against up to six ways to write it (`ViewThatFits`), where it
-  was two.
+- **The agent row in two lines was drawn, and run in the VM in one theme.**
+  The row (`AgentRowView` in `Sources/Manija/AgentRow.swift`) was laid out
+  off screen from made-up agents and looked at (`AgentRows.pictures`,
+  [building.md](building.md)): in all twenty-four themes in a panel 400
+  points wide, and in Cyan Dark, Light, Yellow Light and Green Light at 340,
+  270 and 200, its narrowest, as well, where its second line gives way
+  (`AgentRowFacts.lines`, which `swift test` holds to its order). On
+  2026-12-13 a release build was run in the VM with four Claude Code agents,
+  in Cyan Dark: the rows in a panel 480 and 200 points wide, a click on
+  another row, which takes the folder's line with it, and a click on the
+  folder's icon, which opened the folder in Finder. Not tried in the app:
+  that click for a folder that is a package, or a file, or gone
+  (`Opening.ofFolder`, which `swift test` holds to selecting the first two
+  in Finder and doing nothing for the third); the tooltips; and any other
+  theme.
+- **The two-line row costs more to lay out than the one it replaced, and
+  that was timed off screen only.** A second line that does not fit is
+  measured against up to six ways to write it (`ViewThatFits`), where it
+  was two. Eight rows laid out again all at once, in a release build, in a
+  window never shown, took 2.0 ms with the old row at any width; with this
+  one 2.9 ms in a panel 400 points wide, 3.1 at 340, 3.8 at 270 and 4.4 at
+  200 (medians of 1000, two runs each, on one Mac, 2026-12-13). So a turn
+  that lays every row out again, as each step of dragging the panel's edge
+  does, takes about twice as long as it did in a narrow panel, and about 0.5
+  ms a row there. It was not measured in the app with agents at work, nor in
+  the VM ([performance.md](performance.md)); one title changing lays out
+  less than this. Working the widths out once (the texts' sizes, kept as
+  `SelectableLabel` keeps its own) and picking the line by sum would bring
+  it back down.
+- **The row's quiet tone is faint on the row in front in the light colored
+  themes.** The model and the mode are in the theme's `dim`, a tone under
+  the space's `muted`, which they were in before. Worked out from the
+  palettes, `dim` on the panel is 3.2 to 6.6 to 1 across the themes, and on
+  the selected row's fill 2.8 to 4.4: under 3 to 1 in Yellow, Green, Cyan
+  and Orange Light, where `muted` is 4.0 or more (WCAG asks 4.5 of text this
+  size). It reads in the pictures, less easily than the rest, which is what
+  a tone down was for; nobody with poor sight has looked at it. `dim` is
+  also what a Processes row's space and a sub-agent's kind are in, so
+  darkening it in the light themes would lift all three; `muted` on the row
+  in front alone would lift only this one.
 - **Only the row in front shows its folder.** The others give it in their
-  tooltip, where it can be neither copied nor opened: click the row first.
-  A row's menu with Copy Path and Open in Finder would reach it without
-  that; `AgentRowView` is where it would go.
+  tooltip, where it can be neither copied nor opened, and which does not say
+  whether it is a git worktree: click the row first. A row's menu with Copy
+  Path and Open in Finder would reach it without that; `AgentRowView` is
+  where it would go.
 - **An agent that does not title its terminal has a row led by whatever the
   title is**: the shell's title (often the folder or the command), or
   "Terminal" when nothing set one. Which agent it is is still in its mark, on
@@ -1835,9 +1860,15 @@ in `docs/gaps.md` there.
 - **The folder's icon opens the folder, and the path beside it does not.**
   A click on the path picks the row and a drag selects it, so the icon is
   the one place a click can mean "open" without taking either away. It goes
-  through `Opening.open`, as every path an agent names does: the folder is
-  the one the agent says it works in, and one that is a package (an app, a
-  project) is selected in Finder, not opened.
+  through `Opening.openFolder`: the folder is the one the agent says it
+  works in, or before that is read the one its terminal reports, which any
+  program in it can set to anything (OSC 7). So only a folder is opened; one
+  that is a package (an app, a project) is selected in Finder, and so is a
+  file, which `Opening.open` would have opened in its app. The Git tab's
+  Open in Finder and the Outputs tab's folder of a file that is gone go the
+  same way since 2026-12-13: they gave the folder to `NSWorkspace.open`,
+  which opens a package in its app, so a file named inside an app the agent
+  had made, and gone, ran that app on a click.
 - **The agent's badge shows the mark of the company or project behind it,
   in one colour.** It replaced one "sparkles" symbol for every agent, which
   told none apart at a glance. The marks are vector path data in
@@ -2257,8 +2288,10 @@ in `docs/gaps.md` there.
   do; to save the setting in the app's own defaults, where it would outlive
   the code; and to draw the bars here. The choice is read once, at launch:
   one changed in System Settings while the app runs is taken up when the
-  app is next opened. Checked in the VM, whose pointer is a mouse, with the
-  sidebar's list; not with a mouse connected to a Mac.
+  app is next opened. Checked in the VM, whose pointer is a mouse and whose
+  setting is Automatic, with the sidebar's list and the Agents tab's in a
+  window too short for them: no track, and the bar over the rows while they
+  scroll. Not with a mouse connected to a Mac.
 - **A window's title belongs to the window** and is saved with it, like its
   theme. It replaces the app's name in the brand row and, in the Window menu
   and Mission Control, the "space — app" name as a whole. Emptying it gives

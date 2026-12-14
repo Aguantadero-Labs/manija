@@ -45,7 +45,9 @@ extension AgentRowFacts {
         // The agent's name stands in for a model not known yet, and goes
         // before one for an agent with no mark to tell it by.
         let name = agent.flatMap { AgentLogo.mark(for: $0) == nil || model?.model == nil ? $0.name : nil }
-        let said = { (model: String?) in [name, model].compactMap { $0 }.joined(separator: " · ") }
+        // A model can be ultracode alone, switched on before the first
+        // answer: without it nothing is left to say after the name.
+        let said = { (model: String?) in [name, model].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ") }
         let word = mode?.label ?? ""
         let kept = mode?.kind == .other ? word : ""
         let full = said(model?.label)
@@ -163,8 +165,9 @@ private struct AgentFolderButton: View {
 
     var body: some View {
         // `Opening`, as for any path an agent names: a folder that is a
-        // package (an app, a project) is selected in Finder, not opened.
-        Button { Opening.open(folder) } label: {
+        // package (an app, a project) is selected in Finder, not opened, and
+        // so is a file, which a terminal can report as its folder.
+        Button { Opening.openFolder(folder) } label: {
             Image(systemName: worktreeOf == nil ? "folder" : "arrow.triangle.branch")
                 .font(.system(size: 9.5, weight: .medium))
                 .foregroundStyle(hovered ? theme.foreground : theme.dim)
