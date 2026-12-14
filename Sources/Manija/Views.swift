@@ -2,7 +2,8 @@ import GhosttyTerminal
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Sets the window's colors for everything inside it.
+/// Sets the window's colors for everything inside it, and the window as
+/// where a folder's mark opens a terminal.
 struct RootView: View {
     let store: WindowState
 
@@ -12,6 +13,7 @@ struct RootView: View {
                 if let search = store.search { SearchOverlay(model: search) }
             }
             .environment(\.theme, ThemeColors(palette: store.palette))
+            .environment(\.openTerminal, TerminalOpener(window: store))
             .preferredColorScheme(store.palette.isDark ? .dark : .light)
     }
 }

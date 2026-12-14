@@ -1281,6 +1281,47 @@ no badge, with no error. What follows from this:
   also what a Processes row's space and a sub-agent's kind are in, so
   darkening it in the light themes would lift all three; `muted` on the row
   in front alone would lift only this one.
+- **A folder's mark with Option held was tried in the app on the Git tab's
+  header only.** With Option held, a click on a folder's mark opens a
+  terminal there (`TerminalOpener` in `Sources/Manija/Outputs.swift`). On
+  2026-12-14 a release build was run in the VM on the Git scene, which has
+  no agent: such a click on the mark over the Git tab's header opened a
+  terminal in the repository, in a new tab after a tab already split
+  across, and on the right of a tab with one terminal, where what was typed
+  next went to it; a plain click still opened the folder in Finder; and New
+  Terminal Here in the header's menu opened one too. Not tried in the app,
+  each needing an agent there: the agent row's icon; the Outputs rows,
+  their folder mark and the click with Option held on a row that is a
+  folder or a file that is gone, which the row's tap hears and not a
+  button; and the list of repositories, which has to close as the terminal
+  opens (`RepositoryChoices.close`), or it would keep the keyboard. The
+  tooltips were not looked at. `swift test` holds where the terminal goes
+  and the folder it starts in
+  (`ViewerTabs.aTerminalOpensInAFolderWhereAFileWould`,
+  `ViewerFiles.aTerminalOpensInTheNearestFolder`), not the click.
+- **A real Option key turning a folder's mark into a terminal's was not
+  seen in the app.** agent-desktop cannot hold a key down while a capture
+  is taken, and the Option key it presses reaches the app with no key
+  marked as down. So on 2026-12-14 the VM ran a copy of the app made for
+  the look, never kept, that took a click's keys for the key's as well: the
+  mark over the Git tab's header, on show all the while, went from a folder
+  to a terminal and back as clicks came with Option and without, and the
+  app heard the Option key change while a terminal had the keyboard.
+  `swift test` draws the mark off screen before, while and after Option is
+  down (`AgentRows.aFolderMarkIsATerminalsWhileOptionIsDown`). Not seen at
+  all: the agent row's icon, which follows the key only with the pointer on
+  its row, and the marks in the list of repositories.
+- **The circle behind a folder's mark under the pointer was looked at on
+  the Git tab's header only**, in the VM on 2026-12-14, in Dark and Yellow
+  Light (`markHighlight` in `Sources/Manija/Outputs.swift`): 24 points
+  across around the 20 of the mark, there with the pointer on the mark and
+  gone with it beside it. Not looked at: the agent row's, 18 points across
+  so as to stop a point short of the path, on the fill of the row in front;
+  one on an Outputs row, over the row's own tone; a terminal's mark in it;
+  and any other theme.
+- **The viewer's own folder button only shows the file in Finder.** It is
+  in the viewer's header, not in the panel, and was left as it was: no
+  terminal with Option held, and a mark that does not change.
 - **Only the row in front shows its folder.** The others give it in their
   tooltip, where it can be neither copied nor opened, and which does not say
   whether it is a git worktree: click the row first. A row's menu with Copy
@@ -1869,6 +1910,51 @@ in `docs/gaps.md` there.
   same way since 2026-12-13: they gave the folder to `NSWorkspace.open`,
   which opens a package in its app, so a file named inside an app the agent
   had made, and gone, ran that app on a click.
+- **With Option held, a folder's mark opens a terminal there in place of
+  Finder** (`TerminalOpener`): the agent row's icon, the Outputs rows'
+  folder mark and the Git tab's two. Option, as on a Mac it is the key that
+  gives a control or a menu item its other action; Command with a click
+  already opens a link in a terminal here, and elsewhere opens a thing in a
+  new tab or window, which this only sometimes is. The terminal goes where
+  a file opens, by the same code (`Space.openTerminal`, `Space.place`): on
+  the right of the tab in front when that tab is not split across, else in
+  a new tab after it. It takes the keyboard, as a new terminal in a split
+  does, so the right panel is the new terminal's from then on: opened from
+  Outputs, the list that was clicked gives way to "No agent here". A file's
+  viewer keeps the panel on the terminal it came from (above); a terminal
+  cannot, being one. It starts in the folder itself; in a file's folder,
+  for a file's row or a terminal that reports a file as its folder; and for
+  a file that is gone, in the nearest folder still there (`nearestFolder`),
+  which is the one a plain click shows in Finder. A package is a folder
+  like any other here: a shell started in an app runs nothing of it, where
+  Finder would have opened it. A row's menu has it as New Terminal Here,
+  beside Show in Finder.
+- **While Option is down, a folder's mark under the pointer is a
+  terminal's, and nothing else follows the key** (`OptionKey`). The app
+  hears the modifier keys change through one monitor
+  (`AppDelegate.followOption`), not through the window's `sendEvent`, where
+  Command is heard for the shortcut hints: the list of repositories is a
+  window of its own. A mark reads the key only while the pointer is on its
+  row. The Outputs and Git marks are only there then, and the agent row's
+  icon is told when (`rowHovered`). So Option pressed while typing in a
+  terminal, with an arrow or as Meta, sets a value nobody reads and draws
+  nothing again: 37 ns a change in a release build, timed in a program of
+  its own on one Mac on 2026-12-14; with the pointer on a row, one icon is
+  drawn again. It was not measured in the app with agents at work
+  ([performance.md](performance.md)). Following the key in every mark, or
+  redrawing the panel on it, was what this avoids. The key let go while a
+  menu is up, or while another app is in front, is not told to the app: a
+  mark asks the keyboard as the pointer comes onto its row
+  (`OptionKey.look`), and the app does when it comes to the front, and
+  takes the key for up when it leaves it.
+- **A folder's mark has a circle behind it while the pointer is on it, in
+  the tone of a row in front** (`markHighlight`). The mark is a button
+  inside a row that is one too, and the row's tone under the pointer says
+  nothing of which of the two a click is for. `ThemeColors.selected` and
+  not `hover`, the tone every other button here takes: the mark sits on a
+  row that already has `hover`, or on the agent row in front, where a
+  second coat of `hover` hardly shows. The circle is wider than the mark
+  and no part of its size, so no row grows by it.
 - **The agent's badge shows the mark of the company or project behind it,
   in one colour.** It replaced one "sparkles" symbol for every agent, which
   told none apart at a glance. The marks are vector path data in

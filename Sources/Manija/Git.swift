@@ -386,6 +386,7 @@ enum Worktree {
 /// the header.
 struct GitPanel: View {
     @Environment(\.theme) private var theme
+    @Environment(\.openTerminal) private var openTerminal
     let store: WindowState
     /// The terminal's repository first, when it is in one.
     @State private var states: [GitState] = []
@@ -488,7 +489,7 @@ struct GitPanel: View {
         // would be a button inside a button.
         .overlay(alignment: .topTrailing) {
             if headerHovered {
-                FolderButton(help: "Open in Finder") { openFolder(state.root) }
+                FolderButton(help: "Open in Finder", path: state.root) { openFolder(state.root) }
                     .padding(.top, 4)
                     .padding(.trailing, states.count > 1 ? 25 : 5)
             }
@@ -496,6 +497,7 @@ struct GitPanel: View {
         .onHover { headerHovered = $0 }
         .contextMenu {
             Button("Open in Finder") { openFolder(state.root) }
+            Button(TerminalOpener.title) { openTerminal(state.root) }
             Button("Copy Path") { copyText(state.root) }
         }
         // Those of its agent's pull requests that are this repository's.
@@ -529,7 +531,7 @@ struct GitPanel: View {
         .buttonStyle(GitHeaderStyle())
         .help("\(states.count) repositories: the terminal's and those its agent changed")
         .popover(isPresented: $choosing, arrowEdge: .bottom) {
-            RepositoryChoices(states: states, selected: state.root) { root in
+            RepositoryChoices(states: states, selected: state.root, close: { choosing = false }) { root in
                 if let terminal = store.panelTerminal?.id { store.gitRepository = (terminal, root) }
                 choosing = false
             }
@@ -699,12 +701,15 @@ struct RepositoryChoices: View {
     @Environment(\.theme) private var theme
     let states: [GitState]
     let selected: String
+    /// Closes the list: a terminal opened from it takes the keyboard, which
+    /// the list would keep while it is up.
+    var close: () -> Void = {}
     let pick: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(states, id: \.root) { state in
-                RepositoryChoice(state: state, selected: state.root == selected) { pick(state.root) }
+                RepositoryChoice(state: state, selected: state.root == selected, close: close) { pick(state.root) }
             }
         }
         .padding(6)
@@ -715,8 +720,11 @@ struct RepositoryChoices: View {
 
 struct RepositoryChoice: View {
     @Environment(\.theme) private var theme
+    @Environment(\.openTerminal) private var openTerminal
     let state: GitState
     let selected: Bool
+    /// Closes the list it is in, once a terminal is opened from it.
+    var close: () -> Void = {}
     let pick: () -> Void
     @State private var hovered = false
 
@@ -749,8 +757,10 @@ struct RepositoryChoice: View {
                         .opacity(hovered ? 0 : 1)
                         .overlay(alignment: .trailing) {
                             if hovered {
-                                FolderButton(help: "Open in Finder") { openFolder(state.root) }
-                                    .padding(.trailing, -4)
+                                FolderButton(help: "Open in Finder", path: state.root, opened: close) {
+                                    openFolder(state.root)
+                                }
+                                .padding(.trailing, -4)
                             }
                         }
                 }
@@ -769,6 +779,10 @@ struct RepositoryChoice: View {
         .onHover { hovered = $0 }
         .contextMenu {
             Button("Open in Finder") { openFolder(state.root) }
+            Button(TerminalOpener.title) {
+                openTerminal(state.root)
+                close()
+            }
             Button("Copy Path") { copyText(state.root) }
         }
     }

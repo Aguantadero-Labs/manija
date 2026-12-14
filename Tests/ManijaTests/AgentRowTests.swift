@@ -62,6 +62,35 @@ import Testing
         ])
     }
 
+    /// A folder's mark is a terminal's while Option is down: drawn again as
+    /// the key goes down and as it comes up, with nothing else changing.
+    /// Laid out in a window that is never put up.
+    @Test func aFolderMarkIsATerminalsWhileOptionIsDown() throws {
+        let host = NSHostingView(rootView: FolderButton(path: "/a") {}.environment(\.theme, ThemeColors(palette: .dark)))
+        let window = NSWindow(
+            contentRect: NSRect(x: -20000, y: -20000, width: 20, height: 20),
+            styleMask: [.borderless], backing: .buffered, defer: false
+        )
+        window.contentView = host
+        func drawn() throws -> Data {
+            // What the key changed is drawn a turn later.
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            host.layoutSubtreeIfNeeded()
+            let image = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: image)
+            return Data(bytes: try #require(image.bitmapData), count: image.bytesPerRow * image.pixelsHigh)
+        }
+        defer { OptionKey.shared.follow([]) }
+        OptionKey.shared.follow([])
+        let folder = try drawn()
+        #expect(folder.contains { $0 != 0 })
+        OptionKey.shared.follow([.option])
+        let terminal = try drawn()
+        #expect(terminal != folder)
+        OptionKey.shared.follow([.shift])
+        #expect(try drawn() == folder)
+    }
+
     // MARK: Pictures
 
     private struct Row: Identifiable {

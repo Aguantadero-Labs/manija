@@ -126,7 +126,14 @@ What is in the code today:
   The row of the terminal in front has a third line, its folder, after a
   folder icon or, in a git worktree, a branch icon (its tooltip names the
   repository). A click on that icon opens the folder in Finder, and the path
-  can be selected to be copied while a plain click still picks the row. The
+  can be selected to be copied while a plain click still picks the row. With
+  Option held, the click opens a new terminal in that folder instead, where
+  a file opens (above): on the right of the tab in front, the whole height
+  of it, when that tab is not split across, else in a new tab after it, and
+  with the keyboard. While Option is down and the pointer is on the row, the
+  icon is a terminal's, to say so, and with the pointer on the icon itself
+  it has a circle behind it. The folder buttons of the Outputs and Git
+  tabs (below) do the same. The
   other rows give their folder in their tooltip. Under a Claude Code, Codex, OpenCode or Pi
   agent are the sub-agents it has running; a click on one has the agent show
   it in its terminal (Pi has no view of them, so its terminal is shown), and
@@ -154,6 +161,12 @@ What is in the code today:
   with Command held in a terminal opens it, as Open in the row's menu does
   for both), and the folder button on hover (or the row's menu) shows it in
   Finder; a file no longer there is struck through and opens its folder.
+  With Option held, a click on the folder button opens a terminal instead
+  (New Terminal Here in the row's menu), as the agent row's icon does: in
+  the file's folder, in the folder itself for a row that is one, and for a
+  file no longer there in the nearest folder that still is. So does a click
+  with Option held on a row whose plain click ends in Finder, a folder or a
+  file no longer there.
   Code it changed in a repository is left out, being the Git tab's, and
   counted under a "Code" heading, a line per repository: a click, or the
   branch button on hover, has the Git tab show that repository. A Markdown file, a picture or a PDF in a repository is not
@@ -171,7 +184,9 @@ What is in the code today:
   comes first and is shown until another is picked, and a terminal in no
   repository says so and shows the agent's. The folder button on hover over
   the header, or over a repository in the list, opens its folder in Finder,
-  and their menu also copies its path. Under the header are the pull
+  or with Option held a terminal in it, as the agent row's icon does; their
+  menu has both (Open in Finder, New Terminal Here) and also copies its
+  path. Under the header are the pull
   requests the agent's conversation opened or named for that repository,
   by its remotes on GitHub, a click opening each in the browser; one already
   merged into the remote's default branch, as last fetched, is left out. It reads these from the `git`

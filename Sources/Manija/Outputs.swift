@@ -1220,23 +1220,108 @@ struct FoldHeading: View {
 }
 
 /// The folder mark a row shows while the pointer is on it, to see where
-/// something is in Finder.
+/// something is in Finder. A click with Option held opens a terminal there
+/// instead (`TerminalOpener`), and while Option is down the mark is a
+/// terminal's.
 struct FolderButton: View {
     @Environment(\.theme) private var theme
+    @Environment(\.openTerminal) private var openTerminal
     var help = "Show in Finder"
+    /// Where that terminal opens: a folder, or a file in one.
+    let path: String
+    /// Called once that terminal is open.
+    var opened: () -> Void = {}
     let action: () -> Void
+    @State private var hovered = false
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: "folder")
+        Button {
+            if TerminalOpener.asked {
+                openTerminal(path)
+                opened()
+            } else {
+                action()
+            }
+        } label: {
+            // Read here and not by its row: the mark is only there while the
+            // pointer is on the row, so nothing else follows the key.
+            Image(systemName: OptionKey.shared.held ? TerminalOpener.symbol : "folder")
                 .font(.system(size: 11))
-                .foregroundStyle(theme.muted)
+                .foregroundStyle(hovered ? theme.foreground : theme.muted)
                 .frame(width: 20, height: 20)
+                .markHighlight(hovered, diameter: 24, in: theme)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(help)
+        .onHover { hovered = $0 }
+        .help("\(help)\n\(TerminalOpener.hint)")
+        .onAppear { OptionKey.shared.look() }
     }
+}
+
+extension View {
+    /// A circle behind a folder's mark while the pointer is on it, with room
+    /// around the mark: the mark is a button of its own inside a row that is
+    /// one too, and the row's own tone says nothing of it. In the tone of a
+    /// row in front, which shows on a row under the pointer and on the row
+    /// in front alike. Wider than the mark and no part of its size, so the
+    /// row around it stays as it is.
+    func markHighlight(_ shown: Bool, diameter: CGFloat, in theme: ThemeColors) -> some View {
+        background {
+            if shown { Circle().fill(theme.selected).frame(width: diameter, height: diameter) }
+        }
+    }
+}
+
+/// Whether Option is down, for a folder's mark to show what a click on it
+/// would do. The app follows the key once, for all of its windows and the
+/// list of repositories too (`AppDelegate.followOption`). A mark reads it
+/// only while the pointer is on its row: Option going down as someone types
+/// in a terminal sets this and draws nothing again.
+@MainActor
+@Observable
+final class OptionKey {
+    static let shared = OptionKey()
+    private(set) var held = false
+
+    func follow(_ flags: NSEvent.ModifierFlags) {
+        let next = flags.contains(.option)
+        if next != held { held = next }
+    }
+
+    /// Asks the keyboard, as the pointer comes onto a mark's row: the key
+    /// let go while a menu was up is not told to the app.
+    func look() { follow(NSEvent.modifierFlags) }
+}
+
+/// Opens a terminal in a folder, in the space in front of the window a view
+/// is in: what a click on a folder's mark does with Option held, in place
+/// of showing the folder in Finder. The terminal goes where a file opens
+/// (`Space.openTerminal`).
+struct TerminalOpener: Equatable {
+    weak var window: WindowState?
+
+    /// What a folder mark's tooltip says of it.
+    static let hint = "Option-click to open a terminal there"
+    /// What a row's menu calls it.
+    static let title = "New Terminal Here"
+    /// What a folder's mark turns into while Option is down.
+    static let symbol = "terminal"
+
+    /// Whether the click being answered has Option held.
+    @MainActor static var asked: Bool { NSApp.currentEvent?.modifierFlags.contains(.option) == true }
+
+    /// `path`: the folder, or a file in it.
+    @MainActor func callAsFunction(_ path: String) {
+        window?.activeSpace?.openTerminal(in: path)
+    }
+
+    static func == (one: TerminalOpener, other: TerminalOpener) -> Bool { one.window === other.window }
+}
+
+extension EnvironmentValues {
+    /// Opens a terminal in a folder, in the window a view is in.
+    @Entry var openTerminal = TerminalOpener()
 }
 
 /// A folder opened in Finder. One that is a package is only selected there
@@ -1263,6 +1348,7 @@ struct OutputRow: View {
     var folder: String?
     /// Shows a file in the viewer.
     var view: ((String) -> Void)?
+    @Environment(\.openTerminal) private var openTerminal
     @State private var hovered = false
 
     var body: some View {
@@ -1287,7 +1373,7 @@ struct OutputRow: View {
             }
             Spacer(minLength: 4)
             if hovered, output.kind.isFile {
-                FolderButton(action: revealFolder)
+                FolderButton(path: output.target, action: revealFolder)
             } else if let at = output.at {
                 Text(Self.ago(at))
                     .font(.system(size: 11).monospacedDigit())
@@ -1300,7 +1386,15 @@ struct OutputRow: View {
         .background(hovered ? theme.hover : .clear, in: RoundedRectangle(cornerRadius: 8))
         .contentShape(Rectangle())
         .onTapGesture {
-            if let view, output.kind.isFile, !missing, !isFolder, FileFormat.of(output.target) != nil { view(output.target) } else { open() }
+            // Where a click ends in Finder, a folder or a file that is gone,
+            // one with Option held opens a terminal, as on the folder mark.
+            if output.kind.isFile, isFolder || missing, TerminalOpener.asked {
+                openTerminal(output.target)
+            } else if let view, output.kind.isFile, !missing, !isFolder, FileFormat.of(output.target) != nil {
+                view(output.target)
+            } else {
+                open()
+            }
         }
         .onHover { hovered = $0 }
         .help(missing ? "\(output.target)\nNo longer there" : output.target)
@@ -1308,6 +1402,7 @@ struct OutputRow: View {
             if output.kind.isFile {
                 Button("Open", action: open).disabled(missing)
                 Button("Show in Finder", action: revealFolder)
+                Button(TerminalOpener.title) { openTerminal(output.target) }
                 Button("Copy Path") { copyText(output.target) }
             } else {
                 Button("Open Link", action: open)
