@@ -165,8 +165,9 @@ private struct AgentFolderButton: View {
 
     var body: some View {
         // `Opening`, as for any path an agent names: a folder that is a
-        // package (an app, a project) is selected in Finder, not opened.
-        Button { Opening.open(folder) } label: {
+        // package (an app, a project) is selected in Finder, not opened, and
+        // so is a file, which a terminal can report as its folder.
+        Button { Opening.openFolder(folder) } label: {
             Image(systemName: worktreeOf == nil ? "folder" : "arrow.triangle.branch")
                 .font(.system(size: 9.5, weight: .medium))
                 .foregroundStyle(hovered ? theme.foreground : theme.dim)

@@ -1835,9 +1835,15 @@ in `docs/gaps.md` there.
 - **The folder's icon opens the folder, and the path beside it does not.**
   A click on the path picks the row and a drag selects it, so the icon is
   the one place a click can mean "open" without taking either away. It goes
-  through `Opening.open`, as every path an agent names does: the folder is
-  the one the agent says it works in, and one that is a package (an app, a
-  project) is selected in Finder, not opened.
+  through `Opening.openFolder`: the folder is the one the agent says it
+  works in, or before that is read the one its terminal reports, which any
+  program in it can set to anything (OSC 7). So only a folder is opened; one
+  that is a package (an app, a project) is selected in Finder, and so is a
+  file, which `Opening.open` would have opened in its app. The Git tab's
+  Open in Finder and the Outputs tab's folder of a file that is gone go the
+  same way since 2026-12-13: they gave the folder to `NSWorkspace.open`,
+  which opens a package in its app, so a file named inside an app the agent
+  had made, and gone, ran that app on a click.
 - **The agent's badge shows the mark of the company or project behind it,
   in one colour.** It replaced one "sparkles" symbol for every agent, which
   told none apart at a glance. The marks are vector path data in

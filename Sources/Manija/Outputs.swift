@@ -1239,9 +1239,10 @@ struct FolderButton: View {
     }
 }
 
-/// A folder opened in Finder.
-func openFolder(_ path: String) {
-    NSWorkspace.shared.open(URL(fileURLWithPath: path, isDirectory: true))
+/// A folder opened in Finder. One that is a package is only selected there
+/// (`Opening.ofFolder`): opened as it is, an app would run.
+@MainActor func openFolder(_ path: String) {
+    Opening.openFolder(path)
 }
 
 /// Puts text on the clipboard, in place of what was there.
@@ -1338,7 +1339,8 @@ struct OutputRow: View {
         while !folder.isEmpty, folder != "/", !FileManager.default.fileExists(atPath: folder) {
             folder = (folder as NSString).deletingLastPathComponent
         }
-        NSWorkspace.shared.open(URL(fileURLWithPath: folder.isEmpty ? "/" : folder))
+        // The nearest one can be an app the agent made: never run it.
+        openFolder(folder.isEmpty ? "/" : folder)
     }
 
     /// Its two lines: a file's name over its folder, a pull request's

@@ -88,6 +88,25 @@ import Testing
         }
     }
 
+    /// What a folder's icon opens: a folder in Finder, and nothing else. A
+    /// terminal's folder is what the program in it reports, and the folder
+    /// nearest a file that is gone can be an app.
+    @Test func openingAFolderOpensNothingElse() throws {
+        try Scratch.folder { folder in
+            try FileManager.default.createDirectory(atPath: folder + "/docs", withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(atPath: folder + "/Thing.app/Contents", withIntermediateDirectories: true)
+            Scratch.write("x", to: folder + "/page.html")
+            Scratch.write("x", to: folder + "/run.sh")
+            try FileManager.default.createSymbolicLink(atPath: folder + "/stuff", withDestinationPath: folder + "/Thing.app")
+            #expect(Opening.ofFolder(folder + "/docs") == .folder)
+            // Each of these opens in an app, or as text, when it is named as a file.
+            for name in ["Thing.app", "page.html", "run.sh", "stuff"] {
+                #expect(Opening.ofFolder(folder + "/" + name) == .shown, "\(name)")
+            }
+            #expect(Opening.ofFolder(folder + "/gone") == nil)
+        }
+    }
+
     @Test func readingAFile() {
         Scratch.folder { folder in
             Scratch.write("one\ntwo\nthree\n", to: folder + "/a.txt")

@@ -73,13 +73,26 @@ enum Opening: Equatable {
     /// A configuration profile: text, whose app installs it.
     private static let profile = UTType("com.apple.mobileconfig")
 
+    /// How what is meant to be a folder opens: in Finder when it is one, and
+    /// only selected there when it is anything else. A package would open
+    /// in its app, or run; and what a terminal reports as its folder (OSC 7)
+    /// is whatever the program in it wrote, which can be a file.
+    static func ofFolder(_ path: String) -> Opening? {
+        of(path).map { $0 == .folder ? .folder : .shown }
+    }
+
     /// Opens the file or folder at `path` as `of` says; nothing when it is
     /// not there.
-    @MainActor static func open(_ path: String) {
+    @MainActor static func open(_ path: String) { open(path, as: of(path)) }
+
+    /// Opens the folder at `path` in Finder, as `ofFolder` says.
+    @MainActor static func openFolder(_ path: String) { open(path, as: ofFolder(path)) }
+
+    @MainActor private static func open(_ path: String, as how: Opening?) {
         let workspace = NSWorkspace.shared
         let url = URL(fileURLWithPath: path)
         let app: URL?
-        switch of(path) {
+        switch how {
         case nil: return
         case let .inItsApp(type): app = workspace.urlForApplication(toOpen: type)
         case .asText: app = workspace.urlForApplication(toOpen: .plainText)
