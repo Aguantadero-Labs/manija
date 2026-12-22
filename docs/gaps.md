@@ -817,7 +817,8 @@ no badge, with no error. What follows from this:
   behind it was run on its own against this Mac's accounts: three Claude Code
   folders came out as two accounts with their limits, and Codex's were read
   from its files. The card's layout, folding, the switch in Settings and the
-  collector stopping when no card is on screen were not exercised.
+  collector stopping when no card is on screen were not exercised, nor were
+  the folded line's tooltips, which name each figure's agent and account.
 - **The usage card can show under every tab of the right panel**, not
   only Agents ("Show in every tab" in Settings, under "Show plan usage",
   off by default). It sits under the panel's tabs, not inside one, so it

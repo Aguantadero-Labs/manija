@@ -284,8 +284,8 @@ What is in the code today:
   agents run under (ten agents on two logins are two accounts), how much of
   the plan's session and weekly limits is used and when each resets. It folds
   to one line with each account's session figure, each agent shown by its
-  mark. Claude Code and Codex for
-  now. It is read once for the whole app, every two minutes while a card is on
+  mark and each figure's tooltip naming its agent and account. Claude Code
+  and Codex for now. It is read once for the whole app, every two minutes while a card is on
   screen. Settings (⌘,) has a switch, "Show plan usage", on by default; off,
   the card is gone and nothing is read. "Show in every tab", off by default,
   shows it under the panel's other tabs as well.

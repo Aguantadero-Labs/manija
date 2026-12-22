@@ -37,15 +37,20 @@ struct UsageCard: View {
 
     /// The one line: its name and, folded, each account's session in a word.
     private func header(_ rows: [AccountUsage]) -> some View {
-        HStack(spacing: 6) {
+        // On the chevron and the name, not the whole line: there it would be
+        // over the accounts' own tooltips.
+        let hint = collapsed ? "Show each account's limits" : "Fold to one line"
+        return HStack(spacing: 6) {
             Image(systemName: "chevron.right")
                 .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(theme.dim)
                 .rotationEffect(.degrees(collapsed ? 0 : 90))
                 .frame(width: 13, height: 13)
+                .help(hint)
             Text("Usage")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(hovered ? theme.foreground : theme.muted)
+                .help(hint)
             Spacer(minLength: 6)
             if collapsed {
                 HStack(spacing: 7) {
@@ -70,7 +75,12 @@ struct UsageCard: View {
                             Text(limit.map { "\(Int($0.percent.rounded()))%" } ?? (row.reading == nil ? "…" : "–"))
                                 .foregroundStyle(limit.map { color(for: $0.percent) } ?? theme.dim)
                         }
-                        .help(summary(row))
+                        // The line's whole height, easier to hit than the figure.
+                        .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                        // Which account the figure is of: two of one agent
+                        // look the same here.
+                        .help("\(row.agent) · \(row.label)")
                     }
                 }
                 .font(.system(size: 11.5).monospacedDigit())
@@ -82,7 +92,6 @@ struct UsageCard: View {
         .contentShape(Rectangle())
         .onTapGesture { withAnimation(.snappy(duration: 0.2)) { collapsed.toggle() } }
         .onHover { hovered = $0 }
-        .help(collapsed ? "Show each account's limits" : "Fold to one line")
     }
 
     private func details(_ rows: [AccountUsage], now: Date) -> some View {
