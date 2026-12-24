@@ -155,7 +155,8 @@ read-only.
   macOS app.
 - **Find what scrolled by.** ⌘F searches a terminal's screen and scrollback
   as you type, marks every match and counts them. Return goes up through
-  them, ⇧Return back down.
+  them, ⇧Return back down. In a file open in the viewer it searches the file,
+  from the top down.
 - **Nothing pasted behind your back.** Manija asks before a paste that could
   run commands. Programs can't read your clipboard, and a setting makes them
   ask before changing it.
