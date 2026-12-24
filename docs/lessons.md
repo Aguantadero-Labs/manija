@@ -85,6 +85,11 @@ repository names.
   only the space in front, so a file open in another space or window opened
   a second time. Search the window's spaces, then the other windows
   (`WindowState.showFile`).
+- **Scroll a page only as far as it goes, and lay it out before asking how
+  far that is.** A file written again shorter kept the place it was scrolled
+  to, below its new end, and looked empty. The height of a text view with
+  `allowsNonContiguousLayout` is a guess: one of 6,200 points said 740. Use
+  `PageView.show(_:at:)` and `PageView.scroll(to:)`.
 - **At its limit, a list of what was read drops its oldest, not everything.**
   The launches read from a conversation were emptied when they passed 128,
   the one just read with them, so the newest task lost its name; Codex's

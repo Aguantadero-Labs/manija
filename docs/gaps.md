@@ -212,7 +212,6 @@ its field first), and a search while output pours in.
 
 What it leaves out, and what it stands on:
 
-- **Terminals only.** A file in the viewer has no find.
 - **Plain text, whatever the case of the letters.** No regular expressions,
   whole words or matching of case: libghostty's search has none.
 - **The marks have libghostty's colors in every theme**, black on yellow,
@@ -271,6 +270,29 @@ What it leaves out, and what it stands on:
   0.6 seconds for 10 MB, timed in a program of its own on this Mac, not in
   the app. A line with more than 16 scalars to a character, which no real
   text has, gives fewer than 1000 characters.
+
+#### Find in a file: not tried in a running app, and what it leaves out
+
+The viewer's find (`PageFind` in `Sources/Manija/PageFind.swift`; the marks
+and the scrolling are `ReaderText.PageView`'s) shares its bar with a
+terminal's (`FindModel`). `swift test` runs it on a viewer in a window never
+shown (`FindingInAPage`), and it was drawn off screen in both plain themes
+and looked at (`FindingInAPage.picture`, with `MANIJA_FIND_PICTURE` naming a
+folder). Not tried: the menu's keys choosing between a terminal and a file
+beside it (`AppDelegate.findTarget`), and Escape with the keyboard in the page.
+
+- **Down is next, and typing goes to a match**, unlike in a terminal, where
+  the newest is at the bottom and Return makes the first pick: a file is
+  read from its top.
+- **Plain text, whatever the case of the letters**, as in a terminal. Text
+  that runs over the end of a paragraph, a line of code or a table's cell is
+  not found, and in a file over 2 MB only the part shown is searched.
+- **The marks have the terminal's colors in every theme**, black on yellow
+  and on orange, written out again in `PageView`. Only those near the view
+  are marked: 330,000 marks took 0.9 s.
+- **A match far down a long page holds the main thread once**, as the page is
+  laid out down to it: 0.2 s for 1.5 MB in a debug build, in no window. With
+  only the text around a match laid out, the page often stopped elsewhere.
 
 #### The viewer: not tried in a running app, and what it leaves out
 
@@ -368,6 +390,13 @@ from the viewer's code built by itself with no window, not from the app:
   (`TailLog`), as [performance.md](performance.md) asks of files that grow.
   Larger letters and another theme parse the file again; keeping what the
   parser gave would spare that.
+- **A page that changes other than at its end is laid out whole again** when
+  it is scrolled down, on the main thread: 0.23 s for 1.5 MB. Plain text with
+  more at its end only has that added (`PageView.extend`, 2 ms); Markdown is
+  always laid out again.
+- **Another app in front, a file is looked at every 20 seconds**
+  (`Refresh.pause`), so one deleted and written again meanwhile can say "No
+  longer there" that long, or until Manija is in front.
 - **The file is looked at every 2 seconds while its tab is in front, also
   when the window is minimized or covered** (a `stat`, and the drawing if
   it changed). The agents' timer stops then (`AppDelegate.canBeSeen`).
@@ -385,8 +414,6 @@ from the viewer's code built by itself with no window, not from the app:
 
 Left out on purpose, each a place to start:
 
-- No find in the page (⌘F): a Find item in the Edit menu has to leave the
-  key to the terminal when a terminal has the keyboard, which was not tried.
 - Of pictures, only a file on this computer is drawn
   (`Pictures` in `Sources/Manija/Viewer.swift`); one at a web address is
   its description, linked to it (see Decisions). So is a picture inside a

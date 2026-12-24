@@ -121,6 +121,8 @@ final class FileViewer: Identifiable {
     var showsSource = false
     /// How much larger than their usual size its letters are.
     private(set) var zoom: CGFloat = 1
+    /// Its find bar (⌘F), shown or not.
+    let find = PageFind()
 
     /// Larger or smaller by a step, as a terminal's letters are; nil for the
     /// usual size.
@@ -1025,11 +1027,14 @@ struct ReaderPage {
         let now = FileText.stamp(of: path)
         if let shown, now == shown.stamp, shown.key == key { return nil }
         let file = FileText.read(path)
+        // Gone between the two looks: with the stamp it had, the same file
+        // put back (moved away and back keeps its date) would not be read.
+        let stamp = file.problem == .missing ? nil : now
         // The same text as is shown (a log past what is read grows
         // without its start changing): the page stays as it is, and
         // with it what is selected.
         if let shown, shown.key == key, shown.file == file {
-            return ReaderPage(stamp: now, key: key, file: file, text: shown.text)
+            return ReaderPage(stamp: stamp, key: key, file: file, text: shown.text)
         }
         if Task.isCancelled { return nil }
         let look = ReaderLook(palette, scale: zoom)
@@ -1038,7 +1043,7 @@ struct ReaderPage {
             ? MarkdownReader.render(file.text, look: look, folder: (path as NSString).deletingLastPathComponent,
                                     shown: shown.map { Pictures.shown(in: $0.text) } ?? [:])
             : PlainReader.render(file.text, look: look)
-        return ReaderPage(stamp: now, key: key, file: file, text: text)
+        return ReaderPage(stamp: stamp, key: key, file: file, text: text)
     }
 }
 
@@ -1091,7 +1096,8 @@ struct ViewerPane: View {
                         focus: focus,
                         place: { ViewerLink.place($0, inPage: viewer.path) },
                         follow: follow,
-                        zoom: { viewer.zoom(by: $0) }
+                        zoom: { viewer.zoom(by: $0) },
+                        find: viewer.find
                     )
                 }
                 if let problem = page?.problem {
@@ -1105,7 +1111,11 @@ struct ViewerPane: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .topTrailing) {
+                if viewer.find.shown { FindBar(find: viewer.find).padding(8) }
+            }
         }
+        .onChange(of: shown, initial: true) { _, shown in viewer.find.setInView(shown) }
         .background(theme.background)
         .clipShape(RoundedRectangle(cornerRadius: Theme.paneRadius))
         .overlay(RoundedRectangle(cornerRadius: Theme.paneRadius).strokeBorder(focused ? theme.accent : theme.border, lineWidth: 1))
@@ -1232,6 +1242,8 @@ struct ReaderText: NSViewRepresentable {
     let follow: (String) -> Void
     /// Larger or smaller letters by a step; nil for the usual size.
     var zoom: (Int?) -> Void = { _ in }
+    /// What searches it (⌘F).
+    var find: PageFind?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -1257,6 +1269,7 @@ struct ReaderText: NSViewRepresentable {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.documentView = page
+        page.markAsItScrolls()
         return scroll
     }
 
@@ -1268,6 +1281,8 @@ struct ReaderText: NSViewRepresentable {
         page.onZoom = zoom
         page.onFocus = focus
         page.look = look
+        page.find = find
+        find?.page = page
         if page.column != column {
             page.column = column
             page.fit()
@@ -1285,16 +1300,12 @@ struct ReaderText: NSViewRepresentable {
         }
         if coordinator.text !== text {
             // The file changed, or the theme: the same place stays in view.
-            let first = coordinator.text == nil
-            let place = scroll.contentView.bounds.origin
+            // A file deleted and written again has no text in between, and
+            // comes back to its place too.
+            let place = coordinator.text == nil ? nil : coordinator.left ?? page.scrolled
             coordinator.text = text
-            page.show(text)
-            if !first {
-                page.layoutManager?.ensureLayout(forBoundingRect: CGRect(origin: place, size: scroll.contentView.bounds.size),
-                                                 in: page.textContainer ?? NSTextContainer())
-                scroll.contentView.scroll(to: place)
-                scroll.reflectScrolledClipView(scroll.contentView)
-            }
+            coordinator.left = text.length == 0 ? place : nil
+            page.show(text, at: place)
         }
         // Out of AppKit's sight with its tab, as a terminal is: the page on
         // top of the others would take the pointer meant for the one showing.
@@ -1312,6 +1323,8 @@ struct ReaderText: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var text: NSAttributedString?
+        /// How far down it was scrolled when its text went, while it has none.
+        var left: CGFloat?
         var colors: (NSColor, NSColor)?
         var active = false
         var follow: (String) -> Void = { _ in }
@@ -1338,6 +1351,9 @@ struct ReaderText: NSViewRepresentable {
         var look: ReaderLook?
         var onZoom: (Int?) -> Void = { _ in }
         var onFocus: () -> Void = {}
+        weak var find: PageFind?
+        /// What it shows, as it was drawn.
+        private(set) var text = NSAttributedString()
 
         /// A click on the page gives it the keyboard: its tab is told, as
         /// a terminal's is, once the click is done with.
@@ -1371,7 +1387,157 @@ struct ReaderText: NSViewRepresentable {
         func show(_ text: NSAttributedString) {
             setSelectedRange(NSRange(location: 0, length: 0))
             layoutManager?.replaceTextStorage(NSTextStorage(attributedString: text))
+            self.text = text
+            // The marks went with the text they were on.
+            (matches, picked, marked) = ([], nil, nil)
             hover(at: nil)
+            find?.textChanged()
+        }
+
+        // MARK: Scrolling
+
+        /// How far down the page is scrolled: 0 at its top.
+        var scrolled: CGFloat { (enclosingScrollView?.contentView.bounds.minY ?? 0) - frame.minY }
+
+        /// Puts other text in the page, scrolled as far down as `place`, or
+        /// to its end when it is shorter than that now: left below its end,
+        /// the page looked empty.
+        func show(_ text: NSAttributedString, at place: CGFloat?) {
+            if extend(to: text) { return }
+            show(text)
+            guard let place, place > 0, let layoutManager, let textContainer else { return }
+            // Where it ends is a guess until it is laid out, on a short page
+            // an eighth of what it comes to.
+            layoutManager.ensureLayout(for: textContainer)
+            scroll(to: place)
+        }
+
+        /// Adds what a plain text has gained at its end, as a log does; false
+        /// when it is another text. What is laid out, where it is scrolled
+        /// and what is selected stay: laid out again whole, a 1.5 MB log
+        /// took 0.23 s at every change.
+        private func extend(to next: NSAttributedString) -> Bool {
+            guard let storage = textStorage, text.length > 0, next.length > text.length else { return false }
+            var (whole, nextWhole) = (NSRange(), NSRange())
+            let look = text.attributes(at: 0, effectiveRange: &whole)
+            let nextLook = next.attributes(at: 0, effectiveRange: &nextWhole)
+            guard whole.length == text.length, nextWhole.length == next.length, (look as NSDictionary).isEqual(to: nextLook),
+                  (next.string as NSString).range(of: text.string, options: [.anchored, .literal]).length == text.length
+            else { return false }
+            clearMarks()
+            storage.append(next.attributedSubstring(from: NSRange(location: text.length, length: next.length - text.length)))
+            text = next
+            (matches, picked) = ([], nil)
+            find?.textChanged()
+            return true
+        }
+
+        /// Scrolls to `top` from the page's top, or as far as it goes.
+        func scroll(to top: CGFloat) {
+            guard let scroll = enclosingScrollView else { return }
+            let clip = scroll.contentView
+            // Its height follows the layout a turn later: as it was, a page
+            // just drawn ended far above the place asked for.
+            sizeToFit()
+            let last = max(0, frame.height - clip.bounds.height)
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: frame.minY + min(max(0, top), last)))
+            scroll.reflectScrolledClipView(clip)
+        }
+
+        // MARK: Finding
+
+        /// The find bar's matches from the top, and the one picked.
+        private var matches: [NSRange] = []
+        private var picked: Int?
+        /// The part of the text whose matches are marked.
+        private var marked: NSRange?
+
+        /// The marks' colors, black on these: those libghostty gives a
+        /// terminal's matches, in every theme.
+        private static let match = NSColor(srgbRed: 1, green: 0.878, blue: 0.51, alpha: 1)
+        private static let pick = NSColor(srgbRed: 0.949, green: 0.647, blue: 0.494, alpha: 1)
+
+        /// Marks these matches in place of those before.
+        func mark(_ matches: [NSRange], picked: Int?) {
+            clearMarks()
+            (self.matches, self.picked) = (matches, picked)
+            markInView()
+        }
+
+        private func clearMarks() {
+            guard let marked, let layoutManager else { return }
+            layoutManager.removeTemporaryAttribute(.backgroundColor, forCharacterRange: marked)
+            layoutManager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: marked)
+            self.marked = nil
+        }
+
+        /// The text in view.
+        private var inView: NSRange? {
+            guard let layoutManager, let textContainer, let clip = enclosingScrollView?.contentView else { return nil }
+            let seen = convert(clip.bounds, from: clip).offsetBy(dx: -textContainerOrigin.x, dy: -textContainerOrigin.y)
+            return layoutManager.characterRange(forGlyphRange: layoutManager.glyphRange(forBoundingRect: seen, in: textContainer),
+                                                actualGlyphRange: nil)
+        }
+
+        /// Marks the matches in view and some way around them. One letter
+        /// can match 300,000 times in a long page, and marking them all
+        /// took 0.9 s.
+        private func markInView() {
+            guard !matches.isEmpty, let layoutManager, let seen = inView else { return }
+            if let marked, marked.location <= seen.location, NSMaxRange(marked) >= NSMaxRange(seen) { return }
+            clearMarks()
+            let start = max(0, seen.location - seen.length)
+            var end = min(text.length, NSMaxRange(seen) + seen.length)
+            // The first match that ends past the start.
+            var (low, high) = (0, matches.count)
+            while low < high {
+                let middle = (low + high) / 2
+                if NSMaxRange(matches[middle]) > start { high = middle } else { low = middle + 1 }
+            }
+            var first = start
+            for index in low ..< matches.count {
+                let range = matches[index]
+                guard range.location < end else { break }
+                layoutManager.addTemporaryAttributes([
+                    .backgroundColor: index == picked ? Self.pick : Self.match, .foregroundColor: NSColor.black,
+                ], forCharacterRange: range)
+                first = min(first, range.location)
+                end = max(end, NSMaxRange(range))
+            }
+            marked = NSRange(location: first, length: end - first)
+        }
+
+        func markAsItScrolls() {
+            guard let clip = enclosingScrollView?.contentView else { return }
+            clip.postsBoundsChangedNotifications = true
+            NotificationCenter.default.addObserver(self, selector: #selector(moved), name: NSView.boundsDidChangeNotification, object: clip)
+        }
+
+        @objc private func moved(_: Notification) { markInView() }
+
+        /// Where a search starts: at what is selected, else at the first
+        /// text in view.
+        var reading: Int { selectedRange().length > 0 ? selectedRange().location : inView?.location ?? 0 }
+
+        /// Scrolls to a match unless it is in view, clear of the find bar.
+        /// The page is laid out as far as the match first, as for a heading
+        /// (`top(of:)`): with only the text around it laid out, where it is
+        /// was a guess, and the page often stopped somewhere else.
+        func reveal(_ range: NSRange) {
+            guard let layoutManager, let textContainer, let clip = enclosingScrollView?.contentView else { return }
+            layoutManager.ensureLayout(forCharacterRange: NSRange(location: 0, length: NSMaxRange(range)))
+            let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            let box = layoutManager.boundingRect(forGlyphRange: glyphs, in: textContainer)
+                .offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
+            let height = clip.bounds.height
+            if box.minY >= scrolled + min(48, height / 4), box.maxY <= scrolled + height { return }
+            scroll(to: box.midY - height / 3)
+        }
+
+        /// Escape closes the find bar with the keyboard in the page too.
+        override func keyDown(with event: NSEvent) {
+            if event.keyCode == 53, let find, find.shown { return find.close() }
+            super.keyDown(with: event)
         }
 
         // MARK: Going to a heading
@@ -1395,11 +1561,8 @@ struct ReaderText: NSViewRepresentable {
 
         /// Scrolls to the heading a link names, if the page has it.
         func jump(to fragment: String) {
-            guard let top = top(of: fragment), let scroll = enclosingScrollView else { return }
-            let clip = scroll.contentView
-            let last = max(0, frame.height - clip.bounds.height)
-            clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: min(top, last)))
-            scroll.reflectScrolledClipView(clip)
+            guard let top = top(of: fragment) else { return }
+            scroll(to: top)
             if let window { hover(at: convert(window.mouseLocationOutsideOfEventStream, from: nil)) }
         }
 

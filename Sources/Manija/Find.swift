@@ -3,6 +3,94 @@ import GhosttyTerminal
 import Observation
 import SwiftUI
 
+/// Where a find bar's Return, ⌘G and arrows go.
+enum FindStep {
+    /// Return, ⌘G: in a terminal the match above the one picked, from the
+    /// newest up; in a page the one below.
+    case next
+    /// Back the other way (⇧Return, ⇧⌘G).
+    case previous
+}
+
+/// What a find bar shows and asks of: a terminal's find (`TerminalFind`)
+/// or a page's in the viewer (`PageFind`).
+@MainActor
+protocol FindModel: AnyObject, Observable {
+    /// Whether the bar shows.
+    var shown: Bool { get }
+    /// What is typed, as it can be searched for.
+    var query: String { get }
+    /// How many matches there are; nil before that is known.
+    var total: Int? { get }
+    /// Which match is picked, from 0; nil while none is.
+    var selected: Int? { get }
+    var keyboard: FindKeyboard { get }
+    /// Whether the next match is the one above, as in a terminal.
+    var nextIsAbove: Bool { get }
+
+    func type(_ text: String)
+    func move(_ step: FindStep)
+    func close()
+}
+
+extension FindModel {
+    var nextIsAbove: Bool { false }
+
+    /// Whether there is a match to go to.
+    var hasMatches: Bool { (total ?? 0) > 0 }
+
+    /// Whether Find Next and Find Previous have something to act on.
+    var canMove: Bool { shown && !query.isEmpty }
+
+    /// Whether the bar's field is being typed in.
+    var hasKeyboard: Bool { keyboard.isHeld }
+
+    /// What the bar says beside the field: which match is picked of how
+    /// many, how many there are when none is, that there are none, or
+    /// nothing while there is no text or the search has yet to count.
+    var count: String? {
+        guard !query.isEmpty, let total else { return nil }
+        if total == 0 { return "No matches" }
+        if let selected, selected < total { return "\(selected + 1) of \(total.formatted())" }
+        return total == 1 ? "1 match" : "\(total.formatted()) matches"
+    }
+}
+
+/// A find bar's hold on the keyboard, through its field.
+@MainActor
+final class FindKeyboard {
+    /// The bar's field, while there is one.
+    private weak var field: NSTextField?
+    /// The keyboard was asked for before the bar had a field in a window.
+    private var wanted = false
+
+    var isHeld: Bool { field?.currentEditor() != nil }
+
+    func take() {
+        guard let field, let window = field.window else { return wanted = true }
+        // Taking it selects the text, also when it had it already.
+        window.makeFirstResponder(field)
+    }
+
+    /// The bar's field is in a window: it takes the keyboard if the bar was
+    /// opened for it, and not when what it searches is only shown again.
+    func mounted(_ field: NSTextField) {
+        self.field = field
+        guard wanted else { return }
+        wanted = false
+        field.window?.makeFirstResponder(field)
+    }
+
+    /// It is no longer to be taken.
+    func forget() { wanted = false }
+
+    /// Out of view: what is typed next would go to a field nobody sees.
+    func letGo() {
+        wanted = false
+        if isHeld { field?.window?.makeFirstResponder(nil) }
+    }
+}
+
 /// A terminal's find bar (⌘F): what is typed in it, and what the search
 /// says of it. The searching is libghostty's own. It runs on a thread of
 /// its own over the screen and the scrollback, marks every match on the
@@ -11,7 +99,7 @@ import SwiftUI
 /// whatever the case of its ASCII letters.
 @MainActor
 @Observable
-final class TerminalFind {
+final class TerminalFind: FindModel {
     /// Whether the bar shows.
     private(set) var shown = false
     /// What is typed, as it can be searched for (`needle(from:)`). It stays
@@ -226,35 +314,14 @@ final class TerminalFind {
         if heard.selected != selected { selected = heard.selected }
     }
 
-    /// Whether there is a match to go to.
-    var hasMatches: Bool { (total ?? 0) > 0 }
-
-    /// What the bar says beside the field: which match is picked of how
-    /// many, how many there are when none is, that there are none, or
-    /// nothing while there is no text or the search has yet to count.
-    var count: String? {
-        guard !query.isEmpty, let total else { return nil }
-        if total == 0 { return "No matches" }
-        if let selected, selected < total { return "\(selected + 1) of \(total.formatted())" }
-        return total == 1 ? "1 match" : "\(total.formatted()) matches"
-    }
-
     // MARK: Moving, opening and closing
 
-    enum Step {
-        /// To the match above the one picked, from the newest up (Return, ⌘G).
-        case next
-        /// Back down (⇧Return, ⇧⌘G).
-        case previous
-    }
-
-    /// Whether Find Next and Find Previous have something to act on.
-    var canMove: Bool { shown && !query.isEmpty }
+    var nextIsAbove: Bool { true }
 
     /// Goes to the next match or the previous one, around from the last to
     /// the first. A needle still waiting is searched for first, and the
     /// next press moves.
-    func move(_ step: Step) {
+    func move(_ step: FindStep) {
         guard shown else { return }
         if waiting != nil { return search(atOnce: true) }
         guard sent != nil else { return }
@@ -269,7 +336,7 @@ final class TerminalFind {
         if opening { shown = true }
         if let text { query = Self.needle(from: text) }
         if opening || text != nil { search(atOnce: true) }
-        takeKeyboard()
+        keyboard.take()
     }
 
     /// Puts the bar away and ends the search: what it marked on the
@@ -285,35 +352,14 @@ final class TerminalFind {
     private func hide() {
         waiting?.cancel()
         waiting = nil
-        wantsKeyboard = false
+        keyboard.forget()
         shown = false
         forget()
     }
 
     // MARK: The keyboard
 
-    /// The bar's field, while there is one.
-    @ObservationIgnored private weak var field: NSTextField?
-    /// The keyboard was asked for before the bar had a field in a window.
-    @ObservationIgnored private var wantsKeyboard = false
-
-    /// Whether the bar's field is being typed in.
-    var hasKeyboard: Bool { field?.currentEditor() != nil }
-
-    private func takeKeyboard() {
-        guard let field, let window = field.window else { return wantsKeyboard = true }
-        // Taking it selects the text, also when it had it already.
-        window.makeFirstResponder(field)
-    }
-
-    /// The bar's field is in a window: it takes the keyboard if the bar was
-    /// opened for it, and not when its terminal is only shown again.
-    func mounted(_ field: NSTextField) {
-        self.field = field
-        guard wantsKeyboard else { return }
-        wantsKeyboard = false
-        field.window?.makeFirstResponder(field)
-    }
+    @ObservationIgnored let keyboard = FindKeyboard()
 
     /// Its terminal goes out of view, or comes back. Out of view the bar
     /// lets go of the keyboard, or what is typed next would go to a field
@@ -322,16 +368,15 @@ final class TerminalFind {
     func setInView(_ inView: Bool) {
         self.inView = inView
         guard !inView else { return show() }
-        wantsKeyboard = false
-        if hasKeyboard { field?.window?.makeFirstResponder(nil) }
+        keyboard.letGo()
     }
 }
 
-/// The find bar, over the top right corner of its terminal: the field, the
-/// count, the match above and the one below, and close.
+/// The find bar, over the top right corner of its terminal or page: the
+/// field, the count, the match above and the one below, and close.
 struct FindBar: View {
     @Environment(\.theme) private var theme
-    let find: TerminalFind
+    let find: any FindModel
 
     var body: some View {
         HStack(spacing: 0) {
@@ -349,8 +394,8 @@ struct FindBar: View {
                     .padding(.horizontal, 6)
             }
             Group {
-                IconButton(systemName: "chevron.up", size: 10, help: "Next Match (Return)") { find.move(.next) }
-                IconButton(systemName: "chevron.down", size: 10, help: "Previous Match (⇧Return)") { find.move(.previous) }
+                arrow("chevron.up", find.nextIsAbove ? .next : .previous)
+                arrow("chevron.down", find.nextIsAbove ? .previous : .next)
             }
             .disabled(!find.hasMatches)
             .opacity(find.hasMatches ? 1 : 0.4)
@@ -369,13 +414,19 @@ struct FindBar: View {
         }
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(theme.border, lineWidth: 1))
     }
+
+    private func arrow(_ symbol: String, _ step: FindStep) -> some View {
+        IconButton(systemName: symbol, size: 10, help: step == .next ? "Next Match (Return)" : "Previous Match (⇧Return)") {
+            find.move(step)
+        }
+    }
 }
 
 /// The find bar's text field, one line. An AppKit field, as the search's
 /// is (`SearchField`): it takes the keyboard when told to, and Return,
 /// ⇧Return and Escape reach the find instead of the text.
 struct FindField: NSViewRepresentable {
-    let find: TerminalFind
+    let find: any FindModel
     let text: String
     let color: NSColor
     let placeholderColor: NSColor
@@ -413,9 +464,9 @@ struct FindField: NSViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, NSTextFieldDelegate {
-        let find: TerminalFind
+        let find: any FindModel
 
-        init(_ find: TerminalFind) { self.find = find }
+        init(_ find: any FindModel) { self.find = find }
 
         func controlTextDidChange(_ note: Notification) {
             guard let field = note.object as? NSTextField else { return }
@@ -459,7 +510,7 @@ struct FindField: NSViewRepresentable {
     }
 
     final class Field: NSTextField {
-        weak var find: TerminalFind?
+        weak var find: (any FindModel)?
 
         /// In a window, it is the field its find gives the keyboard to.
         override func viewDidMoveToWindow() {
@@ -467,7 +518,7 @@ struct FindField: NSViewRepresentable {
             guard window != nil else { return }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.window != nil else { return }
-                self.find?.mounted(self)
+                self.find?.keyboard.mounted(self)
             }
         }
 
