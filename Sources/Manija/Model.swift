@@ -1253,6 +1253,11 @@ final class Space: Identifiable {
             guard focused, let self, let terminal else { return }
             self.focus(terminal.id)
         }
+        // So does a click on its find bar's field.
+        terminal.find.keyboard.onFocus = { [weak self, weak terminal] in
+            guard let self, let terminal else { return }
+            self.focus(terminal.id)
+        }
         terminal.onOpenFile = { [weak self] path in self?.openFile(path) }
     }
 

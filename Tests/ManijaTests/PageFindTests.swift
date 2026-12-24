@@ -203,6 +203,36 @@ private func lines(_ count: Int) -> String { (1 ... count).map { "line \($0) wor
         #expect(viewed.window.firstResponder === page)
     }
 
+    /// Return pressed before the search is done counts from what it picks,
+    /// and one for a text typed over since does not.
+    @Test func movingWaitsForTheSearch() async throws {
+        let viewed = Viewed(lines(30))
+        defer { viewed.end() }
+        await viewed.wait { viewed.page?.string.isEmpty == false }
+        let find = viewed.viewer.find
+        find.open()
+        find.type("words")
+        find.move(.next)
+        find.move(.next)
+        #expect(find.count == nil)
+        await viewed.wait { find.count != nil }
+        #expect(find.count == "3 of 30")
+
+        find.type("line")
+        find.move(.previous)
+        find.type("word")
+        await viewed.wait { find.query == "word" && viewed.marks.contains("word") }
+        #expect(find.count == "3 of 30")
+
+        find.close()
+        viewed.page?.setSelectedRange(NSRange(location: 0, length: 0))
+        viewed.page?.scroll(to: 0)
+        find.open()
+        find.move(.previous)
+        await viewed.wait { find.count != nil }
+        #expect(find.count == "30 of 30")
+    }
+
     @Test func theSelectionIsSearchedFor() async throws {
         let viewed = Viewed(lines(30))
         defer { viewed.end() }
@@ -310,5 +340,83 @@ private func lines(_ count: Int) -> String { (1 ... count).map { "line \($0) wor
             try await Task.sleep(for: .milliseconds(200))
             viewed.picture(to: folder + "/find-\(name).png")
         }
+    }
+}
+
+/// A terminal and a file side by side: the tab follows the keyboard into
+/// either's find bar, as it does into the pane itself.
+@MainActor
+@Suite(.serialized) struct AFindBarBesideAnotherPane {
+    /// The file, given the keyboard by its tab as the window does.
+    private struct Pane: View {
+        let space: Space
+        let viewer: FileViewer
+
+        var body: some View {
+            ViewerPane(viewer: viewer, shown: true, active: space.activeTab?.focusedID == viewer.id,
+                       open: { _ in }, focus: { space.focus(viewer.id) })
+        }
+    }
+
+    private func find<Kind: NSView>(_: Kind.Type, in view: NSView) -> Kind? {
+        (view as? Kind) ?? view.subviews.lazy.compactMap { find(Kind.self, in: $0) }.first
+    }
+
+    private func window(_ view: some View) -> (NSWindow, NSView) {
+        let host = NSHostingView(rootView: view.environment(\.theme, ThemeColors(palette: .dark)))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 420), styleMask: [.borderless], backing: .buffered, defer: true)
+        window.contentView = host
+        return (window, host)
+    }
+
+    private func wait(_ host: NSView, until condition: () -> Bool) async {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(10)
+        while !condition(), clock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+            host.layoutSubtreeIfNeeded()
+        }
+    }
+
+    @Test func aFilesFieldTurnsTheTabToItAndKeepsTheKeyboard() async throws {
+        let path = NSTemporaryDirectory() + "manija-tests-\(UUID().uuidString)/page.md"
+        Scratch.write(lines(30), to: path)
+        defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
+        let app = AppStore()
+        let space = try #require(app.newWindow().activeSpace)
+        let terminal = try #require(space.activeTerminal)
+        let viewer = space.openFile(path)
+        let (window, host) = window(Pane(space: space, viewer: viewer))
+        defer { window.contentView = nil }
+        await wait(host) { self.find(ReaderText.PageView.self, in: host)?.string.isEmpty == false }
+        viewer.find.open()
+        await wait(host) { viewer.find.hasKeyboard }
+        let field = try #require(find(FindField.Field.self, in: host))
+
+        // The terminal is clicked, and then the field.
+        window.makeFirstResponder(nil)
+        space.focus(terminal.id)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(space.activeTerminal === terminal)
+        window.makeFirstResponder(field)
+        await wait(host) { space.activeViewer === viewer }
+        #expect(space.activeViewer === viewer)
+        // The page, given the keyboard by its tab, leaves it to the field.
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(viewer.find.hasKeyboard)
+    }
+
+    @Test func aTerminalsFieldTurnsTheTabToIt() async throws {
+        let app = AppStore()
+        let space = try #require(app.newWindow().activeSpace)
+        let terminal = try #require(space.activeTerminal)
+        let viewer = space.openFile("/a/plan.md")
+        #expect(space.activeViewer === viewer)
+        let (window, host) = window(FindBar(find: terminal.find))
+        defer { window.contentView = nil }
+        await wait(host) { self.find(FindField.Field.self, in: host) != nil }
+        window.makeFirstResponder(try #require(find(FindField.Field.self, in: host)))
+        await wait(host) { space.activeTerminal === terminal }
+        #expect(space.activeTerminal === terminal)
     }
 }

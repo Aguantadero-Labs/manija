@@ -1283,6 +1283,7 @@ struct ReaderText: NSViewRepresentable {
         page.look = look
         page.find = find
         find?.page = page
+        find?.keyboard.onFocus = focus
         if page.column != column {
             page.column = column
             page.fit()
@@ -1311,9 +1312,11 @@ struct ReaderText: NSViewRepresentable {
         // top of the others would take the pointer meant for the one showing.
         if scroll.isHidden == shown { scroll.isHidden = !shown }
         if active, !coordinator.active {
-            // Given the keyboard by its tab, it takes it: to scroll, and to copy.
+            // Given the keyboard by its tab, it takes it: to scroll, and to
+            // copy. Not from its own find bar, a click on which is what had
+            // the tab turn to it.
             DispatchQueue.main.async { [weak scroll, weak page] in
-                guard let scroll, let page, !scroll.isHidden, let window = scroll.window else { return }
+                guard let scroll, let page, !scroll.isHidden, page.find?.hasKeyboard != true, let window = scroll.window else { return }
                 window.makeFirstResponder(page)
             }
         }

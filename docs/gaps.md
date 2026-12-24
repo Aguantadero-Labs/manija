@@ -279,7 +279,10 @@ terminal's (`FindModel`). `swift test` runs it on a viewer in a window never
 shown (`FindingInAPage`), and it was drawn off screen in both plain themes
 and looked at (`FindingInAPage.picture`, with `MANIJA_FIND_PICTURE` naming a
 folder). Not tried: the menu's keys choosing between a terminal and a file
-beside it (`AppDelegate.findTarget`), and Escape with the keyboard in the page.
+beside it (`AppDelegate.findTarget`), Escape with the keyboard in the page,
+and a click in the find bar of the pane beside the one with the keyboard,
+which turns the tab to it (`FindKeyboard.onFocus`; `swift test` gives the
+field the keyboard without a click, `AFindBarBesideAnotherPane`).
 
 - **Down is next, and typing goes to a match**, unlike in a terminal, where
   the newest is at the bottom and Return makes the first pick: a file is
