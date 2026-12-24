@@ -63,8 +63,20 @@ final class FindKeyboard {
     private weak var field: NSTextField?
     /// The keyboard was asked for before the bar had a field in a window.
     private var wanted = false
+    /// Told that the field took the keyboard, by a click on it too: the tab
+    /// follows, or its keys go on acting on the pane beside this one.
+    var onFocus: (() -> Void)?
 
     var isHeld: Bool { field?.currentEditor() != nil }
+
+    /// The field took the keyboard. Told once the click is done with, and
+    /// not when the keyboard has gone on elsewhere by then.
+    func taken() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isHeld else { return }
+            self.onFocus?()
+        }
+    }
 
     func take() {
         guard let field, let window = field.window else { return wanted = true }
@@ -526,6 +538,7 @@ struct FindField: NSViewRepresentable {
         override func becomeFirstResponder() -> Bool {
             let became = super.becomeFirstResponder()
             if became, let editor = currentEditor() as? NSTextView, let textColor { editor.insertionPointColor = textColor }
+            if became { find?.keyboard.taken() }
             return became
         }
     }

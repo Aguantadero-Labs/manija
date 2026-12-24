@@ -27,6 +27,9 @@ final class PageFind: FindModel {
     /// Whether the search under way scrolls to what it picks: one for what
     /// was typed does, one because the file changed does not.
     @ObservationIgnored private var reveals = false
+    /// How far down (up, below 0) to go from what the search under way
+    /// picks: Return pressed before it is done.
+    @ObservationIgnored private var steps = 0
 
     // MARK: Searching
 
@@ -72,8 +75,16 @@ final class PageFind: FindModel {
         matches = found
         let count = counted ? found.count : nil
         if total != count { total = count }
-        pick(found.isEmpty ? nil : found.firstIndex { $0.location >= anchor } ?? 0, reveal: reveals)
+        let first = found.isEmpty ? nil : found.firstIndex { $0.location >= anchor } ?? 0
+        pick(first.map { index(steps, from: $0) }, reveal: reveals || steps != 0)
         reveals = false
+        steps = 0
+    }
+
+    /// The match `steps` below one, or above it, around at the ends.
+    private func index(_ steps: Int, from index: Int) -> Int {
+        let moved = (index + steps) % matches.count
+        return moved < 0 ? moved + matches.count : moved
     }
 
     private func pick(_ index: Int?, reveal: Bool) {
@@ -97,13 +108,18 @@ final class PageFind: FindModel {
         let needle = TerminalFind.needle(from: text)
         guard needle != query else { return }
         query = needle
+        steps = 0
         search(reveal: true)
     }
 
     /// Down to the next match or up to the previous one, around at the ends.
+    /// With a search under way, from what it picks, once it is done.
     func move(_ step: FindStep) {
-        guard shown, searching == nil, let selected, !matches.isEmpty else { return }
-        pick((selected + (step == .next ? 1 : matches.count - 1)) % matches.count, reveal: true)
+        guard shown else { return }
+        let down = step == .next ? 1 : -1
+        guard searching == nil else { return steps += down }
+        guard let selected, !matches.isEmpty else { return }
+        pick(index(down, from: selected), reveal: true)
     }
 
     /// Shows the bar with the keyboard, its text selected. `text`: what to
@@ -113,7 +129,10 @@ final class PageFind: FindModel {
         if opening { shown = true }
         if opening || text != nil { anchor = page?.reading ?? 0 }
         if let text { query = TerminalFind.needle(from: text) }
-        if opening || text != nil { search(reveal: true) }
+        if opening || text != nil {
+            steps = 0
+            search(reveal: true)
+        }
         keyboard.take()
     }
 
