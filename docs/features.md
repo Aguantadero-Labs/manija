@@ -93,6 +93,14 @@ What is in the code today:
   A code block has a copy button at its top right while the pointer is on
   it. ⌘+ and ⌘- make the letters larger and smaller, as in a terminal, and
   ⌘0 puts them back.
+  ⌘F finds in the file with the keyboard, with the same bar as a
+  terminal's, in the text as it is shown (drawn, or as written). It goes to
+  the first match from what is in view as you type; Return, ⌘G or the down
+  arrow goes on down, ⇧Return, ⇧⌘G or the up arrow back up, and ⌘E searches
+  for what is selected. Escape or the ✕ closes it and leaves the match
+  picked selected. A file that changes is searched again without scrolling
+  (`PageFind` in `Sources/Manija/PageFind.swift`). A file deleted says "No
+  longer there", and shows again, at the same place, once it is back.
   While a viewer has the keyboard, the right panel stays with the terminal
   it was opened from. Beside a terminal, its header has a button to close
   it; alone in its tab, the tab closes it. Which files: `.md` and its kin, `.txt`, `.log`, patches, other

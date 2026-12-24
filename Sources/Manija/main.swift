@@ -508,22 +508,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     // MARK: Find
 
-    /// The terminal Find acts on: the one with the keyboard in the key
-    /// window, unless the search or the settings window is in front of it.
-    private var findTerminal: TerminalSession? {
-        guard !SettingsWindow.isKey(), let store, store.search == nil else { return nil }
-        return store.activeSpace?.activeTerminal
+    /// What Find acts on: the terminal or the file with the keyboard in the
+    /// key window, unless the search or the settings window is in front of it.
+    private enum FindTarget {
+        case terminal(TerminalSession)
+        case page(PageFind)
+
+        @MainActor var find: any FindModel {
+            switch self {
+            case let .terminal(terminal): terminal.find
+            case let .page(find): find
+            }
+        }
     }
 
-    /// Shows that terminal's find bar, or gives it the keyboard again.
-    @objc func showFind() { findTerminal?.find.open() }
-    @objc func findNext() { findTerminal?.find.move(.next) }
-    @objc func findPrevious() { findTerminal?.find.move(.previous) }
+    private var findTarget: FindTarget? {
+        guard !SettingsWindow.isKey(), let store, store.search == nil, let space = store.activeSpace else { return nil }
+        return space.activeTerminal.map(FindTarget.terminal) ?? space.activeViewer.map { .page($0.find) }
+    }
 
-    /// Finds what is selected in the terminal. libghostty reads the
+    /// Shows its find bar, or gives it the keyboard again.
+    @objc func showFind() {
+        switch findTarget {
+        case let .terminal(terminal): terminal.find.open()
+        case let .page(find): find.open()
+        case nil: break
+        }
+    }
+
+    @objc func findNext() { findTarget?.find.move(.next) }
+    @objc func findPrevious() { findTarget?.find.move(.previous) }
+
+    /// Finds what is selected there. libghostty reads a terminal's
     /// selection and asks for the bar with it (`TerminalSession.init`).
     @objc func findSelection() {
-        if findTerminal?.state.performBindingAction("search_selection") != true { NSSound.beep() }
+        let found = switch findTarget {
+        case let .terminal(terminal): terminal.state.performBindingAction("search_selection")
+        case let .page(find): find.openWithSelection()
+        case nil: false
+        }
+        if !found { NSSound.beep() }
     }
 
     /// A result in another window brings that window to the front.
@@ -576,8 +600,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case #selector(moveSpaceToNewWindow): return (store?.spaces.count ?? 0) > 1 && store?.activeSpace != nil
         case #selector(moveSpaceToWindow(_:)): return store?.activeSpace != nil
         case #selector(toggleSearch): return store != nil
-        case #selector(showFind), #selector(findSelection): return findTerminal != nil
-        case #selector(findNext), #selector(findPrevious): return findTerminal?.find.canMove == true
+        case #selector(showFind), #selector(findSelection): return findTarget != nil
+        case #selector(findNext), #selector(findPrevious): return findTarget?.find.canMove == true
         case #selector(toggleResumeAgents):
             item.state = AgentResume.isEnabled ? .on : .off
             return true
