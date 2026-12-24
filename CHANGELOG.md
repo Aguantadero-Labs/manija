@@ -5,6 +5,14 @@ heading for the release notes and for the update window, so each item is one
 line of plain text. [docs/releasing.md](docs/releasing.md) says when it is
 written.
 
+## 0.1.10-alpha
+
+- Find in a file open in the viewer with ⌘F, with the same bar as a terminal's. It goes to the first match as you type; Return and ⇧Return go down and up through the rest, and ⌘E searches for what is selected.
+- A file in the viewer that is written again shorter, or a long log that keeps growing, no longer looks empty: the page keeps its place or goes to the end.
+- A file that was deleted shows again in the viewer, at the same place, once it is back.
+- With the usage card folded, hold the pointer over a figure to see which agent and account it is for.
+- With terminals side by side, a click in the find bar of one makes it the one in front, so ⌘G and the keyboard stay with it.
+
 ## 0.1.9-alpha
 
 - An agent's row in the Agents tab is two lines: what it is doing and its status, then its space and, after the agent's mark, its model, effort and mode. When the panel is narrow, the space keeps only its emoji and the model gives up its details first.
