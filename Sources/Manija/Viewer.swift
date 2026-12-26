@@ -247,6 +247,107 @@ enum ViewerLink {
     }
 }
 
+/// A path a program broke over several rows. Claude Code wraps its text
+/// itself, so to the terminal each row is a line of its own, and a click
+/// gives only the piece on the row clicked. The pieces are put together
+/// here in every way they may go; which one is meant is told by which is on
+/// disk (`ViewerLink.existing`).
+enum WrappedPath {
+    /// The most rows looked at above the one clicked, and below it.
+    static let reach = 4
+    /// How near the right edge a row that was broken ends: programs leave
+    /// room for a margin and a scroll bar.
+    private static let margin = 8
+
+    /// What `link` may be, the likeliest first. `rows` are the rows around
+    /// the click, `row` the one clicked and `character` the place in it.
+    ///
+    /// A piece can be there on its own, as the folder a path is broken
+    /// after is, so longer ones go before it, but only when the rows they
+    /// join are filled: in a list, `docs/` above `plan.md` is two names.
+    static func candidates(_ link: String, rows: [String], row: Int, character: Int, columns: Int) -> [String] {
+        let link = link.trimmingCharacters(in: .whitespaces)
+        guard rows.indices.contains(row), !link.isEmpty, let piece = range(of: link, in: rows[row], at: character) else { return [link] }
+        let lines = rows.map(content)
+        let line = lines[row]
+        guard line.startIndex <= piece.lowerBound, piece.upperBound <= line.endIndex else { return [link] }
+
+        // Down: the piece runs to the end of its row, and each next row
+        // starts with more of it.
+        let rest = line[piece.upperBound...]
+        var ends = [(text: "", filled: true)]
+        if !rest.contains(where: \.isWhitespace) {
+            var text = String(rest), filled = true, at = row
+            while at + 1 < lines.count, !lines[at + 1].isEmpty {
+                filled = filled && isFilled(rows[at], lines[at], columns)
+                at += 1
+                let run = lines[at].prefix { !$0.isWhitespace }
+                text += run
+                // Without what a sentence put after it, so that a line
+                // number before that is at the end: `plan.md:12,`.
+                let bare = text.reversed().drop { ".,;:!?)]}>'\"`".contains($0) }.reversed()
+                if bare.count < text.count { ends.append((String(bare), filled)) }
+                ends.append((text, filled))
+                if run.count < lines[at].count { break }
+            }
+        }
+        // Up: the same, from the start of its row.
+        let lead = line[..<piece.lowerBound]
+        var starts = [(text: "", filled: true)]
+        if !lead.contains(where: \.isWhitespace) {
+            var text = String(lead), filled = true, at = row
+            while at > 0, !lines[at - 1].isEmpty {
+                at -= 1
+                filled = filled && isFilled(rows[at], lines[at], columns)
+                let run = String(lines[at].reversed().prefix { !$0.isWhitespace }.reversed())
+                // What opens before a path: `Read(/a/b`, a quote.
+                if let open = run.lastIndex(where: { "([{<\"'`".contains($0) }) {
+                    starts.append((run[run.index(after: open)...] + text, filled))
+                }
+                text = run + text
+                starts.append((text, filled))
+                if run.count < lines[at].count { break }
+            }
+        }
+        var sure: [String] = [], unsure: [String] = []
+        for start in starts.reversed() {
+            for end in ends.reversed() where !(start.text.isEmpty && end.text.isEmpty) {
+                let whole = start.text + link + end.text
+                if start.filled, end.filled { sure.append(whole) } else { unsure.append(whole) }
+            }
+        }
+        return sure + [link] + unsure
+    }
+
+    /// Where `link` is in `row`, around the character clicked.
+    private static func range(of link: String, in row: String, at character: Int) -> Range<String.Index>? {
+        var from = row.startIndex
+        while let found = row.range(of: link, range: from ..< row.endIndex) {
+            let start = row.distance(from: row.startIndex, to: found.lowerBound)
+            if start <= character, character < start + link.count { return found }
+            from = row.index(after: found.lowerBound)
+        }
+        return nil
+    }
+
+    /// A row without its margins, a box's sides or a scroll bar.
+    private static func content(_ row: String) -> Substring {
+        var row = Substring(row)
+        while let first = row.first, isEdge(first) { row = row.dropFirst() }
+        while let last = row.last, isEdge(last) { row = row.dropLast() }
+        return row
+    }
+
+    /// Space, or a line or block drawn with characters.
+    private static func isEdge(_ character: Character) -> Bool {
+        character.isWhitespace || character.unicodeScalars.allSatisfy { (0x2500 ... 0x259F).contains($0.value) }
+    }
+
+    private static func isFilled(_ row: String, _ content: Substring, _ columns: Int) -> Bool {
+        row.distance(from: row.startIndex, to: content.endIndex) >= columns - margin
+    }
+}
+
 /// A file's text, as much of it as the viewer shows.
 struct FileText: Sendable, Equatable {
     /// What tells one writing of a file from the next.
