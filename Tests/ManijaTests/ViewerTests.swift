@@ -987,3 +987,49 @@ import Testing
         #expect(restored.panelTerminal === restored.terminals[0])
     }
 }
+
+/// A path broken over rows by the program that printed it, as Claude Code does.
+@Suite struct WrappedPaths {
+    /// The file a click on `link`, where it is in row `row`, opens.
+    private func opened(_ link: String, row: Int, of rows: [String], in folders: [String] = [], columns: Int) -> String? {
+        let at = rows[row].range(of: link, options: .backwards)!.lowerBound
+        let character = rows[row].distance(from: rows[row].startIndex, to: at) + 1
+        return WrappedPath.candidates(link, rows: rows, row: row, character: character, columns: columns)
+            .lazy.compactMap { ViewerLink.existing($0, in: folders) }.first
+    }
+
+    @Test func aClickOnAnyRowOpensTheWholePath() {
+        Scratch.folder { folder in
+            let plan = folder + "/docs/a-long-name/plan.md"
+            Scratch.write("# Plan", to: plan)
+            let half = plan.index(plan.startIndex, offsetBy: folder.count + 8)
+            let start = String(plan[..<half]), end = String(plan[half...])
+            let columns = start.count + 4
+            #expect(opened(start, row: 0, of: ["  " + start, "  " + end], columns: columns) == plan)
+            #expect(opened(end, row: 1, of: ["  " + start, "  " + end], columns: columns) == plan)
+            // With a scroll bar at the right, a line number and more text.
+            #expect(opened(start, row: 0, of: ["  " + start + " █", "  " + end + ":12, then    │"], columns: columns) == plan)
+            // Opened by a tool's name, or by a quote.
+            #expect(opened(end, row: 1, of: ["⏺ Read(" + start, "  " + end + ")"], columns: columns + 5) == plan)
+            // Over three rows, from the middle one.
+            let cut = start.index(start.startIndex, offsetBy: 10)
+            let rows = ["see " + start[..<cut], "  " + start[cut...], "  " + end]
+            #expect(opened(String(start[cut...]), row: 1, of: rows, columns: 14) == plan)
+        }
+    }
+
+    @Test func aRowBrokenAfterAFolderOpensTheFile() {
+        Scratch.folder { folder in
+            Scratch.write("# Plan", to: folder + "/docs/plan.md")
+            let docs = folder + "/docs"
+            #expect(opened(docs + "/", row: 0, of: [docs + "/", "plan.md"], columns: docs.count + 1) == folder + "/docs/plan.md")
+            // Two names in a list are not one path.
+            #expect(opened("./docs/", row: 0, of: ["./docs/", "  plan.md"], in: [folder], columns: 80) == docs)
+        }
+    }
+
+    @Test func aPathOnItsOwnRowIsTakenAsItIs() {
+        #expect(WrappedPath.candidates("a/b.md", rows: ["one", "see a/b.md now", "two"], row: 1, character: 5, columns: 14) == ["a/b.md"])
+        #expect(WrappedPath.candidates("a/b.md", rows: ["other"], row: 0, character: 0, columns: 14) == ["a/b.md"])
+    }
+}

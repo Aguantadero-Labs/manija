@@ -179,20 +179,25 @@ final class TerminalSession: Identifiable {
         // mail app, a file the viewer shows in a tab, any other file or
         // folder as `Opening` says. A path that does not start at the root
         // is looked for where its agent works, then where its shell is.
-        state.onOpenURL = { [weak self] link, _ in
+        state.onOpenURL = { [weak self] link, kind in
             guard let self else { return false }
-            let folders = [self.agentFolder, self.cwd].compactMap { $0 }
             // Each opens once libghostty is done with the click.
             if let url = ViewerLink.address(link) {
                 DispatchQueue.main.async { NSWorkspace.shared.open(url) }
-            } else if let open = self.onOpenFile, let file = ViewerLink.file(link, in: folders) {
-                DispatchQueue.main.async { open(file) }
-            } else if let path = ViewerLink.existing(link, in: folders) {
-                DispatchQueue.main.async { Opening.open(path) }
-            } else {
-                return false
+                return true
             }
-            return true
+            // A path found in the text may be one row's piece of a longer
+            // one (`WrappedPath`). The rows are read a turn later too:
+            // libghostty may hold the screen's lock during the click.
+            if kind == .unknown, let view = self.hostView, let point = self.clickPoint(in: view) {
+                DispatchQueue.main.async { [weak self, weak view] in
+                    guard let self else { return }
+                    let cell = view?.viewportCell(at: point)
+                    self.openFile(cell.map { self.wrappedPaths(link, at: $0) } ?? [link])
+                }
+                return true
+            }
+            return self.openFile([link])
         }
         // An unsafe paste and a program writing the clipboard ask first.
         state.onClipboardConfirmationRequest = { [weak self] request in
@@ -373,11 +378,65 @@ final class TerminalSession: Identifiable {
     private func screenText(_ raw: ghostty_surface_t) -> String {
         let corner = { (coord: ghostty_point_coord_e) in ghostty_point_s(tag: GHOSTTY_POINT_VIEWPORT, coord: coord, x: 0, y: 0) }
         let all = ghostty_selection_s(top_left: corner(GHOSTTY_POINT_COORD_TOP_LEFT), bottom_right: corner(GHOSTTY_POINT_COORD_BOTTOM_RIGHT), rectangle: false)
+        return text(raw, all)
+    }
+
+    private func text(_ raw: ghostty_surface_t, _ selection: ghostty_selection_s) -> String {
         var text = ghostty_text_s()
-        guard ghostty_surface_read_text(raw, all, &text) else { return "" }
+        guard ghostty_surface_read_text(raw, selection, &text) else { return "" }
         defer { ghostty_surface_free_text(raw, &text) }
         guard let bytes = text.text else { return "" }
         return String(decoding: UnsafeRawBufferPointer(start: bytes, count: Int(text.text_len)), as: UTF8.self)
+    }
+
+    /// Opens the first of `links` that names a file or folder that is there:
+    /// in the viewer when it shows it, else as `Opening` says.
+    @discardableResult
+    private func openFile(_ links: [String]) -> Bool {
+        let folders = [agentFolder, cwd].compactMap { $0 }
+        for link in links {
+            if let open = onOpenFile, let file = ViewerLink.file(link, in: folders) {
+                DispatchQueue.main.async { open(file) }
+                return true
+            }
+            if let path = ViewerLink.existing(link, in: folders) {
+                DispatchQueue.main.async { Opening.open(path) }
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Where the click being handled is, in `view`.
+    private func clickPoint(in view: NSView) -> NSPoint? {
+        guard let window = view.window else { return nil }
+        let event = NSApp.currentEvent.flatMap { $0.type == .leftMouseUp && $0.window === window ? $0 : nil }
+        return view.convert(event?.locationInWindow ?? window.mouseLocationOutsideOfEventStream, from: nil)
+    }
+
+    /// What `link`, clicked at `cell`, may be with the rows around it.
+    private func wrappedPaths(_ link: String, at cell: TerminalViewportCell) -> [String] {
+        guard let raw = rawSurface else { return [link] }
+        let size = ghostty_surface_size(raw)
+        let columns = Int(size.columns)
+        guard cell.row >= 0, cell.row < Int(size.rows), cell.column >= 0, cell.column < columns else { return [link] }
+        let first = max(cell.row - WrappedPath.reach, 0)
+        let last = min(cell.row + WrappedPath.reach, Int(size.rows) - 1)
+        return WrappedPath.candidates(
+            link,
+            rows: (first ... last).map { rowText(raw, $0, through: columns - 1) },
+            row: cell.row - first,
+            // Counted in characters: a wide one before it takes two columns.
+            character: max(rowText(raw, cell.row, through: cell.column).count - 1, 0),
+            columns: columns
+        )
+    }
+
+    /// One row of the visible screen, to a column. Read alone, since a read
+    /// of several joins the rows the terminal itself wrapped.
+    private func rowText(_ raw: ghostty_surface_t, _ row: Int, through column: Int) -> String {
+        let point = { (x: Int) in ghostty_point_s(tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_EXACT, x: UInt32(x), y: UInt32(row)) }
+        return text(raw, ghostty_selection_s(top_left: point(0), bottom_right: point(column), rectangle: false))
     }
 
     /// What was read of a process of its foreground job. It is read again

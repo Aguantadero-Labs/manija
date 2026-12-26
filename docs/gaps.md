@@ -326,6 +326,16 @@ file). Not tried, and where to look first:
   on purpose, since taking it would mean finding the word under the
   pointer and underlining it ourselves. A path that is not whole is looked for in the folder the agent works
   in, then the shell's.
+- **A path a program breaks over rows itself**, as Claude Code does, is a
+  line per row to Ghostty, which gives only the piece on the row clicked.
+  `WrappedPath` joins it with up to four rows above and below, and opens
+  what is on disk. Tested as text (`WrappedPaths`), and once with clicks sent to a
+  terminal in a window off screen; not with Claude Code itself.
+  Left out: only the clicked row's piece is underlined, and a row whose
+  piece Ghostty takes for no path (`an.md`, the end of `docs/plan.md`)
+  cannot be clicked, so click another row of it; a path with a space at or
+  near the break; and web addresses, which nothing on disk can confirm, so
+  one broken this way opens cut short.
 - **The keyboard.** The page takes it when its tab gives it to it
   (`ReaderText.updateNSView`, `active`), to scroll and to copy, and a click
   on the page tells the tab it has it (`PageView.becomeFirstResponder`,
