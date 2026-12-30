@@ -84,8 +84,9 @@ seconds, in real time but for a second of the app starting).
 <img src="https://manija.sh/img/usage.png" width="472" alt="The usage card with three accounts: Claude Code on a personal and on a work login, and Codex, each with bars for its Session and Weekly limits, the percent used and when each resets">
 
 A card at the bottom of the Agents tab shows how much of each account's
-session and weekly limits you've used, and when they reset. Ten agents on two
-logins count as two accounts. Claude Code and Codex for now; you can turn it
+session and weekly limits you've used, and when they reset, and any paid
+credits it is spending beyond its plan. Ten agents on two logins count as two
+accounts. Claude Code and Codex for now; you can turn it
 off in Settings.
 
 ## Windows and themes
