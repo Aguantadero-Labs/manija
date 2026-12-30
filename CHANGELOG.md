@@ -5,6 +5,10 @@ heading for the release notes and for the update window, so each item is one
 line of plain text. [docs/releasing.md](docs/releasing.md) says when it is
 written.
 
+## 0.1.12-alpha
+
+- The usage card has a Credits line for an account that is spending paid credits beyond its plan: how much, and how much of its spend limit when one is set. For Claude Code and Codex, and only while credits are in use.
+
 ## 0.1.11-alpha
 
 - Command-click a long path that Claude Code broke over two or more rows: with Command held it is underlined on every row it is on, and a click on any of them opens it.
