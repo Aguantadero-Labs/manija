@@ -1044,6 +1044,7 @@ struct TerminalPane: View {
             PaneHeader(terminal: terminal, close: close)
             theme.border.frame(height: 1)
             TerminalSurfaceView(context: terminal.state)
+                .overlay { WrappedLinkLines(links: terminal.links) }
                 .overlay(alignment: .topTrailing) {
                     if terminal.find.shown { FindBar(find: terminal.find).padding(8) }
                 }

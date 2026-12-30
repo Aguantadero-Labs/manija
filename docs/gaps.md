@@ -283,6 +283,11 @@ beside it (`AppDelegate.findTarget`), Escape with the keyboard in the page,
 and a click in the find bar of the pane beside the one with the keyboard,
 which turns the tab to it (`FindKeyboard.onFocus`; `swift test` gives the
 field the keyboard without a click, `AFindBarBesideAnotherPane`).
+One of that suite's tests, `aFilesFieldTurnsTheTabToItAndKeepsTheKeyboard`,
+fails some runs of the whole of `swift test`: 6 of 30 on 2026-12-30, at
+its check that the terminal has the tab a tenth of a second after it was
+given it, before the field is. Why was not looked for; run it again
+before taking a failure there for a fault in a change.
 
 - **Down is next, and typing goes to a match**, unlike in a terminal, where
   the newest is at the bottom and Return makes the first pick: a file is
@@ -323,19 +328,49 @@ file). Not tried, and where to look first:
   addresses, and paths that start with `/`, `./`, `../`, `~/`, `$VAR/` or
   a dot-folder, or have a folder in them. A bare file name
   (`some_file.jpg`) is never underlined, so it cannot be clicked; left so
-  on purpose, since taking it would mean finding the word under the
-  pointer and underlining it ourselves. A path that is not whole is looked for in the folder the agent works
+  on purpose. The word under the pointer is found and underlined here only
+  for a path broken over rows (next). A path that is not whole is looked for in the folder the agent works
   in, then the shell's.
 - **A path a program breaks over rows itself**, as Claude Code does, is a
-  line per row to Ghostty, which gives only the piece on the row clicked.
-  `WrappedPath` joins it with up to four rows above and below, and opens
-  what is on disk. Tested as text (`WrappedPaths`), and once with clicks sent to a
-  terminal in a window off screen; not with Claude Code itself.
-  Left out: only the clicked row's piece is underlined, and a row whose
-  piece Ghostty takes for no path (`an.md`, the end of `docs/plan.md`)
-  cannot be clicked, so click another row of it; a path with a space at or
-  near the break; and web addresses, which nothing on disk can confirm, so
-  one broken this way opens cut short.
+  line per row to Ghostty, which looks for a link a row at a time. It gives
+  only the piece on the row clicked, and a piece that reads as no path is
+  no link at all: a path with no `/`, `./` or `~/` at its start is one to
+  Ghostty only with a folder and a dot after it on the same row, so
+  `docs/long-na` above `me.md` is a link on neither row. That is how Claude
+  Code prints most paths in what it says.
+  `WrappedPath` joins a piece with up to four rows above and below, and the
+  way that is on disk is the path. `WrappedLinks` looks for one under the
+  pointer while Command is held (with Shift too while the program takes the
+  mouse, Ghostty's own rule), underlines every piece of it
+  (`WrappedLinkLines`, drawn over the terminal; not the piece on the
+  pointer's row when Ghostty underlines that one itself), and takes a click
+  on any of them before Ghostty hears of it. A click on a piece that is a
+  link to Ghostty, where `WrappedLinks` found nothing, still comes through
+  `onOpenURL` and is joined there.
+  Tested as text, with the rows Claude Code 2.1.358 prints at 56 and 70
+  columns (`WrappedPaths`), and on a surface of libghostty's own in a
+  window never shown, the pointer and the clicks given to its view as
+  events (`LinksBrokenOverRows`): which cells are underlined, what a click
+  opens, and that the lines go when their rows are written over. Not seen
+  in the running app: where the line sits under the text and how it looks
+  beside Ghostty's own were not looked at on a screen.
+  Left out: a path with a space at or near the break; web addresses, which
+  nothing on disk can confirm, so one broken this way opens cut short; a
+  pointer that rests while the screen changes under it, since a path is
+  looked for when the pointer reaches another cell, as Ghostty's own links
+  are; and the pointer's shape, which stays as it is over one (as over
+  Ghostty's links here).
+  Decisions: the line is the theme's text color, whatever color the program
+  gave the path, since a cell's color cannot be read. The disk is asked off
+  the main thread for the underline, and on it for a click that comes
+  before that answer. Pieces are not joined into a name longer than a disk
+  holds (`WrappedPath.mayBeOnDisk`: 255, a whole path 1024, each with room
+  for a line number), so text with no spaces in it is looked for nowhere.
+  A cell with nothing in it is no piece of a path, nor the space after a
+  word that word. Only a path broken over rows is found this way: a
+  bare file name whole on its row (above) still is not, though the same
+  code could, since every word that names a file where the agent works
+  would then be a link.
 - **The keyboard.** The page takes it when its tab gives it to it
   (`ReaderText.updateNSView`, `active`), to scroll and to copy, and a click
   on the page tells the tab it has it (`PageView.becomeFirstResponder`,
@@ -1434,6 +1469,19 @@ change still reaches the package's own `TerminalSurfaceView`, which observes
 the whole `TerminalViewState`: with eight agents at work and the app hidden
 that was about 4% of a CPU of the 7% left. Only libghostty-spm can narrow what
 that view observes.
+
+#### The pointer over a terminal was timed in a test, not in the app
+
+What a move of the pointer costs with Command held
+([performance.md](performance.md#the-pointer-over-a-terminal)) was timed
+with `PointerBenchmarks`, on a terminal with no shell in a window never
+shown. Not measured: the same in the running app, with a window shown and
+agents at work.
+Left as it is: over text with no spaces in it, each cell the pointer
+reaches with Command held still takes about 0.1 ms on the main thread,
+most of it in going through the row a character at a time
+(`WrappedPath.joined`); and a look at the disk that the pointer has
+already moved on from is not stopped, it ends by itself.
 
 #### No benchmark of the running app is kept
 

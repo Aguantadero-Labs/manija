@@ -90,6 +90,37 @@ frame of whatever terminal is in front.
   settings all read through `TailLog`. `OutputLog` reads forward from the
   start, for outputs that need the whole conversation.
 
+### The pointer over a terminal
+
+`WrappedLinks` hears every move of the pointer over a terminal, to find a
+path broken over rows under it while Command is held. Timed with
+`PointerBenchmarks` on a terminal of libghostty's own, 185 columns wide in
+a window never shown, in a release build; not in the app.
+
+- **Do nothing on a move unless a key asks for it.** With no key held a
+  move compares the keys and returns, under 0.1 µs. With Command held the
+  screen is looked at only when the pointer reaches another cell, as
+  libghostty does for its own links: 0.5 µs inside one cell.
+- **Read the row under the pointer before the rows around it.** Every read
+  of the screen waits for the terminal, several times longer while output
+  comes in. Finding the cell is one read. A cell with nothing in it is one
+  more and a word in the middle of its row three more; only for the first
+  and last words of a row are the rows around it read too, eight of them.
+  To another cell mid row took 12 µs and takes 3.7,
+  or 39 and 15 while output comes in. In a row's last word it takes 28 µs,
+  and 53 while output comes in.
+- **Do not put together what cannot be on disk, nor ask the disk for it.**
+  Text with no spaces in it (a key, a minified file) fills every row, so
+  each went with the next: 25 ways of 23,000 characters in all for each
+  cell crossed, 0.2 ms on the main thread and 1.5 ms of looks at the disk
+  off it. No name on disk is longer than 255, so the joining stops there
+  (`WrappedPath.mayBeOnDisk`): 0.11 ms, and the disk is not asked.
+- **Draw a few lines as colors, not in a `Canvas`.** A color is a layer
+  with a background and nothing to draw. A `Canvas` is a drawing layer as
+  large as all it draws together, 912 by 32 points for two lines in the
+  check, drawn again when they change. Seen in the layers each makes in a
+  window never shown, not timed.
+
 ### Pages and pictures from files
 
 - **Bound what one file can make the app hold.** A Markdown page names its
@@ -152,4 +183,5 @@ fixed the others:
   used), then count the sessions, views and states left, and run `leaks`
   on the process.
 - `Tests/ManijaTests/Benchmarks.swift` times the per-terminal work in
-  isolation ([building.md](building.md)); it does not run the app.
+  isolation, and `PointerBenchmarks` a move of the pointer over a terminal
+  ([building.md](building.md)); neither runs the app.
