@@ -97,6 +97,28 @@ func shortPath(_ path: String, home: String = homeFolder) -> String {
     path == home ? "~" : path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
 }
 
+/// A file's size and dates.
+struct FileDates: Equatable {
+    let size: UInt64
+    let made: Date
+    let modified: Date
+}
+
+/// A file's size and dates from one `lstat`, for the files an agent's read
+/// goes through: every sub-agent its conversation ever had, each time.
+/// `FileManager.attributesOfItem` gives them too, with the names of the
+/// file's owner and group and its extended attributes, each looked up
+/// apart: 44 µs a file against 1.7 µs (`Benchmarks.look`). Like it, a link
+/// is not followed. Nil when the file cannot be looked at.
+func fileDates(_ path: String) -> FileDates? {
+    var info = stat()
+    guard lstat(path, &info) == 0 else { return nil }
+    func date(_ time: timespec) -> Date {
+        Date(timeIntervalSince1970: TimeInterval(time.tv_sec) + TimeInterval(time.tv_nsec) / 1_000_000_000)
+    }
+    return FileDates(size: UInt64(max(info.st_size, 0)), made: date(info.st_birthtimespec), modified: date(info.st_mtimespec))
+}
+
 /// What is in a folder, as full paths, the last name first: for folders
 /// named by date, the newest first. None when it cannot be read.
 func folderEntries(_ path: String) -> [String] {
@@ -132,14 +154,12 @@ final class FileMemo<Value> {
     /// The value for the file as it is now: the kept one if the file has not
     /// changed, else `compute`'s. Nil when the file cannot be looked at.
     func value(for path: String, compute: (String) -> Value) -> Value? {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
-              let size = (attributes[.size] as? NSNumber)?.uint64Value,
-              let modified = attributes[.modificationDate] as? Date else { return nil }
-        if let kept = entries.withLockUnchecked({ $0[path] }), kept.size == size, kept.modified == modified { return kept.value }
+        guard let dates = fileDates(path) else { return nil }
+        if let kept = entries.withLockUnchecked({ $0[path] }), kept.size == dates.size, kept.modified == dates.modified { return kept.value }
         let value = compute(path)
         entries.withLockUnchecked { kept in
             if kept.count > 512 { kept.removeAll() }
-            kept[path] = Entry(size: size, modified: modified, value: value)
+            kept[path] = Entry(size: dates.size, modified: dates.modified, value: value)
         }
         return value
     }

@@ -552,9 +552,7 @@ enum Stores {
     private static let files = FileManager.default
 
     private static func dates(_ path: String) -> (made: Date, touched: Date)? {
-        guard let attributes = try? files.attributesOfItem(atPath: path),
-              let made = attributes[.creationDate] as? Date, let touched = attributes[.modificationDate] as? Date else { return nil }
-        return (made, touched)
+        fileDates(path).map { ($0.made, $0.modified) }
     }
 
     /// The first line of a JSON-lines file, when it is an object and short
@@ -588,8 +586,20 @@ enum Stores {
     /// When a process started, as Claude Code writes it in `procStart`: as
     /// `ps -o lstart` gives it, in UTC, `Fri Dec  4 23:08:59 2026`.
     static func processStart(_ text: String) -> Date? {
-        processStartFormat.date(from: text.split(separator: " ").joined(separator: " "))
+        if let known = processStarts.withLock({ $0[text] }) { return known }
+        let date = processStartFormat.date(from: text.split(separator: " ").joined(separator: " "))
+        processStarts.withLock { cache in
+            if cache.count > 256 { cache.removeAll() }
+            cache[text] = .some(date)
+        }
+        return date
     }
+
+    /// What each was read as. A process's start never changes, and the
+    /// file that says it is read three times for each read of an agent's
+    /// files: the date took 60 µs to read each time, 0.1 µs kept
+    /// (`Benchmarks.look`).
+    private static let processStarts = OSAllocatedUnfairLock(initialState: [String: Date?]())
 
     /// Made once: it is read for every Claude Code agent every second or
     /// two, and a formatter costs far more to make than to use. Formatters

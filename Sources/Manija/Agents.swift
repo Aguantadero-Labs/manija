@@ -371,20 +371,44 @@ extension Dictionary where Key == Agent {
 /// of its screen. The same signals Herdr matches on, as one set of rules for
 /// every agent rather than a manifest each.
 enum AgentScreen {
-    /// The bottom of a screen: its last lines with anything on them, in lower case.
+    /// How many of a screen's last lines are read.
+    static let depth = 14
+
+    /// The bottom of a screen: its last lines with anything on them, in
+    /// lower case. Read from the end, and only as far up as the lines kept:
+    /// the rest of the screen is not gone through, nor put in lower case.
     static func recent(_ screen: String) -> [String] {
-        let lines = screen.lowercased().split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        return Array(lines.suffix(14))
+        var lines: [String] = []
+        var rest = screen.utf8[...]
+        while lines.count < depth, !rest.isEmpty {
+            let row: Substring.UTF8View
+            if let end = rest.lastIndex(of: UInt8(ascii: "\n")) {
+                row = rest[rest.index(after: end)...]
+                rest = rest[..<end]
+            } else {
+                row = rest
+                rest = rest[rest.endIndex...]
+            }
+            let line = Substring(row).trimmingCharacters(in: .whitespaces)
+            if !line.isEmpty { lines.append(line.lowercased()) }
+        }
+        return lines.reversed()
     }
 
     static func status(title: String, screen: String) -> AgentStatus {
+        status(title: title, recent: recent(screen))
+    }
+
+    /// `lines`: the bottom of its screen (`recent`), which a look reads once
+    /// for this and for its mode and model.
+    static func status(title: String, recent lines: [String]) -> AgentStatus {
         let title = title.lowercased()
-        let recent = recent(screen)[...]
+        let recent = lines[...]
         let text = recent.joined(separator: "\n")
-        func has(_ needles: String...) -> Bool { needles.allSatisfy(text.contains) }
+        func has(_ needles: String...) -> Bool { needles.allSatisfy { holds(text, $0) } }
 
         // Titles are the agent's own word on its state: they win.
-        if title.contains("action required") { return .waiting }
+        if holds(title, "action required") { return .waiting }
         if title.unicodeScalars.contains(where: isSpinner) { return .working }
 
         if has("esc to cancel", "enter to confirm") || has("esc to cancel", "enter to select")
@@ -393,26 +417,42 @@ enum AgentScreen {
             || has("do you want to", "❯") || has("would you like to", "❯")
             || has("allow command?") || has("apply this change?")
             || has("permission required", "allow once")
-            || recent.suffix(3).contains(where: { $0.contains("(y/n)") || $0.contains("[y/n]") })
+            || recent.suffix(3).contains(where: { holds($0, "(y/n)") || holds($0, "[y/n]") })
         { return .waiting }
 
+        // A pattern is tried only on text that has what it starts from.
         if has("esc to interrupt") || has("esc interrupt") || has("ctrl+c to interrupt")
-            || matches(cancelCount, text)
-            || recent.contains(where: { matches(spinnerLine, $0) })
+            || has("esc to cancel, ") && matches(cancelCount, text)
+            || recent.contains(where: { $0.unicodeScalars.contains(where: isBraille) && matches(spinnerLine, $0) })
         { return .working }
 
         // A failure is the last thing said, not something further up the transcript.
         let last = recent.suffix(8)
         if last.contains(where: { line in
-            matches(apiError, line)
+            holds(line, "api error") && matches(apiError, line)
                 || line.hasPrefix("■ ")
-                || line.contains("credit balance is too low")
-                || line.contains("invalid api key")
-                || line.contains("rate limit reached")
-                || line.contains("usage limit reached")
+                || holds(line, "credit balance is too low")
+                || holds(line, "invalid api key")
+                || holds(line, "rate limit reached")
+                || holds(line, "usage limit reached")
         }) { return .error }
 
         return .idle
+    }
+
+    /// Whether `text` has `needle` in it, byte for byte. `String.contains`
+    /// goes through both a character at a time, working out where each one
+    /// ends: some twenty of those over the bottom of a screen were close to
+    /// half of the 1 ms a look at an agent took (`Benchmarks.look`).
+    static func holds(_ text: String, _ needle: String) -> Bool {
+        let found = text.utf8.withContiguousStorageIfAvailable { text in
+            needle.utf8.withContiguousStorageIfAvailable { needle -> Bool in
+                guard !needle.isEmpty, needle.count <= text.count else { return false }
+                return memmem(text.baseAddress, text.count, needle.baseAddress, needle.count) != nil
+            }
+        }
+        // A string that is not kept as UTF-8, one bridged from AppKit say.
+        return (found ?? nil) ?? text.contains(needle)
     }
 
     // Compiled once: the status of every agent is read twice a second.
@@ -426,9 +466,14 @@ enum AgentScreen {
         pattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
 
+    /// Braille patterns: the frames of a spinner.
+    private static func isBraille(_ scalar: Unicode.Scalar) -> Bool {
+        (0x2801 ... 0x28FF).contains(scalar.value)
+    }
+
     /// Braille patterns and half circles: the frames agents animate in their title while busy.
     private static func isSpinner(_ scalar: Unicode.Scalar) -> Bool {
-        (0x2801 ... 0x28FF).contains(scalar.value) || (0x25D0 ... 0x25D3).contains(scalar.value)
+        isBraille(scalar) || (0x25D0 ... 0x25D3).contains(scalar.value)
     }
 }
 

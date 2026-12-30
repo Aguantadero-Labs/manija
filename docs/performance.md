@@ -47,9 +47,50 @@ frame of whatever terminal is in front.
   look again every 20 seconds while another app is in front, and at once
   when Manija comes back. A new periodic look should wait the same way
   rather than on a timer of its own.
-- **Skip what nobody can see.** The agents' timer reads a terminal's screen
-  only while its window can be seen (`AppDelegate.canBeSeen`), and has
-  0.1 s of tolerance so the system can group its wake-ups.
+- **Skip what nobody can see, where nothing is lost by it.** A window out
+  of sight draws none of its terminals (`AppDelegate.canBeSeen`). The
+  agents' timer still looks at every agent, seen or not: a turn that ends
+  unseen has to show as done. So a look at an agent with nothing new has to
+  cost next to nothing (below). The timer has 0.1 s of tolerance, so the
+  system can group its wake-ups.
+
+### What is looked at again and again
+
+The agents' timer looks at every terminal twice a second, for as long as
+the app runs. With 68 terminals open, 45 of them agents and one at work,
+it used 13% of a CPU and the reads of the agents' files another 5%, of the
+21% the app used in all (0.1.10-alpha, sampled on this Mac): each look read
+everything again, and for all but one agent found what it had found before.
+
+- **Compare before reading again.** An agent at rest shows the same screen
+  for hours. A look compares the bytes of its screen and its title with the
+  last look's, and reads its status, mode and model only when they differ
+  (`TerminalSession.readScreen`): 1,011 µs a look before, 0.1 µs to compare
+  a screen that has not changed, 100 µs to read one that has.
+- **Read only the part of a text that is used.** The status goes by a
+  screen's last 14 lines. The whole screen was put in lower case and split
+  to get them, twice a look; they are read from its end now
+  (`AgentScreen.recent`), 31 µs.
+- **Look for plain text as bytes** (`AgentScreen.holds`). `String.contains`
+  goes through both strings a character at a time, working out where each
+  one ends: some twenty of those over the bottom of a screen were close to
+  half of a look. Try a pattern only on text that has what it starts from.
+- **Read files at the pace of what goes on** (`FilesPace`). An agent's
+  files are read every second while it works, has a sub-agent or a command
+  of its own running, or its screen changed in the last ten seconds; else
+  every ten seconds, and each quiet agent on a look of its own. What an
+  agent does next shows on its screen first.
+- **Ask the kernel about one process, not all of them.** Listing a process
+  group (`proc_listpids`) goes through every process there is; whether the
+  agent found last time is still in the group in front is one `getpgid`
+  (`TerminalSession.agentInFront`).
+- **A file's dates are one `lstat`** (`fileDates`): 1.7 µs.
+  `FileManager.attributesOfItem` also reads the names of its owner and
+  group and its extended attributes, 44 µs a file, and an agent's read went
+  through every sub-agent its conversation ever had.
+- **Keep what was worked out from something that never changes.** A
+  process's start, as Claude Code writes it, took 60 µs to read as a date,
+  three times for each read of an agent's files (`Stores.processStart`).
 
 ### Windows and animation
 
@@ -160,6 +201,13 @@ a window never shown, in a release build; not in the app.
 What found the problems above, including one introduced by the pass that
 fixed the others:
 
+- **Sample the app as it is used, with as many terminals as it has.**
+  `sample <pid> 10` on the installed app, open for a day with 68 terminals,
+  showed what eight agents in the VM had not: work done for every terminal
+  on every look adds up with their number, at rest too. A release has no
+  names for the app's own functions; the system's calls under each say
+  which it is (`proc_listpids`, `StringProtocol.contains`,
+  `attributesOfItem`). Count the samples that are not waiting, by thread.
 - **Measure a release build.** A debug build's timings say little about
   what people run.
 - **Measure the case people see, with a window in front and agents at
@@ -183,5 +231,6 @@ fixed the others:
   used), then count the sessions, views and states left, and run `leaks`
   on the process.
 - `Tests/ManijaTests/Benchmarks.swift` times the per-terminal work in
-  isolation, and `PointerBenchmarks` a move of the pointer over a terminal
+  isolation (`look`: a look at an agent's screen and a read of its files),
+  and `PointerBenchmarks` a move of the pointer over a terminal
   ([building.md](building.md)); neither runs the app.
