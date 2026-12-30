@@ -248,75 +248,205 @@ enum ViewerLink {
 }
 
 /// A path a program broke over several rows. Claude Code wraps its text
-/// itself, so to the terminal each row is a line of its own, and a click
-/// gives only the piece on the row clicked. The pieces are put together
-/// here in every way they may go; which one is meant is told by which is on
-/// disk (`ViewerLink.existing`).
+/// itself, so to the terminal each row is a line of its own: a click gives
+/// only the piece on the row clicked, and a piece that reads as no path
+/// (`docs/long-na` with `me.md` under it) is no link at all. The pieces are
+/// put together here in every way they may go; which one is meant is told
+/// by which is on disk (`ViewerLink.existing`).
 enum WrappedPath {
     /// The most rows looked at above the one clicked, and below it.
     static let reach = 4
     /// How near the right edge a row that was broken ends: programs leave
     /// room for a margin and a scroll bar.
     private static let margin = 8
+    /// What opens before a path: `Read(/a/b`, a quote.
+    private static let openers = "([{<\"'`"
+    /// What a sentence puts after one.
+    private static let closers = ".,;:!?)]}>'\"`"
+    /// Room for what may follow a path and is not of it: a `:line:column`,
+    /// and what a sentence puts after.
+    private static let room = 32
+
+    /// One piece of a path: its row, and which of the row's characters.
+    struct Piece: Equatable {
+        let row: Int
+        let characters: Range<Int>
+    }
+
+    /// One way the pieces may go together.
+    struct Joined: Equatable {
+        let path: String
+        /// Where its pieces are, top to bottom: one when it is the piece
+        /// on its own, none when that was not found in its row.
+        let pieces: [Piece]
+    }
+
+    /// A path broken over rows that is on disk.
+    struct Found: Equatable {
+        /// The file or folder, by its full path.
+        let path: String
+        let pieces: [Piece]
+    }
 
     /// What `link` may be, the likeliest first. `rows` are the rows around
     /// the click, `row` the one clicked and `character` the place in it.
+    static func candidates(_ link: String, rows: [String], row: Int, character: Int, columns: Int) -> [String] {
+        joined(link, rows: rows, row: row, character: character, columns: columns).map(\.path)
+    }
+
+    /// `candidates`, with where the pieces of each are.
     ///
     /// A piece can be there on its own, as the folder a path is broken
     /// after is, so longer ones go before it, but only when the rows they
     /// join are filled: in a list, `docs/` above `plan.md` is two names.
-    static func candidates(_ link: String, rows: [String], row: Int, character: Int, columns: Int) -> [String] {
+    static func joined(_ link: String, rows: [String], row: Int, character: Int, columns: Int) -> [Joined] {
         let link = link.trimmingCharacters(in: .whitespaces)
-        guard rows.indices.contains(row), !link.isEmpty, let piece = range(of: link, in: rows[row], at: character) else { return [link] }
+        let alone = [Joined(path: link, pieces: [])]
+        guard rows.indices.contains(row), !link.isEmpty, let piece = range(of: link, in: rows[row], at: character) else { return alone }
         let lines = rows.map(content)
         let line = lines[row]
-        guard line.startIndex <= piece.lowerBound, piece.upperBound <= line.endIndex else { return [link] }
+        guard line.startIndex <= piece.lowerBound, piece.upperBound <= line.endIndex else { return alone }
+        // A row's content shares its indices with the row.
+        func span(_ range: Range<String.Index>, of row: Int) -> Piece {
+            let from = rows[row].distance(from: rows[row].startIndex, to: range.lowerBound)
+            return Piece(row: row, characters: from ..< from + rows[row].distance(from: range.lowerBound, to: range.upperBound))
+        }
+        /// What the path has on one side of the piece, and in which rows.
+        typealias Side = (text: String, filled: Bool, pieces: [Piece])
 
         // Down: the piece runs to the end of its row, and each next row
         // starts with more of it.
         let rest = line[piece.upperBound...]
-        var ends = [(text: "", filled: true)]
+        var ends: [Side] = [("", true, [])]
         if !rest.contains(where: \.isWhitespace) {
-            var text = String(rest), filled = true, at = row
+            var text = String(rest), filled = true, at = row, below: [Piece] = []
             while at + 1 < lines.count, !lines[at + 1].isEmpty {
                 filled = filled && isFilled(rows[at], lines[at], columns)
                 at += 1
                 let run = lines[at].prefix { !$0.isWhitespace }
                 text += run
+                guard mayBeOnDisk(text) else { break }
                 // Without what a sentence put after it, so that a line
                 // number before that is at the end: `plan.md:12,`.
-                let bare = text.reversed().drop { ".,;:!?)]}>'\"`".contains($0) }.reversed()
-                if bare.count < text.count { ends.append((String(bare), filled)) }
-                ends.append((text, filled))
+                let bare = text.reversed().drop { closers.contains($0) }.reversed()
+                let whole = below + [span(run.startIndex ..< run.endIndex, of: at)]
+                ends.append((text, filled, whole))
+                // Tried first: its pieces are the path and no more.
+                if bare.count < text.count {
+                    let kept = max(run.count - (text.count - bare.count), 0)
+                    ends.append((String(bare), filled, below + [span(run.startIndex ..< run.index(run.startIndex, offsetBy: kept), of: at)]))
+                }
+                below = whole
                 if run.count < lines[at].count { break }
             }
         }
         // Up: the same, from the start of its row.
         let lead = line[..<piece.lowerBound]
-        var starts = [(text: "", filled: true)]
+        var starts: [Side] = [("", true, [])]
         if !lead.contains(where: \.isWhitespace) {
-            var text = String(lead), filled = true, at = row
+            var text = String(lead), filled = true, at = row, above: [Piece] = []
             while at > 0, !lines[at - 1].isEmpty {
                 at -= 1
                 filled = filled && isFilled(rows[at], lines[at], columns)
-                let run = String(lines[at].reversed().prefix { !$0.isWhitespace }.reversed())
-                // What opens before a path: `Read(/a/b`, a quote.
-                if let open = run.lastIndex(where: { "([{<\"'`".contains($0) }) {
-                    starts.append((run[run.index(after: open)...] + text, filled))
+                let from = lines[at].lastIndex(where: \.isWhitespace).map { lines[at].index(after: $0) } ?? lines[at].startIndex
+                let run = lines[at][from...]
+                if let open = run.lastIndex(where: { openers.contains($0) }) {
+                    let after = run.index(after: open)
+                    let opened = String(run[after...]) + text
+                    if mayBeOnDisk(opened) { starts.append((opened, filled, [span(after ..< run.endIndex, of: at)] + above)) }
                 }
                 text = run + text
-                starts.append((text, filled))
+                guard mayBeOnDisk(text) else { break }
+                above.insert(span(from ..< run.endIndex, of: at), at: 0)
+                starts.append((text, filled, above))
                 if run.count < lines[at].count { break }
             }
         }
-        var sure: [String] = [], unsure: [String] = []
+        var sure: [Joined] = [], unsure: [Joined] = []
         for start in starts.reversed() {
             for end in ends.reversed() where !(start.text.isEmpty && end.text.isEmpty) {
-                let whole = start.text + link + end.text
+                // The clicked row's own piece, to the side the path goes on.
+                let own = (start.text.isEmpty ? piece.lowerBound : line.startIndex) ..< (end.text.isEmpty ? piece.upperBound : line.endIndex)
+                let path = start.text + link + end.text
+                guard mayBeOnDisk(path) else { continue }
+                let pieces = (start.pieces + [span(own, of: row)] + end.pieces).filter { !$0.characters.isEmpty }
+                let whole = Joined(path: path, pieces: pieces)
                 if start.filled, end.filled { sure.append(whole) } else { unsure.append(whole) }
             }
         }
-        return sure + [link] + unsure
+        return sure + [Joined(path: link, pieces: [span(piece, of: row)])] + unsure
+    }
+
+    /// What may be a path at `character` of `row`, for a place the
+    /// terminal takes for no link, the likeliest first: the characters
+    /// around it up to a space, whole, and from what opens before them
+    /// (`Read(docs/plan.md`); each without what a sentence put after it,
+    /// then with it.
+    static func words(in row: String, at character: Int) -> [String] {
+        let line = content(row)
+        guard character >= 0, let at = row.index(row.startIndex, offsetBy: character, limitedBy: row.endIndex),
+              line.startIndex <= at, at < line.endIndex, !row[at].isWhitespace else { return [] }
+        let from = line[..<at].lastIndex(where: \.isWhitespace).map { line.index(after: $0) } ?? line.startIndex
+        let to = line[at...].firstIndex(where: \.isWhitespace) ?? line.endIndex
+        var start = from
+        while start < at, openers.contains(row[start]) { start = row.index(after: start) }
+        var starts = [start]
+        if let open = row[start ..< at].lastIndex(where: { openers.contains($0) }) { starts.append(row.index(after: open)) }
+        var end = to
+        while end > row.index(after: at), closers.contains(row[row.index(before: end)]) { end = row.index(before: end) }
+        var words: [String] = []
+        for start in starts {
+            for end in [end, to] where !words.contains(String(row[start ..< end])) { words.append(String(row[start ..< end])) }
+        }
+        return words
+    }
+
+    /// Whether the word at `character` of `row` is the first or the last
+    /// in it. Only such a one goes on in the rows around it, so for any
+    /// other those rows need not be read.
+    static func isAtAnEnd(of row: String, at character: Int) -> Bool {
+        let line = content(row)
+        guard character >= 0, let at = row.index(row.startIndex, offsetBy: character, limitedBy: row.endIndex),
+              line.startIndex <= at, at < line.endIndex else { return false }
+        return !line[..<at].contains(where: \.isWhitespace) || !line[at...].contains(where: \.isWhitespace)
+    }
+
+    /// Whether `text` may name something on disk, by its length alone: no
+    /// name there is longer than `NAME_MAX`, nor a whole path than
+    /// `PATH_MAX`. Counted in scalars, which are never more than the bytes
+    /// or the UTF-16 units a volume counts. Text with no spaces in it (a
+    /// key, a minified file) fills every row, and each would go with the
+    /// next: this stops it after a row or two, before it is joined every
+    /// way and the disk asked for each.
+    static func mayBeOnDisk(_ text: some StringProtocol) -> Bool {
+        var name = 0, whole = 0
+        for scalar in text.unicodeScalars {
+            whole += 1
+            name = scalar == "/" ? 0 : name + 1
+            if name > Int(NAME_MAX) + room || whole > Int(PATH_MAX) + room { return false }
+        }
+        return true
+    }
+
+    /// Every way the piece at `character` of `rows[row]` may go with the
+    /// rows around it, the likeliest first. `links` is what the piece may
+    /// be, the likeliest first; one that is not there is left out.
+    static func ways(_ links: [String], rows: [String], row: Int, character: Int, columns: Int) -> [Joined] {
+        links.filter { !$0.contains("://") }.flatMap {
+            joined($0, rows: rows, row: row, character: character, columns: columns).filter { !$0.pieces.isEmpty }
+        }
+    }
+
+    /// The file or folder the first of `ways` on disk names, looked for in
+    /// `folders`, when that one is broken over rows. Nil when none is on
+    /// disk, and when a piece alone is: that is a whole path, the
+    /// terminal's own to underline and to open.
+    static func found(_ ways: [Joined], in folders: [String]) -> Found? {
+        for way in ways {
+            guard let path = ViewerLink.existing(way.path, in: folders) else { continue }
+            return way.pieces.count > 1 ? Found(path: path, pieces: way.pieces) : nil
+        }
+        return nil
     }
 
     /// Where `link` is in `row`, around the character clicked.

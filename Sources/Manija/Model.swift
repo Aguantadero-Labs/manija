@@ -6,10 +6,56 @@ import Observation
 
 /// The terminal's view. libghostty binds keys of its own (⌘T, ⌘D, ⌘N…) and
 /// would take them first; the app's menu gets the first look instead.
+///
+/// It also tells its terminal's `WrappedLinks` where the pointer is and
+/// which keys are held, and keeps from libghostty a click that opens a path
+/// found there.
 final class TerminalHostView: TerminalView {
+    /// The paths broken over rows under its pointer; set by its terminal.
+    var links: WrappedLinks?
+    /// Whether the press under way was on one of those.
+    private var onLink = false
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.type == .keyDown, NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
         return super.performKeyEquivalent(with: event)
+    }
+
+    // libghostty first: it says which link of its own is under the pointer.
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        links?.moved(to: convert(event.locationInWindow, from: nil), flags: event.modifierFlags)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        links?.moved(to: nil, flags: event.modifierFlags)
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        super.flagsChanged(with: event)
+        links?.moved(to: window.map { convert($0.mouseLocationOutsideOfEventStream, from: nil) }, flags: event.modifierFlags)
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        links?.clear()
+        super.scrollWheel(with: event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onLink = links?.pressed(at: convert(event.locationInWindow, from: nil), flags: event.modifierFlags) == true
+        guard onLink else { return super.mouseDown(with: event) }
+        window?.makeFirstResponder(self)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        if !onLink { super.mouseDragged(with: event) }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard onLink else { return super.mouseUp(with: event) }
+        onLink = false
+        links?.released()
     }
 }
 
@@ -86,6 +132,9 @@ final class TerminalSession: Identifiable {
     @ObservationIgnored var onOpenFile: ((String) -> Void)?
     /// Its find bar (⌘F), shown or not.
     let find = TerminalFind()
+    /// The paths its program broke over rows, underlined and opened under
+    /// the pointer while Command is held.
+    @ObservationIgnored let links: WrappedLinks
 
     /// Its AppKit view, once SwiftUI has made it.
     @ObservationIgnored private weak var hostView: TerminalHostView?
@@ -147,6 +196,7 @@ final class TerminalSession: Identifiable {
 
     init(folder: String, controller: TerminalController) {
         state = TerminalViewState(controller: controller)
+        links = WrappedLinks(state: state)
         state.configuration = TerminalSurfaceOptions(
             backend: .exec,
             workingDirectory: folder
@@ -170,9 +220,16 @@ final class TerminalSession: Identifiable {
             }
             let view = TerminalHostView(frame: .zero)
             view.isHidden = self?.shown == false
+            view.links = self?.links
+            self?.links.attach(to: view)
             self?.hostView = view
             return view
         }
+        // A path broken over rows is a link here, where libghostty has a
+        // piece of one or none (`WrappedLinks`).
+        links.folders = { [weak self] in self.map { [$0.agentFolder, $0.cwd].compactMap { $0 } } ?? [] }
+        links.open = { [weak self] path in self?.openFile([path]) }
+        state.onHoverLink = { [weak self] link in self?.links.hovers(link) }
         // A link on its screen clicked with Command held (with Shift too
         // while a program there takes the mouse). Taken here, or libghostty's
         // own opener refuses it: a web or mail address in the browser or the

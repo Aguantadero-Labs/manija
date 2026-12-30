@@ -59,7 +59,9 @@ What is in the code today:
 - A link in a terminal, an agent's conversation included, opens with a
   click while Command is held (Command and Shift while the program there
   takes the mouse for itself, as Claude Code does on its full screen):
-  Command underlines it under the pointer. A web or mail address opens in
+  Command underlines it under the pointer. A path its program broke over
+  rows, as Claude Code does with a long one, is underlined on every row it
+  is on, and a click on any of them opens it. A web or mail address opens in
   the browser or the mail app; a Markdown or plain text file in the viewer
   (below); a folder in Finder; any other file in its own app only when it
   is a kind that is read (text, pictures, films and sound, documents), a

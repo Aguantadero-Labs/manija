@@ -151,7 +151,10 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 `Tests/ManijaTests/Benchmarks.swift` times what the app does twice a second for
 every terminal, against the agent the tests are run from, if there is one. It
 reads that agent's real folders and prints times only, and runs only when
-asked:
+asked. The same command runs `PointerBenchmarks`
+(`Tests/ManijaTests/WrappedLinksTests.swift`): what a move of the pointer
+over a terminal costs with Command held, on a terminal of libghostty's own
+with no shell, in a window never shown:
 
 ```sh
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer MANIJA_BENCH=1 swift test -c release --filter Benchmarks

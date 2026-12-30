@@ -1028,6 +1028,123 @@ import Testing
         }
     }
 
+    /// What is underlined with the pointer on `place` of row `row`, with
+    /// nothing there a link to the terminal: the file, and each piece.
+    private func found(at place: String, row: Int, of rows: [String], in folder: String, columns: Int) -> (path: String, pieces: [String])? {
+        let at = rows[row].range(of: place)!.lowerBound
+        let character = rows[row].distance(from: rows[row].startIndex, to: at)
+        let links = WrappedPath.words(in: rows[row], at: character)
+        let ways = WrappedPath.ways(links, rows: rows, row: row, character: character, columns: columns)
+        return WrappedPath.found(ways, in: [folder]).map { found in
+            (found.path, found.pieces.map { String(Array(rows[$0.row])[$0.characters]) })
+        }
+    }
+
+    /// A list item of Claude Code's, as it breaks one at 56 columns: the
+    /// path has no folder at its start, its first row no dot and its
+    /// second no slash, so neither row is a link to libghostty.
+    @Test func aPathNoRowOfWhichIsALinkIsFoundFromEither() {
+        Scratch.folder { folder in
+            let name = "notes/memory/lessons/what-made-the-long-screen-run-fail-the-agent.md"
+            Scratch.write("# Notes", to: folder + "/" + name)
+            let cut = name.index(name.startIndex, offsetBy: 52)
+            let start = String(name[..<cut]), end = String(name[cut...])
+            let rows = ["  Where it is", "  - " + start, "    " + end + " (points 26 to\u{A0}31)", "  - notes/README.md (hours history)"]
+            #expect(rows[1].count == 56)
+            for (place, row) in [("notes/", 1), ("lessons", 1), (end, 2), ("agent.md", 2)] {
+                let found = found(at: place, row: row, of: rows, in: folder, columns: 56)
+                #expect(found?.path == folder + "/" + name)
+                #expect(found?.pieces == [start, end])
+            }
+            // What is beside it is no part of it, and a path whole on its
+            // row is libghostty's own.
+            #expect(found(at: "- ", row: 1, of: rows, in: folder, columns: 56) == nil)
+            #expect(found(at: "(points", row: 2, of: rows, in: folder, columns: 56) == nil)
+            #expect(found(at: "Where", row: 0, of: rows, in: folder, columns: 56) == nil)
+            Scratch.write("# Read me", to: folder + "/notes/README.md")
+            #expect(found(at: "README", row: 3, of: rows, in: folder, columns: 56) == nil)
+        }
+    }
+
+    /// A sentence of Claude Code's broken after a folder, and ended.
+    @Test func aPathInASentenceIsUnderlinedWithoutItsFullStop() {
+        Scratch.folder { folder in
+            Scratch.write("# Form", to: folder + "/work/runs/a-task/forms/task-form.md")
+            let rows = [
+                "  central runs and review. Next, tell me what Check my",
+                "  change said on the corrected description, in work/",
+                "  runs/a-task/forms/task-form.md.",
+                "",
+            ]
+            for (place, row) in [("work/", 1), ("runs/", 2), ("task-form", 2)] {
+                let found = found(at: place, row: row, of: rows, in: folder, columns: rows[1].count)
+                #expect(found?.path == folder + "/work/runs/a-task/forms/task-form.md")
+                #expect(found?.pieces == ["work/", "runs/a-task/forms/task-form.md"])
+            }
+            #expect(found(at: "in ", row: 1, of: rows, in: folder, columns: rows[1].count) == nil)
+        }
+    }
+
+    /// What a tool was given, in the brackets after its name.
+    @Test func aPathAfterWhatOpensItIsFoundFromItsFirstRow() {
+        Scratch.folder { folder in
+            Scratch.write("# Plan", to: folder + "/docs/a-long-name/plan-of-it.md")
+            let rows = ["⏺ Read(docs/a-long-na", "  me/plan-of-it.md)"]
+            for (place, row) in [("docs/", 0), ("me/", 1)] {
+                let found = found(at: place, row: row, of: rows, in: folder, columns: rows[0].count)
+                #expect(found?.path == folder + "/docs/a-long-name/plan-of-it.md")
+                #expect(found?.pieces == ["docs/a-long-na", "me/plan-of-it.md"])
+            }
+        }
+    }
+
+    /// Text with no spaces in it fills every row, as a key or a minified
+    /// file does. No name on disk is that long, so its rows are not put
+    /// together every way; a name as long as one may be still is.
+    @Test func rowsTooLongForANameAreNotJoined() {
+        let filled = String(String(repeating: "0123456789abcdef", count: 12).prefix(184))
+        let rows = Array(repeating: filled, count: 9)
+        let ways = WrappedPath.ways(WrappedPath.words(in: filled, at: 90), rows: rows, row: 4, character: 90, columns: 185)
+        #expect(ways.map(\.pieces.count) == [1])
+        // Narrower rows: three of them are still short enough for a name.
+        let narrow = Array(repeating: String(filled.prefix(79)), count: 9)
+        let fewer = WrappedPath.ways(WrappedPath.words(in: narrow[4], at: 40), rows: narrow, row: 4, character: 40, columns: 80)
+        #expect(fewer.map(\.pieces.count).max() == 3)
+        #expect(fewer.allSatisfy { WrappedPath.mayBeOnDisk($0.path) })
+
+        #expect(WrappedPath.mayBeOnDisk("docs/" + String(repeating: "a", count: 255) + ":120:33."))
+        #expect(!WrappedPath.mayBeOnDisk("docs/" + String(repeating: "a", count: 300)))
+        #expect(WrappedPath.mayBeOnDisk(String(repeating: "a/", count: 500)))
+        #expect(!WrappedPath.mayBeOnDisk(String(repeating: "a/", count: 600)))
+
+        Scratch.folder { folder in
+            let name = "docs/" + String(repeating: "a-long-name-", count: 20) + "end.md"
+            Scratch.write("# Long", to: folder + "/" + name)
+            let letters = Array(name)
+            let pieces = stride(from: 0, to: letters.count, by: 76).map { String(letters[$0 ..< min($0 + 76, letters.count)]) }
+            let rows = pieces.enumerated().map { ($0.offset == 0 ? "  - " : "    ") + $0.element }
+            #expect(pieces.count == 4)
+            for row in rows.indices {
+                let found = found(at: String(pieces[row].prefix(8)), row: row, of: rows, in: folder, columns: 80)
+                #expect(found?.path == folder + "/" + name)
+                #expect(found?.pieces == pieces)
+            }
+        }
+    }
+
+    /// Only the first word of a row and the last go on in the rows around
+    /// it: for any other those rows are not read.
+    @Test func onlyAWordAtAnEndOfItsRowGoesOn() {
+        let row = "  - see notes/long-na"
+        #expect(WrappedPath.isAtAnEnd(of: row, at: 2))
+        #expect(!WrappedPath.isAtAnEnd(of: row, at: 5))
+        #expect(WrappedPath.isAtAnEnd(of: row, at: 10))
+        #expect(!WrappedPath.isAtAnEnd(of: row, at: 40))
+        #expect(!WrappedPath.isAtAnEnd(of: "", at: 0))
+        // With a box's side and a scroll bar around it.
+        #expect(WrappedPath.isAtAnEnd(of: "│ notes/long-na █", at: 4))
+    }
+
     @Test func aPathOnItsOwnRowIsTakenAsItIs() {
         #expect(WrappedPath.candidates("a/b.md", rows: ["one", "see a/b.md now", "two"], row: 1, character: 5, columns: 14) == ["a/b.md"])
         #expect(WrappedPath.candidates("a/b.md", rows: ["other"], row: 0, character: 0, columns: 14) == ["a/b.md"])
