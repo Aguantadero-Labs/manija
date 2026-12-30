@@ -153,12 +153,23 @@ in the [agent-resume.md](agent-resume.md).
 
 The card at the bottom of the Agents tab shows, for each account the
 window's agents run under, how much of its plan's limits is used and when
-each starts over. Nothing else: no cost, no tokens, no history.
+each starts over, and the paid credits it is using beyond the plan, when it
+is. Nothing else: no other cost, no tokens, no history.
 
 | Agent | Limits shown | Account told apart by | Read from | Asks the network |
 | --- | --- | --- | --- | --- |
 | Claude Code | Session, Weekly, and a weekly limit per model (Fable) | the account and organization in `.claude.json` | the endpoint Claude Code's own `/usage` reads, with the login it keeps in the Keychain (or `.credentials.json`) | yes, `api.anthropic.com` |
 | Codex | the windows its plan has: Session, Weekly or Monthly | `account_id` in `auth.json` | the last `rate_limits` Codex wrote into its newest rollout files | no |
+
+Credits come with the limits, in the same answer or the same line of the
+rollout, so they take no reading of their own. An account that has none, or
+has them and is not using them, shows no Credits line:
+
+| Agent | Shown when | Shows | From |
+| --- | --- | --- | --- |
+| Claude Code | usage credits are turned on and some were spent | what was spent, of the spend limit if one is set | `spend` in the endpoint's answer: `enabled`, `used`, `limit`, `percent` |
+| Codex, with a limit of the person's own in a workspace | some of it was spent | what was spent of it | `rate_limits.individual_limit` |
+| Codex, otherwise | there are credits and one of the plan's limits is at 100%, or the plan has none | the credits left | `rate_limits.credits` |
 
 How accounts are counted: each agent's account is the configuration folder
 its process runs with (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, or the default under

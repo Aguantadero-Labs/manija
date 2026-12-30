@@ -110,11 +110,52 @@ import Testing
           {"kind": "broken"}
         ]}
         """
-        let limits = ClaudeUsage.parse(Data(body.utf8))
+        let limits = ClaudeUsage.parse(Data(body.utf8)).limits
         #expect(limits.map(\.label) == ["Session", "Weekly", "Fable"])
         #expect(limits.map(\.isSession) == [true, false, false])
         #expect(limits[0].resets == ISO8601DateFormatter().date(from: "2026-12-02T03:00:00Z"))
         #expect(ClaudeUsage.parse(Data("not json".utf8)).isEmpty)
+    }
+
+    /// Shown only when turned on and spent from; the percent only with a limit.
+    @Test func claudeCredits() {
+        func credits(enabled: Bool = true, used: Int, limit: String = "null") -> UsageCredits? {
+            let body = #"{"limits": [], "spend": {"enabled": \#(enabled), "used": {"amount_minor": \#(used), "currency": "USD", "exponent": 2}, "limit": \#(limit), "percent": 25}}"#
+            return ClaudeUsage.parse(Data(body.utf8)).credits
+        }
+        let spent = UsageCredits.money(Decimal(string: "12.4")!, "USD"), most = UsageCredits.money(50, "USD")
+        #expect(credits(used: 1240) == UsageCredits(amount: "\(spent) used"))
+        #expect(credits(used: 1240, limit: #"{"amount_minor": 5000, "currency": "USD", "exponent": 2}"#)
+            == UsageCredits(amount: "\(spent) of \(most)", percent: 25))
+        #expect(credits(used: 0) == nil, "on, but not used")
+        #expect(credits(enabled: false, used: 1240) == nil, "turned off")
+        #expect(ClaudeUsage.parse(Data(#"{"limits": [], "spend": null}"#.utf8)).isEmpty)
+    }
+
+    @Test func codexCredits() throws {
+        func reading(_ limits: String) throws -> UsageReading? {
+            try Scratch.folder { folder in
+                let path = folder + "/rollout.jsonl"
+                Scratch.write(#"{"timestamp":"2026-12-01T10:00:00Z","payload":{"rate_limits":{\#(limits)}}}"# + "\n", to: path)
+                return CodexUsage.latest(inRollout: path, written: Date())
+            }
+        }
+        let now = Date(timeIntervalSince1970: 1_790_000_000)
+        func inUse(_ reading: UsageReading?) -> Bool {
+            reading?.credits?.inUse(beside: reading?.limits ?? [], at: now) ?? false
+        }
+        let left = #""credits":{"has_credits":true,"unlimited":false,"balance":"25"}"#
+        let atLimit = try reading(#""primary":{"used_percent":100,"window_minutes":300},"# + left)
+        #expect(atLimit?.credits?.amount == "25 left")
+        #expect(inUse(atLimit))
+        #expect(try !inUse(reading(#""primary":{"used_percent":40,"window_minutes":300},"# + left)), "the plan still has room")
+        #expect(try inUse(reading(left)), "a plan with no windows runs on credits alone")
+        #expect(try reading(#""primary":{"used_percent":100},"credits":{"has_credits":false,"unlimited":false,"balance":null}"#)?.credits == nil)
+
+        let own = try reading(#""credits":null,"individual_limit":{"unit":"credit","limit":"80","used":"20","remaining_percent":75,"resets_at":1790000100}"#)
+        #expect(own?.credits == UsageCredits(amount: "20 of 80", percent: 25, resets: now.addingTimeInterval(100)))
+        #expect(inUse(own))
+        #expect(own?.credits?.inUse(beside: [], at: now.addingTimeInterval(100)) == false, "started over")
     }
 
     @Test func codexLimits() throws {

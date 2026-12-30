@@ -946,6 +946,16 @@ no badge, with no error. What follows from this:
   [Decisions](#decisions).
 - **The throttle is per app.** The development and the production app each
   keep their own, and neither knows of claude-monitor's.
+- **The Credits line has not been seen with real credits, nor in a running
+  app.** No account here uses any. Claude Code's fields are from a real answer
+  with them turned off (its own copy, `cachedUsageUtilization` in
+  `.claude.json`, 2.1.358): `used` was there at 0, `limit` was null and is
+  taken to have the same shape as `used`. If it does not, the line says what
+  was spent without the limit. Codex's are from its source
+  (`protocol.rs`) and a free account's rollout with none.
+- **Codex's credits in use are a guess.** It notes what is left, not what was
+  used, so they are taken to be in use while a limit of the plan is at 100%.
+  They are as old as the account's last turn, like its limits.
 - **Limit resets are not shown.** Claude Code and Codex can both give an
   account a reset of its limits, but the card does not say whether one is
   held. What is known, from the strings in Claude Code 2.1.341 and Codex
@@ -2383,9 +2393,13 @@ in `docs/gaps.md` there.
   about once however many agents, folders and windows it is in. It keeps
   claude-monitor's pace: every two minutes, never two collections within a
   minute, Retry-After honoured, the last good numbers kept on failure.
-- **Usage shows limits only**: percent used and the reset, per account. Cost,
-  tokens and history are claude-monitor's business and were left out on
-  purpose.
+- **Usage shows limits, and credits only while they are used**: percent used
+  and the reset, per account, and a Credits line when the account is spending
+  beyond its plan, since a plan at 100% then says little. Other cost, tokens
+  and history are claude-monitor's business and were left out on purpose.
+- **Credits are shown only from what is read for the limits anyway.** Claude
+  Code's prepaid balance and Codex's spending have endpoints of their own;
+  asking them would be a second request per account, so they are left out.
 - **What each agent is supported for is kept in one table**,
   [agent-support.md](agent-support.md), updated in the same change
   as the code's own tables.

@@ -2,9 +2,10 @@ import SwiftUI
 
 /// The card at the bottom of the right panel, under the Agents tab or
 /// every tab (`Settings.usageInEveryTab`): how much of its plan each
-/// account in the window has used, and when that starts over. It folds down
-/// to one line. While it is on screen its window's accounts are among those
-/// the app reads (`UsageStore`); the card itself reads nothing.
+/// account in the window has used, and when that starts over, with the paid
+/// credits it is using beyond it, if any. It folds down to one line. While
+/// it is on screen its window's accounts are among those the app reads
+/// (`UsageStore`); the card itself reads nothing.
 struct UsageCard: View {
     @Environment(\.theme) private var theme
     let window: UUID
@@ -72,15 +73,16 @@ struct UsageCard: View {
                                 }
                             }
                             let limit = row.reading?.limits.first(where: \.isSession) ?? row.reading?.limits.first
-                            Text(limit.map { "\(Int($0.percent.rounded()))%" } ?? (row.reading == nil ? "…" : "–"))
-                                .foregroundStyle(limit.map { color(for: $0.percent) } ?? theme.dim)
+                            let percent = limit?.percent ?? row.reading?.credits?.percent
+                            Text(percent.map { "\(Int($0.rounded()))%" } ?? (row.reading == nil ? "…" : "–"))
+                                .foregroundStyle(percent.map { color(for: $0) } ?? theme.dim)
                         }
                         // The line's whole height, easier to hit than the figure.
                         .frame(maxHeight: .infinity)
                         .contentShape(Rectangle())
                         // Which account the figure is of: two of one agent
                         // look the same here.
-                        .help("\(row.agent) · \(row.label)")
+                        .help("\(row.agent) · \(row.label)" + (row.reading?.credits.map { "\nCredits: \($0.amount)" } ?? ""))
                     }
                 }
                 .font(.system(size: 11.5).monospacedDigit())
@@ -122,30 +124,10 @@ struct UsageCard: View {
                         Spacer(minLength: 0)
                     }
                     ForEach(row.reading?.limits ?? []) { limit in
-                        VStack(spacing: 3) {
-                            HStack(spacing: 6) {
-                                Text(limit.label)
-                                    .foregroundStyle(theme.muted)
-                                Spacer(minLength: 4)
-                                if let resets = limit.resets {
-                                    Text(Self.resetText(resets, now: now))
-                                        .foregroundStyle(theme.dim)
-                                }
-                                Text("\(Int(limit.percent.rounded()))%")
-                                    .foregroundStyle(color(for: limit.percent))
-                                    .frame(minWidth: 30, alignment: .trailing)
-                            }
-                            .font(.system(size: 11.5).monospacedDigit())
-                            .lineLimit(1)
-                            GeometryReader { bar in
-                                ZStack(alignment: .leading) {
-                                    Capsule().fill(theme.muted.opacity(0.16))
-                                    Capsule().fill(color(for: limit.percent))
-                                        .frame(width: bar.size.width * min(max(limit.percent, 0), 100) / 100)
-                                }
-                            }
-                            .frame(height: 3)
-                        }
+                        meter(limit.label, detail: limit.resets.map { Self.resetText($0, now: now) }, percent: limit.percent)
+                    }
+                    if let credits = row.reading?.credits {
+                        meter("Credits", detail: credits.amount, percent: credits.percent)
                     }
                     if let note = note(row) {
                         Text(note)
@@ -162,6 +144,38 @@ struct UsageCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// One line with its bar; without a percent, the line alone.
+    private func meter(_ label: String, detail: String?, percent: Double?) -> some View {
+        VStack(spacing: 3) {
+            HStack(spacing: 6) {
+                Text(label)
+                    .foregroundStyle(theme.muted)
+                Spacer(minLength: 4)
+                if let detail {
+                    Text(detail)
+                        .foregroundStyle(theme.dim)
+                }
+                if let percent {
+                    Text("\(Int(percent.rounded()))%")
+                        .foregroundStyle(color(for: percent))
+                        .frame(minWidth: 30, alignment: .trailing)
+                }
+            }
+            .font(.system(size: 11.5).monospacedDigit())
+            .lineLimit(1)
+            if let percent {
+                GeometryReader { bar in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(theme.muted.opacity(0.16))
+                        Capsule().fill(color(for: percent))
+                            .frame(width: bar.size.width * min(max(percent, 0), 100) / 100)
+                    }
+                }
+                .frame(height: 3)
+            }
+        }
+    }
+
     /// What is wrong or not yet known, under an account's limits.
     private func note(_ row: AccountUsage) -> String? {
         guard let reading = row.reading else { return "Reading…" }
@@ -173,6 +187,11 @@ struct UsageCard: View {
         for limit in row.reading?.limits ?? [] {
             lines.append("\(limit.label): \(Int(limit.percent.rounded()))%"
                 + (limit.resets.map { ", \(Self.resetText($0, now: Date()))" } ?? ""))
+        }
+        if let credits = row.reading?.credits {
+            lines.append("Credits: \(credits.amount)"
+                + (credits.percent.map { ", \(Int($0.rounded()))%" } ?? "")
+                + (credits.resets.map { ", \(Self.resetText($0, now: Date()))" } ?? ""))
         }
         if let read = row.reading?.read {
             lines.append("as of " + read.formatted(date: .omitted, time: .shortened))
