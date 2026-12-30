@@ -5,6 +5,11 @@ heading for the release notes and for the update window, so each item is one
 line of plain text. [docs/releasing.md](docs/releasing.md) says when it is
 written.
 
+## 0.1.11-alpha
+
+- Command-click a long path that Claude Code broke over two or more rows: with Command held it is underlined on every row it is on, and a click on any of them opens it.
+- Many agents open at once take less of the computer: Manija now hardly works at all to keep an eye on an agent whose screen has not changed.
+
 ## 0.1.10-alpha
 
 - Find in a file open in the viewer with ⌘F, with the same bar as a terminal's. It goes to the first match as you type; Return and ⇧Return go down and up through the rest, and ⌘E searches for what is selected.
