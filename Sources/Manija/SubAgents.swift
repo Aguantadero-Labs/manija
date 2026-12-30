@@ -102,8 +102,7 @@ enum SubAgents {
     static func codex(pid: pid_t, session: LiveSession?) -> [SubAgent] {
         guard let session, let since = ProcessFiles.started(pid)?.addingTimeInterval(-2) else { return [] }
         return Stores.codexRollouts(root: session.root, days: 2).compactMap { rollout in
-            guard let attributes = try? FileManager.default.attributesOfItem(atPath: rollout),
-                  let written = attributes[.modificationDate] as? Date, written >= since,
+            guard let dates = fileDates(rollout), dates.modified >= since,
                   let header = Stores.codexHeader(rollout), header.isSubAgent, header.session == session.id,
                   codexTurns.value(for: rollout, compute: codexAtWork) == true
             else { return nil }
@@ -111,7 +110,7 @@ enum SubAgents {
             let title = name.replacingOccurrences(of: "_", with: " ")
             return SubAgent(
                 id: header.id, kind: header.role ?? "default", title: title.isEmpty ? "sub-agent" : title,
-                started: attributes[.creationDate] as? Date ?? written, handle: header.agentPath
+                started: dates.made, handle: header.agentPath
             )
         }
     }
@@ -127,8 +126,7 @@ enum SubAgents {
             if line.contains(#""type":"task_started""#) { return true }
             if line.contains(#""type":"task_complete""#) || line.contains(#""type":"turn_aborted""#) { return false }
         }
-        let written = (try? FileManager.default.attributesOfItem(atPath: rollout))?[.modificationDate] as? Date
-        return (written?.timeIntervalSinceNow ?? -.infinity) > -120
+        return (fileDates(rollout)?.modified.timeIntervalSinceNow ?? -.infinity) > -120
     }
 
     /// OpenCode keeps each sub-agent as a session of its own under the one
@@ -213,8 +211,7 @@ enum SubAgents {
         for name in (try? files.contentsOfDirectory(atPath: folder)) ?? [] {
             guard name.hasPrefix("agent-"), name.hasSuffix(".meta.json") else { continue }
             let path = folder + "/" + name
-            guard let attributes = try? files.attributesOfItem(atPath: path),
-                  let written = attributes[.modificationDate] as? Date, written >= since.addingTimeInterval(-2),
+            guard let dates = fileDates(path), dates.modified >= since.addingTimeInterval(-2),
                   let data = files.contents(atPath: path),
                   let meta = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   meta["finished"] as? Bool != true
@@ -225,7 +222,7 @@ enum SubAgents {
                 id: String(name.dropFirst(6).dropLast(10)),
                 kind: kind,
                 title: title.isEmpty ? kind : title,
-                started: attributes[.creationDate] as? Date ?? written
+                started: dates.made
             ))
         }
         return found

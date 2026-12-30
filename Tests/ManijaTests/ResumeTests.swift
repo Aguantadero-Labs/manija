@@ -214,3 +214,42 @@ import Testing
         #expect(Stores.processStart("yesterday") == nil)
     }
 }
+
+@Suite struct FileLooks {
+    /// One `lstat` says of a file what `FileManager` says of it.
+    @Test func datesAreTheFileManagers() throws {
+        try Scratch.folder { folder in
+            let path = folder + "/file.json"
+            Scratch.write("twelve bytes", to: path)
+            let dates = try #require(fileDates(path))
+            let attributes = try FileManager.default.attributesOfItem(atPath: path)
+            #expect(dates.size == 12)
+            #expect(dates.size == (attributes[.size] as? NSNumber)?.uint64Value)
+            let made = try #require(attributes[.creationDate] as? Date)
+            let modified = try #require(attributes[.modificationDate] as? Date)
+            #expect(abs(dates.made.timeIntervalSince(made)) < 0.001)
+            #expect(abs(dates.modified.timeIntervalSince(modified)) < 0.001)
+            #expect(fileDates(folder + "/none") == nil)
+        }
+    }
+
+    /// A link is looked at itself, as `attributesOfItem` does: one to
+    /// nothing is still there.
+    @Test func aLinkIsNotFollowed() throws {
+        try Scratch.folder { folder in
+            try FileManager.default.createSymbolicLink(atPath: folder + "/link", withDestinationPath: folder + "/gone")
+            #expect(fileDates(folder + "/link") != nil)
+            #expect((try? FileManager.default.attributesOfItem(atPath: folder + "/link")) != nil)
+        }
+    }
+
+    /// A process's start is read the same the second time, kept or not.
+    @Test func processStartIsKept() {
+        let start = Stores.processStart("Fri Dec  4 23:08:59 2026")
+        #expect(start != nil)
+        #expect(Stores.processStart("Fri Dec  4 23:08:59 2026") == start)
+        #expect(Stores.processStart("Fri Dec 4 23:08:59 2026") == start)
+        #expect(Stores.processStart("not a date") == nil)
+        #expect(Stores.processStart("not a date") == nil)
+    }
+}

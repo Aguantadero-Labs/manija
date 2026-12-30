@@ -88,6 +88,57 @@ struct Benchmarks {
         time("shell's folder, when it does not report it (each look)") { _ = ProcessFiles.folder(of: shell) }
     }
 
+    /// A screen as Claude Code leaves it at its prompt, 50 rows of 180
+    /// columns: what it said, its prompt between two rules, and its footer.
+    static let idleScreen: String = {
+        let said = (0 ..< 40).map { row in
+            row % 9 == 0 ? "⏺ Bash(swift build -c release)" : "  ⎿  Compiling module \(row), which takes a while and says so at some length here"
+        }
+        let rule = String(repeating: "─", count: 180)
+        let prompt = ["", rule, "❯ ", rule, "  ⏵⏵ auto mode on (shift+tab to cycle) · 3 files +120 -14", ""]
+        return (said + prompt).joined(separator: "\n")
+    }()
+
+    /// What a look at an agent costs the main thread and, off it, its files:
+    /// every agent pays both on the half-second timer, at work or not.
+    @Test func look() {
+        let screen = Self.idleScreen
+        let mode = ModeSpec.all[.claudeCode]!
+        let model = ModelSpec.all[.openCode]!
+        time("screen read whole: status, mode and model", 2000) {
+            let recent = AgentScreen.recent(screen)
+            _ = mode.read(recent)
+            _ = model.read(recent)
+            _ = AgentScreen.status(title: "✳ Claude Code", screen: screen)
+        }
+        // What a look costs when the screen is as it was: the comparison.
+        let bytes = Data(screen.utf8)
+        let again = Data(screen.utf8)
+        time("screen as it was: its bytes compared", 2000) { _ = bytes == again }
+        let recent = AgentScreen.recent(screen)
+        time("screen read whole: its bottom lines alone", 2000) { _ = AgentScreen.recent(screen) }
+        time("screen read whole: the status alone", 2000) { _ = AgentScreen.status(title: "✳ Claude Code", recent: recent) }
+
+        let file = NSTemporaryDirectory() + "manija-bench-\(UUID().uuidString)"
+        FileManager.default.createFile(atPath: file, contents: Data("{}".utf8))
+        defer { try? FileManager.default.removeItem(atPath: file) }
+        time("a file's dates, from FileManager", 2000) { _ = try? FileManager.default.attributesOfItem(atPath: file) }
+        time("a file's dates, from one lstat", 2000) { _ = fileDates(file) }
+        var count = 0
+        time("a process's start, read anew", 500) {
+            count += 1
+            _ = Stores.processStart("Fri Dec  4 23:08:\(String(format: "%02d", count % 60)) \(2000 + count / 60)")
+        }
+        time("a process's start, kept", 2000) { _ = Stores.processStart("Fri Dec  4 23:08:59 2026") }
+
+        guard let (agent, pid) = agentAncestor() else {
+            print("BENCH no agent among this process's ancestors")
+            return
+        }
+        let environment = Agent.processDetails(pid).environment
+        time("the agent's files, each look", 500) { _ = AgentFiles.read(agent: agent, pid: pid, environment: environment) }
+    }
+
     /// The emoji names a new space is named from, built on first use.
     @Test func emojiNames() {
         let start = DispatchTime.now().uptimeNanoseconds

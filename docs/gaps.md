@@ -447,7 +447,9 @@ from the viewer's code built by itself with no window, not from the app:
   longer there" that long, or until Manija is in front.
 - **The file is looked at every 2 seconds while its tab is in front, also
   when the window is minimized or covered** (a `stat`, and the drawing if
-  it changed). The agents' timer stops then (`AppDelegate.canBeSeen`).
+  it changed). The terminals of such a window stop drawing
+  (`AppDelegate.canBeSeen`); the agents' timer goes on, as it does for
+  every window.
 - **A page is held in memory while its tab is open**, shown or not: about
   72 MB for 2 MB of Markdown, 12 MB for 100 KB.
 - **Dragging the window's edge lays the page out again at each step**, as
@@ -635,6 +637,20 @@ most 64 of them. The agent nearest the top is the one shown. What it misses:
   with it was not checked.
 - Two agents side by side at the top of a job (`claude -p … | codex exec -`)
   show as the first.
+
+#### A quiet agent's files are read every ten seconds
+
+An agent's sub-agents, the commands it left running, the folder it works
+in and the mode and model its session's file says are read from its files
+every second while anything goes on: it is at work, has a sub-agent or a
+command of its own running, or its screen or title changed in the last ten
+seconds (`FilesPace` in `Sources/Manija/Model.swift`). Past that they are
+read every ten seconds. So something written to them with nothing showing
+on a screen that has been still for ten seconds, a sub-agent or a command
+started from outside the terminal say, shows in the Agents tab up to ten
+seconds late. None of the agents read today is known to do that. Hearing
+of a change from the file system (a watch on the session's folder) would
+be where to start.
 
 #### Status is read off the screen
 
@@ -1470,6 +1486,46 @@ the whole `TerminalViewState`: with eight agents at work and the app hidden
 that was about 4% of a CPU of the 7% left. Only libghostty-spm can narrow what
 that view observes.
 
+#### What the app uses at rest was not measured again in the running app
+
+The installed 0.1.10-alpha was sampled on this Mac with 68 terminals open,
+45 of them agents and one at work: 21% of a CPU, 13 of it the agents' timer
+on the main thread and 5 the reads of their files
+([performance.md](performance.md#what-is-looked-at-again-and-again)). What
+was changed since was timed with `Benchmarks.look` only, against one agent's
+real screen size and files: a look at an agent that has not changed went
+from 1,011 µs to a comparison, and a read of its files from 363 µs every
+second to 244 µs every ten. Not measured: the app itself after the change,
+at rest and with agents at work, which needs a build run with as many
+terminals in the VM, or the next release read in Activity Monitor.
+
+#### Every terminal is still looked at twice a second
+
+A look at an agent whose screen has not changed still asks the terminal
+which process group is in front, reads its screen from libghostty to
+compare it, and asks the kernel about the agent's process: some 10 to
+25 µs for each of the first two, going by the samples of 0.1.10-alpha, not
+timed apart. For 68 terminals that should be under 1% of a CPU, seen or not.
+libghostty knows when a screen changed (it asks for a frame then), but the
+package says so for a whole window's terminals at once, not for each: with
+that, a screen that did not change would not be read at all.
+
+#### The Git tab runs git every three seconds while it is in front
+
+Each look runs five `git` processes for the terminal in front (its status,
+its line counts, its remotes): 25 ms of CPU in this repository, under 1%
+of a CPU, more in a large one, and every 20 seconds while another app is
+in front (`Refresh.pause`). Left as it is: only what `git status` reads
+says that a file changed. Watching the folder for changes would be where
+to start.
+
+#### Display-link threads start and stop about nine times a second
+
+Seen in the same samples, with one agent at work in the tab in front: 90
+`CVDisplayLink` threads in ten seconds, each one or two frames long. They
+do next to nothing (2 samples of 1,269 at work), and which link it is, the
+package's or SwiftUI's, was not found.
+
 #### The pointer over a terminal was timed in a test, not in the app
 
 What a move of the pointer costs with Command held
@@ -1858,6 +1914,26 @@ in `docs/gaps.md` there.
   The panel follows the terminal with the keyboard; were a viewer no
   terminal's, clicking a file in Outputs would empty the list it was
   clicked in (`Space.panelTerminal`).
+- **The agents' timer looks at every agent twice a second, seen or not,
+  and a look at one that has not changed is a comparison.** With 45 agents
+  open the timer was most of what the app used at rest
+  ([performance.md](performance.md#what-is-looked-at-again-and-again)).
+  Stopping it for windows out of sight would lose the "done" of a turn
+  that ends unseen, which is when it matters. Slowing it while no window
+  can be seen would stretch what is counted in looks: an agent has to look
+  calm twice in a row, and a restored one is given so many looks to come
+  up. So the timer stays as it is, and each look keeps what the screen
+  said for as long as its bytes and the title are the same
+  (`TerminalSession.readScreen`), which changes nothing that is shown.
+- **A quiet agent's files are read every ten seconds, not watched.** A
+  watch on each session's folder would say at once when something is
+  written, and cost nothing meanwhile; it is also one more thing open for
+  every agent, per kind of agent and where each keeps its files, to keep
+  right when a conversation moves to another file. The screen already
+  says when an agent does something, so the files are read every second
+  from then until it has been still for ten (`FilesPace`), and what could
+  be missed is in [A quiet agent's files are read every ten
+  seconds](#a-quiet-agents-files-are-read-every-ten-seconds).
 - **The agents' spinners turn in Core Animation, not in SwiftUI.** A
   SwiftUI animation that repeats forever has SwiftUI compute every frame on
   the main thread, for every agent at work, in the sidebar and the Agents

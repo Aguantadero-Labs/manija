@@ -433,17 +433,27 @@ final class TerminalSession: Identifiable {
 
     /// The visible screen, as text.
     private func screenText(_ raw: ghostty_surface_t) -> String {
+        String(decoding: screenBytes(raw), as: UTF8.self)
+    }
+
+    /// The visible screen, as the bytes of its text: what a look compares
+    /// with the last one's before it reads anything in them (`readScreen`).
+    private func screenBytes(_ raw: ghostty_surface_t) -> Data {
         let corner = { (coord: ghostty_point_coord_e) in ghostty_point_s(tag: GHOSTTY_POINT_VIEWPORT, coord: coord, x: 0, y: 0) }
         let all = ghostty_selection_s(top_left: corner(GHOSTTY_POINT_COORD_TOP_LEFT), bottom_right: corner(GHOSTTY_POINT_COORD_BOTTOM_RIGHT), rectangle: false)
-        return text(raw, all)
+        return bytes(raw, all)
     }
 
     private func text(_ raw: ghostty_surface_t, _ selection: ghostty_selection_s) -> String {
+        String(decoding: bytes(raw, selection), as: UTF8.self)
+    }
+
+    private func bytes(_ raw: ghostty_surface_t, _ selection: ghostty_selection_s) -> Data {
         var text = ghostty_text_s()
-        guard ghostty_surface_read_text(raw, selection, &text) else { return "" }
+        guard ghostty_surface_read_text(raw, selection, &text) else { return Data() }
         defer { ghostty_surface_free_text(raw, &text) }
-        guard let bytes = text.text else { return "" }
-        return String(decoding: UnsafeRawBufferPointer(start: bytes, count: Int(text.text_len)), as: UTF8.self)
+        guard let bytes = text.text else { return Data() }
+        return Data(bytes: bytes, count: Int(text.text_len))
     }
 
     /// Opens the first of `links` that names a file or folder that is there:
@@ -509,7 +519,9 @@ final class TerminalSession: Identifiable {
     /// started, and its process (`ForegroundJob`).
     private func agentInFront(_ group: pid_t) -> (agent: Agent, pid: pid_t)? {
         // The one found last time, while it is still there as the same program.
-        if let found, ForegroundJob.members(of: group).contains(found.pid),
+        // Its own group is asked for: listing a group's processes has the
+        // kernel go through every process there is, twice a second an agent.
+        if let found, getpgid(found.pid) == group,
            jobRead[found.pid]?.name == Agent.processName(found.pid) { return found }
         let job = ForegroundJob.processes(group: group)
         jobRead = jobRead.filter { job.contains($0.key) }
@@ -561,6 +573,7 @@ final class TerminalSession: Identifiable {
         guard let agent, let pid = inFront?.pid else {
             pendingStatus = nil
             screenStatus = nil
+            screenRead = nil
             launchedMode = nil
             if agentStatus != nil { agentStatus = nil }
             if agentMode != nil { agentMode = nil }
@@ -587,14 +600,13 @@ final class TerminalSession: Identifiable {
             let account = AgentAccount.running(agent, environment: details.environment)
             if account != agentAccount { agentAccount = account }
         }
-        if looks % 2 == 0 || readPID != pid { readFiles(of: agent, pid: pid, environment: details.environment) }
+        let screen = readScreen(raw, of: agent)
+        if readPID != pid || filesAreDue { readFiles(of: agent, pid: pid, environment: details.environment) }
         checkWorktree()
 
-        let screen = screenText(raw)
-        let recent = AgentScreen.recent(screen)
-        refreshMode(of: agent, pid: pid, lines: recent, arguments: details.arguments)
-        refreshModel(of: agent, pid: pid, lines: recent, arguments: details.arguments)
-        let read = AgentScreen.status(title: state.title, screen: screen)
+        refreshMode(of: agent, pid: pid, shown: screen.mode, arguments: details.arguments)
+        refreshModel(of: agent, pid: pid, shown: screen.model, arguments: details.arguments)
+        let read = screen.status
         // A redraw can blank the busy line for a frame: calming down has to
         // show twice in a row, while starting work or asking shows at once.
         if read == .idle || read == .error, read != pendingStatus, screenStatus == .working || screenStatus == .waiting {
@@ -605,6 +617,51 @@ final class TerminalSession: Identifiable {
         screenStatus = read
         lastSeen = seen
         settleStatus()
+    }
+
+    /// What an agent's screen and title said at a look, kept for as long as
+    /// both stay as they were.
+    private struct ScreenRead {
+        let agent: Agent
+        let screen: Data
+        let title: String
+        let mode: ModeReading
+        let model: AgentModel?
+        let status: AgentStatus
+    }
+
+    @ObservationIgnored private var screenRead: ScreenRead?
+    /// The look its agent's screen or title last changed at.
+    @ObservationIgnored private var screenChanged = 0
+
+    /// What its agent's screen says of its status, mode and model. An agent
+    /// at rest shows the same screen for hours, and the same screen says the
+    /// same: it is read again only when its bytes or the title differ from
+    /// the last look's. Reading it was most of what a look cost, 1 ms an
+    /// agent twice a second (`Benchmarks.look`).
+    private func readScreen(_ raw: ghostty_surface_t, of agent: Agent) -> ScreenRead {
+        let screen = screenBytes(raw)
+        let title = state.title
+        if let screenRead, screenRead.agent == agent, screenRead.screen == screen, screenRead.title == title { return screenRead }
+        let recent = AgentScreen.recent(String(decoding: screen, as: UTF8.self))
+        let read = ScreenRead(
+            agent: agent, screen: screen, title: title,
+            mode: ModeSpec.all[agent]?.read(recent) ?? .unknown,
+            model: ModelSpec.all[agent]?.read(recent),
+            status: AgentScreen.status(title: title, recent: recent)
+        )
+        screenRead = read
+        screenChanged = looks
+        return read
+    }
+
+    /// Which of a quiet agent's looks is its own (`FilesPace`).
+    @ObservationIgnored private let quietTurn = Int.random(in: 0 ..< FilesPace.quietLooks)
+
+    /// Whether its agent's files are to be read at this look (`FilesPace`).
+    private var filesAreDue: Bool {
+        let busy = screenRead?.status == .working || !subAgents.isEmpty || !readBackground.isEmpty
+        return FilesPace.isDue(look: looks, changed: screenChanged, busy: busy, turn: quietTurn)
     }
 
     /// The status to show, from what the screen says and what was read of
@@ -804,7 +861,7 @@ final class TerminalSession: Identifiable {
 
     /// Reads the agent's mode off its screen, or failing that off its
     /// session's file, or off how it was started.
-    private func refreshMode(of agent: Agent, pid: pid_t, lines: [String], arguments: [String]) {
+    private func refreshMode(of agent: Agent, pid: pid_t, shown: ModeReading, arguments: [String]) {
         let spec = ModeSpec.all[agent]
         var held = agentMode
         if launchedMode?.pid != pid {
@@ -813,7 +870,7 @@ final class TerminalSession: Identifiable {
             held = nil
         }
         let next: AgentMode?
-        switch (spec?.read(lines) ?? .unknown, storedMode) {
+        switch (shown, storedMode) {
         case let (.mode(mode), _): next = mode
         case (.none, _): next = nil
         case let (.unknown, .mode(mode)): next = mode
@@ -825,7 +882,7 @@ final class TerminalSession: Identifiable {
 
     /// Reads the agent's model off its screen, or failing that off its
     /// session's file, or off how it was started.
-    private func refreshModel(of agent: Agent, pid: pid_t, lines: [String], arguments: [String]) {
+    private func refreshModel(of agent: Agent, pid: pid_t, shown: AgentModel?, arguments: [String]) {
         guard let spec = ModelSpec.all[agent] else {
             if agentModel != nil { agentModel = nil }
             return
@@ -834,7 +891,7 @@ final class TerminalSession: Identifiable {
             launchedModel = (pid, spec.launched(arguments))
             shownModel = nil
         }
-        if let shown = spec.read(lines) { shownModel = shown }
+        if let shown { shownModel = shown }
         let next = (shownModel ?? storedModel ?? launchedModel?.model).flatMap { $0.isEmpty ? nil : $0 }
         if next != agentModel { agentModel = next }
     }
@@ -935,6 +992,32 @@ final class TerminalSession: Identifiable {
     /// else where it started.
     var cwd: String {
         reportedFolder ?? shellFolder ?? state.configuration.workingDirectory ?? NSHomeDirectory()
+    }
+}
+
+/// How often a running agent's files are read (`AgentFiles.read`): its
+/// sub-agents and background tasks, its folder, its mode and model.
+///
+/// Every other look, a second apart, while anything is going on. An agent
+/// not at work whose screen and title have not changed for ten seconds,
+/// with no sub-agent and no command of its own left running, has nothing
+/// going on that its files could tell of: what it does next shows on its
+/// screen first, and from then on it is read every second again. Meanwhile
+/// its files are read every ten seconds only, in case something does not
+/// show. With 45 agents open and one at work, reading them all every
+/// second was nearly a quarter of what the app used.
+enum FilesPace {
+    /// Looks between two reads of a quiet agent's files, and how many its
+    /// screen has to stay the same for it to count as quiet: ten seconds.
+    static let quietLooks = 20
+
+    /// Whether they are read at `look`. `changed`: the look its screen or
+    /// title last changed at. `busy`: it is at work, or has a sub-agent or a
+    /// command of its own running. `turn`: which of the quiet looks is this
+    /// agent's, so that the quiet agents are not all read on the same one.
+    static func isDue(look: Int, changed: Int, busy: Bool, turn: Int) -> Bool {
+        let quiet = !busy && look - changed >= quietLooks
+        return quiet ? look % quietLooks == turn : look % 2 == 0
     }
 }
 

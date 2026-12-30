@@ -111,6 +111,38 @@ import Testing
         AgentScreen.status(title: title, screen: screen)
     }
 
+    /// The bottom of a screen as it was first read: the whole screen in
+    /// lower case, split, trimmed, and its last fourteen lines kept.
+    private func recentReadWhole(_ screen: String) -> [String] {
+        let lines = screen.lowercased().split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return Array(lines.suffix(14))
+    }
+
+    /// Read from the end, the bottom of a screen is what it was read whole.
+    @Test func theBottomOfAScreen() {
+        let long = (1 ... 40).map { "  Line \($0) ✻ ÀÉÎ — Ünïcode  " }.joined(separator: "\n")
+        let screens = [
+            "", "\n", "\n\n\n", "one", "One\n", "\nOne", "  One  \n\n   \n Two\t\n", long, long + "\n\n  \n",
+            "❯ 1. Yes\n  2. No\n", "İstanbul\nΣΟΦΟΣ\nǅ\n", (1 ... 14).map(String.init).joined(separator: "\n"),
+            (1 ... 15).map(String.init).joined(separator: "\n\n"), "\u{3000}wide space\u{a0}\n",
+        ]
+        for screen in screens { #expect(AgentScreen.recent(screen) == recentReadWhole(screen)) }
+        #expect(AgentScreen.recent(long).count == AgentScreen.depth)
+        #expect(AgentScreen.recent(long).last == "line 40 ✻ àéî — ünïcode")
+    }
+
+    /// Looked for byte for byte, what is found is what `contains` finds.
+    @Test func holds() {
+        let text = "✻ thinking… (esc to interrupt)\n❯ 1. yes"
+        for needle in ["esc to interrupt", "❯", "✻ thinking…", "(esc", "yes", "no", "esc to cancel", "❯ 2", text, text + "!"] {
+            #expect(AgentScreen.holds(text, needle) == text.contains(needle))
+        }
+        #expect(!AgentScreen.holds("", "a"))
+        #expect(!AgentScreen.holds("a", ""))
+        // One AppKit made, not kept as UTF-8.
+        #expect(AgentScreen.holds(NSString(string: "Wäiting for permission") as String, "for permission"))
+    }
+
     @Test func titleWins() {
         #expect(status("esc to interrupt", title: "Action Required") == .waiting)
         #expect(status("", title: "⠋ Fixing the build") == .working)
@@ -141,6 +173,39 @@ import Testing
     @Test func anOldErrorIsNotTheLastWord() {
         let screen = (["API Error: 529 overloaded"] + (1 ... 9).map { "line \($0)" }).joined(separator: "\n")
         #expect(status(screen) == .idle)
+    }
+}
+
+@Suite struct FilesPacing {
+    /// The looks, of the first `count`, at which the files are read.
+    private func reads(_ count: Int, changed: Int = 0, busy: Bool = false, turn: Int = 0) -> [Int] {
+        (1 ... count).filter { FilesPace.isDue(look: $0, changed: changed, busy: busy, turn: turn) }
+    }
+
+    /// Every other look while anything goes on, however long the screen
+    /// has stayed the same.
+    @Test func everySecondWhileBusy() {
+        #expect(reads(8, busy: true) == [2, 4, 6, 8])
+        #expect(reads(100, busy: true).count == 50)
+    }
+
+    /// For ten seconds after its screen last changed, then every ten.
+    @Test func everyTenSecondsOnceQuiet() {
+        #expect(reads(60, turn: 7) == [2, 4, 6, 8, 10, 12, 14, 16, 18, 27, 47])
+        #expect(reads(60, changed: 30, turn: 0) == Array(stride(from: 2, through: 48, by: 2)) + [60])
+    }
+
+    /// A screen that changes puts it back to every second from that look on.
+    @Test func backAsSoonAsTheScreenChanges() {
+        #expect(!FilesPace.isDue(look: 400, changed: 0, busy: false, turn: 3))
+        #expect(FilesPace.isDue(look: 400, changed: 399, busy: false, turn: 3))
+    }
+
+    /// Whatever its turn, a quiet agent is read once in every ten seconds.
+    @Test func everyTurnComesRound() {
+        for turn in 0 ..< FilesPace.quietLooks {
+            #expect(reads(100, changed: -FilesPace.quietLooks, turn: turn).count == 5)
+        }
     }
 }
 
