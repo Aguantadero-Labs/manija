@@ -39,15 +39,43 @@ struct UsageLimit: Equatable, Identifiable {
     let isSession: Bool
 }
 
+/// Paid credits an account is working on beyond its plan. There is one only
+/// when it has them and is using them: one that could but does not has none.
+struct UsageCredits: Equatable {
+    /// "$12.40 of $50.00", "$12.40 used", "1,250 left".
+    let amount: String
+    /// 0 to 100 of the limit set on them; nil without one.
+    var percent: Double?
+    var resets: Date?
+    /// The source says what is left, not what was used, so they are taken to
+    /// be in use only while one of the plan's limits is spent.
+    var onlyAtLimit = false
+
+    /// Whether they are in use at a time, beside the limits as they are then.
+    func inUse(beside limits: [UsageLimit], at now: Date) -> Bool {
+        if let resets, resets <= now { return false }
+        return !onlyAtLimit || limits.isEmpty || limits.contains { $0.percent >= 100 }
+    }
+
+    /// An amount of money as the person's region writes it.
+    static func money(_ amount: Decimal, _ currency: String) -> String {
+        amount.formatted(.currency(code: currency))
+    }
+}
+
 /// What was last learnt of an account's limits.
 struct UsageReading: Equatable {
     var limits: [UsageLimit] = []
+    var credits: UsageCredits?
     /// When those numbers were true.
     var read: Date?
     /// Why there are none, or why they are not fresh.
     var problem: String?
     /// The source asked not to be called again before this.
     var retryAfter: Date?
+
+    /// It says nothing of the account's usage: the read failed.
+    var isEmpty: Bool { limits.isEmpty && credits == nil }
 }
 
 /// An account's usage as the card shows it.
@@ -170,6 +198,7 @@ final class UsageStore {
                 return limit
             }
             reading?.limits = limits
+            if let credits = reading?.credits, !credits.inUse(beside: limits, at: now) { reading?.credits = nil }
             rows.append(AccountUsage(id: identity.id, agent: account.agent, label: identity.label, plan: identity.plan, reading: reading))
         }
         // Two accounts under one email are told apart by their organization.
@@ -243,7 +272,7 @@ final class UsageStore {
                     var reading = UsageReading(problem: "Nothing to read")
                     for account in group.members {
                         reading = await spec.read(account)
-                        if !reading.limits.isEmpty || reading.retryAfter != nil { break }
+                        if !reading.isEmpty || reading.retryAfter != nil { break }
                     }
                     return (group.id, reading)
                 }
@@ -257,8 +286,9 @@ final class UsageStore {
             var reading = reading
             if let until = reading.retryAfter { waits[id] = until.timeIntervalSince1970 }
             // A failed read falls back on the last good one, marked as old.
-            if reading.limits.isEmpty, let last = readings[id], !last.limits.isEmpty {
+            if reading.isEmpty, let last = readings[id], !last.isEmpty {
                 reading.limits = last.limits
+                reading.credits = last.credits
                 reading.read = last.read
             }
             if readings[id] != reading { readings[id] = reading }
@@ -332,18 +362,20 @@ enum ClaudeUsage {
                 return UsageReading(problem: status == 429 ? "Asked too often; trying again later" : "Usage endpoint returned HTTP \(status)",
                                     retryAfter: retry > 0 ? Date().addingTimeInterval(retry) : nil)
             }
-            let limits = parse(data)
-            return UsageReading(limits: limits, read: Date(), problem: limits.isEmpty ? "No limits on this plan" : nil)
+            var reading = parse(data)
+            reading.read = Date()
+            if reading.isEmpty { reading.problem = "No limits on this plan" }
+            return reading
         } catch {
             return UsageReading(problem: "Usage endpoint unreachable")
         }
     }
 
     /// `limits`: one entry per window, with its kind, percent and reset.
-    static func parse(_ data: Data) -> [UsageLimit] {
-        guard let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let limits = body["limits"] as? [[String: Any]] else { return [] }
-        return limits.enumerated().compactMap { index, limit in
+    /// `spend`: the usage credits, in the same answer.
+    static func parse(_ data: Data) -> UsageReading {
+        guard let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return UsageReading() }
+        let limits = (body["limits"] as? [[String: Any]] ?? []).enumerated().compactMap { index, limit -> UsageLimit? in
             guard let kind = limit["kind"] as? String, let percent = (limit["percent"] as? NSNumber)?.doubleValue else { return nil }
             let scope = limit["scope"] as? [String: Any]
             let scoped = (scope?["model"] as? [String: Any])?["display_name"] as? String ?? scope?["surface"] as? String
@@ -351,6 +383,25 @@ enum ClaudeUsage {
             return UsageLimit(id: "\(index) \(kind) \(scoped ?? "")", label: label, percent: percent,
                               resets: (limit["resets_at"] as? String).flatMap(timestamp), isSession: kind == "session")
         }
+        return UsageReading(limits: limits, credits: (body["spend"] as? [String: Any]).flatMap(credits))
+    }
+
+    /// Turned on, and something spent of them. `percent` is 0, not absent,
+    /// when no limit is set, so it counts only beside a limit.
+    private static func credits(_ spend: [String: Any]) -> UsageCredits? {
+        guard spend["enabled"] as? Bool == true, let used = money(spend["used"]), used.amount > 0 else { return nil }
+        let text = UsageCredits.money(used.amount, used.currency)
+        guard let limit = money(spend["limit"]) else { return UsageCredits(amount: "\(text) used") }
+        return UsageCredits(amount: "\(text) of \(UsageCredits.money(limit.amount, limit.currency))",
+                            percent: (spend["percent"] as? NSNumber)?.doubleValue)
+    }
+
+    /// `{"amount_minor": 1240, "currency": "USD", "exponent": 2}` is $12.40.
+    private static func money(_ value: Any?) -> (amount: Decimal, currency: String)? {
+        guard let value = value as? [String: Any], let minor = value["amount_minor"] as? NSNumber,
+              let currency = value["currency"] as? String,
+              let exponent = (value["exponent"] as? NSNumber)?.intValue, 0 ... 6 ~= exponent else { return nil }
+        return (minor.decimalValue / pow(10, exponent), currency)
     }
 }
 
@@ -411,9 +462,31 @@ enum CodexUsage {
                 }
                 return UsageLimit(id: name, label: label(minutes: minutes), percent: percent, resets: resets, isSession: name == "primary")
             }
-            if !found.isEmpty { return UsageReading(limits: found, read: read) }
+            let reading = UsageReading(limits: found, credits: credits(limits), read: read)
+            if !reading.isEmpty { return reading }
         }
         return nil
+    }
+
+    /// What was spent of the limit a workspace sets on a person, when there
+    /// is one; else the credits left, which Codex notes without saying what
+    /// was used. Its amounts are text.
+    private static func credits(_ limits: [String: Any]) -> UsageCredits? {
+        func amount(_ value: Any?) -> Decimal? { (value as? String).flatMap { Decimal(string: $0) } }
+        func count(_ amount: Decimal) -> String { amount.formatted(.number.precision(.fractionLength(0 ... 2))) }
+        if let own = limits["individual_limit"] as? [String: Any], let used = amount(own["used"]), used > 0,
+           let limit = amount(own["limit"]) {
+            let isMoney = own["unit"] as? String == "usd"
+            return UsageCredits(
+                amount: isMoney ? "\(UsageCredits.money(used, "USD")) of \(UsageCredits.money(limit, "USD"))" : "\(count(used)) of \(count(limit))",
+                percent: (own["remaining_percent"] as? NSNumber).map { 100 - $0.doubleValue },
+                resets: (own["resets_at"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) }
+            )
+        }
+        guard let credits = limits["credits"] as? [String: Any], credits["has_credits"] as? Bool == true else { return nil }
+        if credits["unlimited"] as? Bool == true { return UsageCredits(amount: "unlimited", onlyAtLimit: true) }
+        guard let left = amount(credits["balance"]), left > 0 else { return nil }
+        return UsageCredits(amount: "\(count(left)) left", onlyAtLimit: true)
     }
 
     private static func label(minutes: Int) -> String {
