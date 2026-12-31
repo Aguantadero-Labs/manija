@@ -106,13 +106,36 @@ dependencies, and those of the two sources of the agents' marks, kept in
 `Resources/Licenses`. [licensing.md](licensing.md) says when that list has to
 grow.
 
-Sparkle is the one thing in the bundle that is not compiled here. Its
+Two things in the bundle are not compiled here. libghostty comes as
+`GhosttyKit.xcframework`, a library the libghostty-spm package's maintainer
+builds and the build links into the binary
+([below](#taking-a-new-version-of-the-terminal-package)). Sparkle's
 framework goes into `Contents/Frameworks` exactly as the pinned release ships
 it, and the binary is given one search path, `@executable_path/../Frameworks`,
 to find it. The framework and the four programs inside it (`Autoupdate`,
 `Updater.app` and two XPC services) come signed ad hoc by Sparkle, each one,
 so the script verifies them and signs only the app around them. If a later
 Sparkle ships them signed some other way, the build stops.
+
+### Taking a new version of the terminal package
+
+`Package.swift` names one version of libghostty-spm exactly. The package
+comes with libghostty already built, a new build most weeks, and nothing
+here builds it again to compare: a new one is taken on purpose, not by
+whatever `swift package update` finds.
+
+1. Read what changed in the package since the version named, on
+   [GitHub](https://github.com/Lakr233/libghostty-spm).
+2. Write the new version in `Package.swift` and run
+   `swift package update libghostty-spm`, which moves `Package.resolved`
+   with it. Commit the two together.
+3. Run the tests, then the app: `TerminalSession.rawSurface` reads a field
+   the package does not make public ([gaps.md](gaps.md)). See that an
+   agent's status shows, and that closing a terminal with a program in it
+   still asks.
+
+Sparkle is named from a version up, and `Package.resolved` holds the one in
+use.
 
 ### Releases
 
@@ -121,7 +144,7 @@ the app's updater reads. Pushing a `v*` tag makes GitHub Actions build and
 publish it:
 
 ```sh
-scripts/release.sh             # build, pack and check, into build/release
+scripts/release.sh             # build, pack and check, into build/release; signs nothing
 scripts/release.sh --tag       # then tag the commit and push the tag
 scripts/yank.sh <version>      # take a published release back
 ```

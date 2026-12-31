@@ -6,7 +6,11 @@ let package = Package(
     platforms: [.macOS(.v14)],
     dependencies: [
         // Prebuilt libghostty (GhosttyKit.xcframework) plus AppKit/SwiftUI terminal views.
-        .package(url: "https://github.com/Lakr233/libghostty-spm.git", from: "2.2.0"),
+        // One version exactly: the framework is a binary its maintainer builds
+        // and this project cannot build again to compare, and a new one comes
+        // out most weeks. Taking one is then a change made here on purpose
+        // (docs/building.md says how), not what `swift package update` brings.
+        .package(url: "https://github.com/Lakr233/libghostty-spm.git", exact: "2.2.2026113001"),
         // The updater (Sparkle.xcframework, prebuilt) and the tools that sign a release.
         .package(url: "https://github.com/sparkle-project/Sparkle.git", from: "2.10.1"),
     ],
