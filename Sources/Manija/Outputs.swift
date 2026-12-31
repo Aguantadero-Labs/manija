@@ -75,7 +75,7 @@ struct AgentOutput: Identifiable, Hashable, Sendable {
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 
     /// A pull request's repository on GitHub, `owner/name` in lower case,
-    /// as `Git.gitHubRepositories(in:)` gives a work tree's.
+    /// as `Git.gitHubRemotes(in:)` gives a work tree's.
     var gitHubRepository: String? {
         guard kind == .pullRequest, let url = URL(string: target) else { return nil }
         let parts = url.path.split(separator: "/")
@@ -342,7 +342,7 @@ enum Outputs {
         var budget = OutputLog.budget
         var found: [String: AgentOutput] = [:]
         for file in files {
-            let (outputs, done) = OutputLog.shared.read(file, spec: spec, budget: &budget)
+            let (outputs, done) = OutputLog.shared.read(file, spec: spec, budget: &budget, of: files[0])
             if !done { reading.catchingUp = true }
             for output in outputs {
                 guard let old = found[output.id] else { found[output.id] = output; continue }
@@ -575,21 +575,37 @@ final class OutputLog: @unchecked Sendable {
     static let budget = 8 << 20
     /// The most of each kind kept per file.
     static let kept = 400
+    /// The longest line read. One longer is no record of an output, and is
+    /// passed over as it comes instead of being kept until it ends.
+    static let longest = 4 << 20
+    /// How many conversations are kept track of, each with all of its
+    /// files, its sub-agents' with its own: the agents whose outputs are on
+    /// show. By conversation and not by file: a conversation's files are
+    /// read in turn at every look, and kept by file, one of more files than
+    /// the limit had each forgotten just before it was read (`LastUsed`),
+    /// so all of it was read again from the start every time.
+    static let conversations = 32
 
     private struct Progress {
         var offset: UInt64 = 0
         /// A line not yet ended when the file was last read.
         var carry = Data()
+        /// In a line too long to keep: what comes is dropped up to its end.
+        var skipping = false
         var found: [String: AgentOutput] = [:]
         var memory: [String: String] = [:]
     }
 
-    private let progress = OSAllocatedUnfairLock(initialState: [String: Progress]())
+    /// By conversation, then by file.
+    private let progress = OSAllocatedUnfairLock(uncheckedState: LastUsed<String, [String: Progress]>(limit: OutputLog.conversations))
 
     /// The outputs in `path` so far, and whether all of it has been read.
-    func read(_ path: String, spec: OutputsSpec, budget: inout Int) -> (outputs: [AgentOutput], done: Bool) {
-        var state = progress.withLockUnchecked { $0[path] } ?? Progress()
-        guard let handle = FileHandle(forReadingAtPath: path) else { return ([], true) }
+    /// `conversation`: the file its conversation goes by, when `path` is
+    /// one of several read together; its own otherwise.
+    func read(_ path: String, spec: OutputsSpec, budget: inout Int, of conversation: String? = nil) -> (outputs: [AgentOutput], done: Bool) {
+        let conversation = conversation ?? path
+        var state = progress.withLockUnchecked { $0.use(conversation)?[path] } ?? Progress()
+        guard let handle = regularFile(path) else { return ([], true) }
         defer { try? handle.close() }
         let size = (try? handle.seekToEnd()) ?? 0
         // Smaller than where it stopped: written again from the start.
@@ -604,11 +620,19 @@ final class OutputLog: @unchecked Sendable {
             let markers = spec.markers.map { Data($0.utf8) }
             var awaited = spec.awaited(state.memory).map { Data($0.utf8) }
             var start = data.startIndex
+            if state.skipping {
+                // The rest of the line too long to keep, if it ends here.
+                start = data.firstIndex(of: UInt8(ascii: "\n")).map { $0 + 1 } ?? data.endIndex
+                state.skipping = start == data.endIndex && data.last != UInt8(ascii: "\n")
+            }
             while let end = data[start...].firstIndex(of: UInt8(ascii: "\n")) {
                 let line = data[start ..< end]
                 start = end + 1
-                guard (markers + awaited).contains(where: { line.range(of: $0) != nil }),
-                      let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
+                guard (markers + awaited).contains(where: { line.range(of: $0) != nil }) else { continue }
+                // What parsing a line leaves behind is freed line by line,
+                // not when the whole read is over.
+                let object = autoreleasepool { try? JSONSerialization.jsonObject(with: line) as? [String: Any] }
+                guard let object else { continue }
                 for output in spec.outputs(object, &state.memory) { Self.keep(output, in: &state.found) }
                 // Bounded: what it can do without goes first, then the rest.
                 if state.memory.count > 1024 {
@@ -618,13 +642,14 @@ final class OutputLog: @unchecked Sendable {
                 awaited = spec.awaited(state.memory).map { Data($0.utf8) }
             }
             state.carry = Data(data[start...])
+            if state.carry.count > Self.longest {
+                state.carry = Data()
+                state.skipping = true
+            }
         }
         let done = state.offset >= size
         let found = Array(state.found.values)
-        progress.withLockUnchecked { all in
-            if all.count > 64 { all.removeAll() }
-            all[path] = state
-        }
+        progress.withLockUnchecked { $0.change(conversation, from: [:]) { $0[path] = state } }
         return (found, done)
     }
 
@@ -641,6 +666,9 @@ final class OutputLog: @unchecked Sendable {
 
     /// Forgets every file, for the tests.
     func reset() { progress.withLockUnchecked { $0.removeAll() } }
+
+    /// How many conversations it keeps track of, for the tests.
+    var followed: Int { progress.withLockUnchecked { $0.count } }
 }
 
 /// The records a conversation writes again and again (`OutputsSpec.recurring`),
@@ -954,7 +982,7 @@ struct OutputsPanel: View {
             toggled = []
             while !Task.isCancelled {
                 await refresh()
-                await Refresh.pause(2)
+                await Refresh.pause(2, sight: store.sight)
             }
         }
     }

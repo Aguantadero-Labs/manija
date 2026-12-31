@@ -621,15 +621,19 @@ import Testing
     /// its result is written.
     @Test func piTasksFromItsSession() {
         Scratch.folder { root in
-            func call(_ id: String, _ arguments: String) -> String {
-                #"{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"\#(id)","name":"subagent","arguments":\#(arguments)}]}}"#
+            // One message of the agent's, with the calls it makes at once.
+            func calls(_ made: [(id: String, arguments: String)]) -> String {
+                let parts = made.map { #"{"type":"toolCall","id":"\#($0.id)","name":"subagent","arguments":\#($0.arguments)}"# }
+                return #"{"type":"message","message":{"role":"assistant","content":[\#(parts.joined(separator: ","))]}}"#
             }
             let lines = [
                 #"{"type":"session","version":3,"id":"x","cwd":"/work"}"#,
-                call("c1", #"{"agent":"counter","task":"count lines"}"#),
+                calls([("c1", #"{"agent":"counter","task":"count lines"}"#)]),
                 #"{"type":"message","message":{"role":"toolResult","toolCallId":"c1","toolName":"subagent"}}"#,
-                call("c2", #"{"agent":"counter","tasks":[{"agent":"scout","task":"sleep 30"},{"agent":"counter","task":"wc -l math.py"}]}"#),
-                call("c3", #"{"chain":[{"agent":"scout","task":"look"},{"agent":"counter","task":"count {previous}"}]}"#),
+                calls([
+                    ("c2", #"{"agent":"counter","tasks":[{"agent":"scout","task":"sleep 30"},{"agent":"counter","task":"wc -l math.py"}]}"#),
+                    ("c3", #"{"chain":[{"agent":"scout","task":"look"},{"agent":"counter","task":"count {previous}"}]}"#),
+                ]),
             ]
             let path = "\(root)/session.jsonl"
             Scratch.write(lines.joined(separator: "\n") + "\n", to: path)

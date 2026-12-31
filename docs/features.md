@@ -68,7 +68,10 @@ What is in the code today:
   script as text in the app for plain text, and anything that would run
   (an app, an installer, a program) is only selected in Finder. A path that
   does not start at the root is looked for where the agent works, then
-  where the shell is.
+  where the shell is. A link whose address the program gave apart from its
+  words (as `ls --hyperlink` does) opens a web address or a file the viewer
+  shows, and anything else is selected in Finder; with Command held over
+  it, the address shows in the terminal's bottom left corner.
 - A Markdown or plain text file opens in a viewer, beside the terminals
   where a terminal would be: Markdown drawn as a page (headings, lists and task lists,
   quotes, code, tables, links, and pictures that are files on this
@@ -187,7 +190,8 @@ What is in the code today:
   ([agent-support.md](agent-support.md#outputs)).
   Its Git tab shows
   the repository of the terminal in front: branch, ahead and behind, and the
-  staged and changed files with their line counts; a file opens to its diff
+  staged and changed files with their line counts, the first 200 of each
+  and a row that lists more; a file opens to its diff
   in place. When the agent there changed files in other repositories too
   (as the Outputs tab reads them), its header picks among them all, each
   with its branch, folder and how many files changed; the terminal's own
@@ -298,7 +302,7 @@ What is in the code today:
   to one line with each account's session figure, each agent shown by its
   mark and each figure's tooltip naming its agent and account. Claude Code
   and Codex for now. It is read once for the whole app, every two minutes while a card is on
-  screen. Settings (⌘,) has a switch, "Show plan usage", on by default; off,
+  screen in a window that can be seen. Settings (⌘,) has a switch, "Show plan usage", on by default; off,
   the card is gone and nothing is read. "Show in every tab", off by default,
   shows it under the panel's other tabs as well.
 - Agent resume: a terminal that was running Claude Code, Codex, Pi, OpenCode

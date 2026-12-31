@@ -22,15 +22,17 @@ How to use it:
 
 `TerminalSession.rawSurface` in `Sources/Manija/Model.swift` reads the
 `surface` property of the package's `TerminalSurface` class by reflection
-(`Mirror`), because the package does not expose it. `Package.swift` accepts any
-libghostty-spm release from 2.2.0 up, and that package releases often. If a
+(`Mirror`), because the package does not expose it. `Package.swift` names one
+libghostty-spm release exactly, and that package releases often. If a
 release renames or restructures the field, the lookup returns nil without any
 error; then no terminal is ever reported as having a program running, so the
 close and quit warnings stop appearing and the agent status icons disappear.
 A terminal moved to another window would also keep the colors of the window
 it came from (`TerminalSession.wear` gives its surface the new window's).
-`Package.resolved` pins the revision for now, so this happens only after a
-`swift package update`. Suggested fix: pin the package with `exact:`, and move
+It can happen only when the version in `Package.swift` is changed, which is
+when to look
+([building.md](building.md#taking-a-new-version-of-the-terminal-package)).
+Suggested fix: move
 to its public API where there is one (`TerminalView.foregroundPid` gives the
 foreground process); ask upstream for a public accessor for the rest, or at
 least assert when the lookup fails while `state.surface` is set.
@@ -331,6 +333,22 @@ file). Not tried, and where to look first:
   on purpose. The word under the pointer is found and underlined here only
   for a path broken over rows (next). A path that is not whole is looked for in the folder the agent works
   in, then the shell's.
+- **A link a program named (OSC 8) opens less than a path on the screen
+  does.** Its words and where it leads are both the program's, and the
+  screen shows only the words. A web or mail address still opens, and a
+  file the viewer shows opens in a tab; anything else, a PDF or a picture
+  included, is only selected in Finder (`TerminalSession.openFile` with
+  `named`), where a path read off the screen opens in its app. So what
+  `ls --hyperlink` lists opens in the viewer or is shown, never in another
+  app. While the pointer is on such a link with Command held, its address
+  shows in the pane's bottom left corner (`LinkTarget`): the first 300
+  characters, control and invisible ones by their picture.
+  Seen in the VM on 2026-12-31 with links a script printed: one to a
+  Markdown file opened it in a tab, and one whose words said "release
+  notes" and led to Calculator.app selected the app in Finder and started
+  nothing. The address in the corner was not seen, since the tools that
+  drive the VM cannot hold a key down; its text is tested
+  (`WhatIsShownBeforeItIsOpened`).
 - **A path a program breaks over rows itself**, as Claude Code does, is a
   line per row to Ghostty, which looks for a link a row at a time. It gives
   only the piece on the row clicked, and a piece that reads as no path is
@@ -445,13 +463,21 @@ from the viewer's code built by itself with no window, not from the app:
 - **Another app in front, a file is looked at every 20 seconds**
   (`Refresh.pause`), so one deleted and written again meanwhile can say "No
   longer there" that long, or until Manija is in front.
-- **The file is looked at every 2 seconds while its tab is in front, also
-  when the window is minimized or covered** (a `stat`, and the drawing if
-  it changed). The terminals of such a window stop drawing
-  (`AppDelegate.canBeSeen`); the agents' timer goes on, as it does for
-  every window.
-- **A page is held in memory while its tab is open**, shown or not: about
-  72 MB for 2 MB of Markdown, 12 MB for 100 KB.
+- **A file's tab left for ten minutes lets its page go** (`ViewerPane.kept`):
+  the text drawn and laid out, about 72 MB for 2 MB of Markdown and 12 MB
+  for 100 KB, which until then is held whether the tab shows or not. Shown
+  again, the file is read and laid out again and the page goes back to
+  where it was scrolled; a selection and find's marks are not kept. Not
+  seen in a running app: nobody waited the ten minutes, and the memory was
+  not weighed before or after.
+- **A picture of more than 64 million pixels is its description**
+  (`Pictures.pixels`): a panorama, a scan at full size, a 200-megapixel
+  photo. Making a picture
+  small reads it whole first, four bytes a pixel, and a file of a few
+  kilobytes can claim a thousand million. A file that could not be read as
+  a picture is not tried again until it changes. The pictures kept for the
+  next page to show are 48 MB at most, down from 200, so a page opened
+  again after others reads more of its pictures again.
 - **Dragging the window's edge lays the page out again at each step**, as
   the room beside the column is rounded to a whole point and the column is
   a point wider every other step (`PageView.fit`).
@@ -487,11 +513,6 @@ Left out on purpose, each a place to start:
   lists set in eight steps at most (`Page.quoteDepth`, `Page.listDepth`):
   deeper ones read as the eighth. A page of lists a thousand deep had its
   text far outside the column.
-- A file in Outputs that the viewer does not show (code, data, a
-  `.command` script) still opens as the system opens it, as Open in its
-  menu did before the viewer: the app for its kind, which for a script
-  Terminal runs is running it. Only the viewer's own files are opened in
-  an app picked by name (see Decisions).
 - A link to a heading of another file (`other.md#usage`) opens the file at
   its top: the place after the `#` is dropped (`ViewerPane.follow`). The tab
   would have to keep it until its page is first drawn.
@@ -610,6 +631,43 @@ limits:
 - A window in full screen, or set to show on all desktops, is saved without a
   desktop and comes back on the one in front.
 
+#### What a terminal keeps, how it follows a resize, and which rows are drawn again
+
+- **A terminal keeps 4 MB of what scrolled by** (`scrollback-limit`,
+  `Palette.scrollbackBytes`), where libghostty's own default is 10 MB: less
+  to scroll back to, find in and select, the same for every terminal and
+  with no setting. A terminal that has filled it holds up to 6 MB less.
+  How much that comes to with a real set of agents was not measured.
+- **A terminal keeps 32 MB of the pictures a program drew in it**
+  (`image-storage-limit`, `Palette.pictureBytes`), where libghostty allows
+  320 MB a screen, so the oldest go sooner in one that shows many. Not
+  tried with a program that draws pictures.
+- **A tab out of view takes a window's new size a fifth of a second after
+  the last change** (`WorkArea.settled`), so that dragging the window's
+  edge sizes the terminals showing, not every terminal of the window at
+  each step. A tab shown inside that fifth of a second is sized as it
+  shows. Seen in the VM on 2026-12-31 with shells: the window made smaller
+  and then larger, and the tab that was out of view shown at once each
+  time, came up flowed to the new size. A tab left inside that fifth of a
+  second goes back to the size before the change and then to the new one:
+  two sizes for its program where one would do. Whether a hidden terminal
+  got every step before, and what this saves, was not measured.
+- **Claude Code, OpenCode, Gemini CLI, Qwen Code and Crush get a new size
+  at most every 96 ms while their pane is resized** (`ResizePace`), the
+  first at once and the last always: each draws its whole screen again for
+  every size. Between two of them the screen stays at the old size for a
+  moment, which can read as a jump. A shell and the other agents are sized
+  at every step. The list and the figure are the terminal package's own
+  note on such programs. No agent was watched through a drag.
+- **The sidebar's rows, the tabs and the panes are compared before they are
+  drawn again** (`TreeRow`, `TabItem` and `TerminalPane` are `Equatable`),
+  so a change of tab or of focus, or Command held, draws the few that
+  changed and not one or two for every terminal. Anything a row shows that
+  its comparison leaves out would stay on screen as it was. Seen in the VM
+  on 2026-12-31: the marks of the tab and the space in front followed each
+  change. Not timed. A file's pane (`ViewerPane`) is not compared: it is
+  given closures, which never compare equal, and is drawn again as before.
+
 ### Agent status
 
 #### An agent is found only among the processes of the foreground job
@@ -637,6 +695,13 @@ most 64 of them. The agent nearest the top is the one shown. What it misses:
   with it was not checked.
 - Two agents side by side at the top of a job (`claude -p … | codex exec -`)
   show as the first.
+- An agent started inside a program that was already running with none in
+  it, from an editor's terminal or a multiplexer's client say, is known up
+  to five seconds late. A job listed for ten seconds with no agent in it
+  is listed every five after that (`JobPace`): listing one has the kernel
+  go through every process there is, and a program that is no agent had
+  that done at every look for as long as it ran. When a job is due is
+  tested (`Pacing`); what it saves was not measured.
 
 #### A quiet agent's files are read every ten seconds
 
@@ -701,6 +766,20 @@ finished is dropped, though the agent can still open it.
   past four tasks starts them in batches); otherwise they are listed as
   "sub-agent". Another extension that does it differently is not seen, and
   any `pi` started under the agent by other means is listed too.
+- **Codex's and Pi's sub-agents are read from what was added to their
+  files** (`TailLog`), not from the end of the file again at every change.
+  The first read of a Codex rollout takes its last 256 KB and of a Pi
+  session its last 512 KB: a Codex turn whose start is further back is
+  taken as still going while the file is being written, and a Pi call
+  made further back, with no result yet, is not listed. A Pi call with no
+  result is dropped when a later message of the agent's asks for
+  sub-agents: its turn was stopped, and kept, it would stand between the
+  calls and the processes adding up, so every sub-agent after it would be
+  a "sub-agent" with no title. That takes it that the calls waiting at
+  once are of one message, which is how an agent's turn goes and was not
+  checked against Pi's code. At most 64 open calls are kept per session,
+  the newest. Tested on made-up files (`SubAgentFiles`), not against a
+  running Codex or Pi.
 
 #### Background tasks are found by how each agent runs commands
 
@@ -834,6 +913,11 @@ hand in tmux and with clicks in the app. Known limits:
   the row opened is taken as the one.
 - If Claude Code changes the list's marks (`⏺`, `◯`, `❯`), its `main` row or
   the border, a click only goes to the terminal, or to the likeliest row.
+- **The screen is read again before each key**, as the agents' timer reads
+  it, and nothing more is pressed once the agent has a question up (a
+  permission, a choice), where the same keys would answer it. One that
+  comes up between that read and the key still gets the key. Not tried
+  against a real question.
 
 #### Mode is read off the screen too, and from Codex's rollout
 
@@ -927,7 +1011,25 @@ no badge, with no error. What follows from this:
   then says why under the account and shows no numbers.
 - **The endpoint refuses often (HTTP 429)**, more so with claude-monitor or
   another reader on the same account. The last numbers stay, with the reason
-  under them, until a read succeeds; an account never read shows none.
+  under them, until a read succeeds; an account never read shows none. An
+  account whose source answered with anything but numbers is asked again
+  after twice as long each time, four minutes to half an hour
+  (`UsageStore.wait`), or when the endpoint says to, an hour at most; one
+  good read puts it back to two minutes. So after a long outage of the
+  endpoint its numbers can be half an hour behind its coming back. No
+  answer at all, as with no network, is not counted: the account is asked
+  again every two minutes, and its numbers are back within that of the
+  network.
+- **Usage is read only while a card's window can be watched** (`Sight`,
+  `UsageStore.watch`): not for a window minimized, covered or on another
+  desktop, nor with the display asleep. The numbers are then as old as the
+  last time one was, and are read at once when it is again if an account
+  of that window was last asked about more than two minutes before: its
+  own accounts, since another window's card may have been read all the
+  while. A window that starts out of sight is read once before that is
+  known. Claude Code's login is read from the Keychain once for a
+  collection, where it was read twice for each account. The waits are
+  tested (`Pacing`); none of this was seen in a running app.
 - **An idle Claude Code's login expires and is not renewed here**, so its
   numbers stop updating until that agent, or another on the account, works
   again. Renewing would take the login from under the running agent.
@@ -1009,6 +1111,34 @@ no badge, with no error. What follows from this:
   interpreter option (`node -r …`) or under Python comes back as a shell. No
   resumable agent is started that way today; one that is would add its form
   there.
+- **A saved command is typed only if it is one the app would have
+  written, to its last word** (`AgentResume.isSound`). After the agent's
+  name, or the interpreter and its script, come the words that resume a
+  session and options from the agent's own list of those passed again,
+  each with its values, and nothing else: only the start was checked
+  before, so a state file someone else wrote could have had a prompt or an
+  option of their choosing typed and run. The first word is a name for the
+  shell to find or a whole path; one relative to the folder, or with `=`
+  in it, is refused. What an interpreter runs is a whole path, an option
+  that takes a value has one, and a path stands for a session only with
+  Pi, which goes by its session's file. So an agent started by a path
+  relative to its folder (`./node_modules/.bin/claude`) is not started
+  again. An agent whose record does not pass comes back as a shell.
+- **An option whose value reads as a login is left out, and the command is
+  then typed but not run**, as with a credential in the environment: a key
+  or token by its shape (`sk-…`, `ghp_…`, `Bearer …`, a signed token), an
+  address with a password in it, JSON written in place with a name a login
+  goes by (`--mcp-config '{… "headers": …}'`, `--settings '{"env": …}'`), a
+  `name=value` whose name says so (`-c model_providers.x.api_key=…`). It is
+  a guess (`AgentResume.holdsSecret`), on the side of leaving out. An
+  option that only looks like one is left for the person to type again:
+  Codex's `-c model_providers.x.env_key=NAME` names a variable and holds
+  no key. A login in a shape not thought of is saved and typed. A file an
+  option names by its path is never read, whatever it holds.
+- **The state file is its owner's alone to read** (mode 0600, written
+  beside itself and moved into place; `AppSnapshot.write`). One an earlier
+  version wrote keeps the mode it had until the app next saves, at the
+  next switch away from it.
 - **Pi, OpenCode, Cursor Agent and Codex are matched, not known.** None
   records which process is in which session. The match can pick the wrong one
   when a process has moved between sessions of the same folder, and Cursor
@@ -1087,27 +1217,78 @@ no badge, with no error. What follows from this:
 - **Git re-reads every 3 seconds while its tab is showing** and Manija is
   the app in front, with no way to turn that off; with another app in front,
   every 20 seconds, and at once on coming back (`Refresh.pause` in
-  `Sources/Manija/Support.swift`). On a very large repository each
+  `Sources/Manija/Support.swift`). While its window cannot be watched at
+  all (minimized, covered, on another desktop, the display asleep) it is
+  not read, and is read at once when the window can be: until that read
+  lands the tab shows what it last read. On a very large repository each
   `git status` may be felt.
-  A git that has not finished after 30 seconds is stopped, and the tab then
-  says it is not a repository until the next read.
+  A git that has not finished after 30 seconds is stopped, with whatever
+  it started (`Subprocess.run` ends its process group), and the tab then
+  says it is not a repository until the next read. One that cannot be
+  stopped at all, waiting on a disk that does not answer, holds that read
+  for as long as it waits, as it always did. A diff git did not give (it
+  ran out of time, or ended with an error) leaves the row as it was and is
+  asked for again at the next look.
 - **A repository's filter drivers still run.** The Git tab reads whatever
   repository the terminal is in, a downloaded archive with a `.git` folder
   included, and a repository's own config can name programs for git to run.
   `Git.run` (`Sources/Manija/Git.swift`) turns off `core.fsmonitor`, which
-  `git status` would run, and takes every diff with `--no-ext-diff
-  --no-textconv`; a test shows those no longer run. A `filter.<name>.clean`
+  `git status` would run, takes every diff with `--no-ext-diff
+  --no-textconv`, fetches nothing and takes no folder for a repository
+  that has no `.git` (the next two entries); tests show none of those runs
+  anything (`repositoryConfigRunsNothing`, `GitInAFolderNotTrusted`). A
+  `filter.<name>.clean`
   driver set for a path in `.gitattributes` cannot be turned off by name and
   still runs when `git status` has to compare a file's contents. A shell
   prompt that shows the git branch runs the same command in the same folder.
   A fix would read the repository's filter settings first and refuse to
   read a repository that has any the person did not set globally.
+- **A partial clone is read only as far as it has been fetched.** Git
+  fetches an object it lacks by running what the repository's own config
+  names for its remote (`remote.<name>.uploadpack`), which in a downloaded
+  folder is any command: with HEAD's object missing `git status` ran it,
+  seen on this Mac with git 2.54. So the tab's git fetches nothing
+  (`GIT_NO_LAZY_FETCH`). In a real partial clone a read that needs an
+  object not fetched yet fails. Tried on 2026-12-31 with git 2.98 in a
+  clone made with `--filter=blob:none` and moved back two commits with
+  `reset --soft`, so that the file staged was one whose earlier text had
+  never been fetched: the files were listed as ever, the staged ones had
+  no line counts, any of them (one count is taken for them all), and that
+  file's diff opened empty and was asked for again at every look. A clone
+  without its trees (`--filter=tree:0`) was not tried: a status that
+  cannot read one would say the folder is no repository.
+- **A terminal inside a bare repository has no Git tab.** A folder laid
+  out as one (`HEAD`, `objects`, `refs`, `config`) inside another
+  repository is a repository to git, with a config of its own that no
+  `.git` announces, and it ran the same command from there. Git is told to
+  take none (`safe.bareRepository=explicit`), so in a real bare repository
+  the tab says it is not a repository. A work tree made with `git worktree
+  add` is read as before, tried on this Mac.
 - **The built-in fsmonitor is off for the tab's reads too**, so on a
   repository that relies on `core.fsmonitor=true` to make `git status` fast
   the tab's reads take as long as without it. Telling the built-in daemon from
   a program would take one more `git config` per read.
 - **Git is read-only.** No staging, committing or discarding. A diff is plain
-  unified text, cut off after 400 lines.
+  unified text, cut off after 400 lines, or after 2 MB of it when its lines
+  are very long, with a line that says more follows.
+- **A section lists its first 200 files** (`GitPanel.rows`), with a row
+  under them that says how many more there are and lists a thousand more
+  at a click. Every file was a row before, drawn again at each read: a
+  work tree with tens of thousands of untracked files held the main
+  thread every 3 seconds. Tested for how many are listed; the row was not
+  clicked in a running app.
+- **Git's answer is read up to 16 MB** (`Git.outputLimit`) and git is
+  stopped there. A status longer than that, hundreds of thousands of
+  files, is taken as far as it came, and the count beside the section has
+  a `+` after it.
+- **An open diff is taken again only when something it depends on
+  changed**: the file's size and dates, the index's, and the log of where
+  `HEAD` has been (`Git.DiffStamp`). A change that moves none of them
+  leaves the diff as it was until the row is closed and opened: a file
+  written again with the same size inside the same nanosecond, or `HEAD`
+  moved in a repository that keeps no reflog. Tested with a file changed
+  on disk; an open diff seen in the VM on 2026-12-31, not watched through
+  a change.
 - **Agents and Processes cover the window only**, not the other windows.
 - **Outputs are read for Claude Code only.** The reading is the same for any
   agent that writes its conversation as JSON lines (`OutputLog` in
@@ -1216,8 +1397,8 @@ no badge, with no error. What follows from this:
   (`.gitattributes`' `linguist-documentation`) is not read.
 - **Whether git ignores a file is asked once per file**, with `git
   check-ignore` through `Git.run`, a hundred files a call, and kept until the
-  app quits. A file that comes to be ignored, or stops being, keeps its
-  place until then. A name with a quote, a backslash or a control character
+  app quits, or until 4,096 answers are held, when all are let go. A file
+  that comes to be ignored, or stops being, keeps its place until then. A name with a quote, a backslash or a control character
   in it comes back from git quoted and is taken as not ignored. A repository
   git cannot be run in has none of its files taken for code. The work tree a
   file is in is found by looking for `.git` up from it, as `Worktree` does,
@@ -1337,9 +1518,19 @@ no badge, with no error. What follows from this:
 - **A long conversation is read a piece at a time**: at most 8 MB a look,
   every 2 seconds while the tab is showing (every 20 while another app is in
   front), so a 70 MB one takes about 18 seconds to list in full, with a
-  spinner until then. What was read is kept
-  in memory until the app quits; once caught up a look reads only what was
-  added since.
+  spinner until then. Once caught up a look reads only what was added
+  since. Where each file was read to is kept by conversation, for the 32
+  read last (`OutputLog.conversations`), each with all of its files, its
+  sub-agents' with its own: more conversations than that looked at in
+  turn, which takes as many windows with the tab showing, would each be
+  read again from the start. It was first kept by file, for 128 of them,
+  and a review found that a conversation of more files than that kept
+  none: read in the same order at every look, each was forgotten just
+  before its turn. The same holds for what is remembered of a file by its
+  date (`FileMemo`, 512 files): a conversation that started more
+  sub-agents than that since its agent did has their files read at every
+  look, as all of them were before. A line longer than 4 MB is skipped to
+  its end (`OutputLog.longest`), and what it named is not listed.
 - **The record names are Claude Code 2.1.334's** (`pr-link`, `gitOperation`,
   `bashEditDiff`, `structuredPatch`). They are not documented and can change
   in any release; one renamed lists nothing of its kind, with no error.
@@ -1462,18 +1653,21 @@ no badge, with no error. What follows from this:
 
 ### Performance
 
-#### Most of the memory is the terminals' graphics, which libghostty keeps
+#### Most of the memory is graphics that libghostty keeps
 
 With twelve terminals open, about 490 MB of the app's footprint was
 measured, of which some 400 MB is graphics memory (IOSurfaces and Metal
-buffers) that libghostty allocates for each surface: around 30 MB a
-terminal, more for one whose screen has shown many different characters.
-A terminal in a tab out of view stops drawing (`isSurfaceVisible`) but keeps
-that memory; with the whole window out of sight the footprint was about
-215 MB. The app's own heap was about 40 MB. Releasing a hidden
-terminal's buffers would have to happen in libghostty, or by taking its
-surface down and making it again, which loses nothing of the session but
-costs a redraw on showing it; neither has been tried.
+buffers) that libghostty allocates. A terminal in a tab out of view stops
+drawing (`isSurfaceVisible`); with the whole window out of sight the
+footprint was about 215 MB. The app's own heap was about 40 MB. How that
+memory divides among the terminals is not known. It was put at around
+30 MB a terminal, but the drop with the window out of sight was the same
+with eight agents as with these twelve terminals (489 to 213 MB,
+[performance.md](performance.md#windows-and-animation)), which reads as a
+cost of the window or the process more than of each terminal. Measuring
+one terminal more and one fewer is where to start. Releasing a hidden
+terminal's buffers would have to happen in libghostty: taking its surface
+down and making it again would end its shell, which the surface runs.
 
 #### The terminal in view is drawn on the main thread
 
@@ -1520,14 +1714,17 @@ libghostty knows when a screen changed (it asks for a frame then), but the
 package says so for a whole window's terminals at once, not for each: with
 that, a screen that did not change would not be read at all.
 
-#### The Git tab runs git every three seconds while it is in front
+#### The Git tab runs git every three seconds while it can be watched
 
-Each look runs five `git` processes for the terminal in front (its status,
-its line counts, its remotes): 25 ms of CPU in this repository, under 1%
-of a CPU, more in a large one, and every 20 seconds while another app is
-in front (`Refresh.pause`). Left as it is: only what `git status` reads
-says that a file changed. Watching the folder for changes would be where
-to start.
+Each look runs five `git` processes for the terminal in front (where its
+repository is, its status, its line counts staged and not, its remotes):
+25 ms of CPU in this repository, under 1% of a CPU, more in a large one.
+Every ten seconds two to four more for each remote on GitHub, for the pull
+requests merged there, and one more for each open diff whose file changed.
+Every 20 seconds while another app is in front, and none while the window
+cannot be watched (`Refresh.pause`). Left as it is: only what `git status`
+reads says that a file changed. Watching the folder for changes would be
+where to start.
 
 #### Display-link threads start and stop about nine times a second
 
@@ -1557,6 +1754,60 @@ main thread, a stand-in agent, and scripts that ran each build in the VM and
 on this Mac. A change that slows the app down is found only if someone
 measures it by hand. A start would be the probe behind a build flag and the
 stand-in agent under `scripts/`, run through `../manija-vm`.
+
+#### What the pass of 2026-12-31 saves was reasoned from the code, not measured
+
+A pass over the app for speed, memory and power changed what follows, each
+from reading the code. Nothing was timed, sampled or weighed before or
+after, in the VM or on this Mac, and the figures given when each was
+proposed were estimates. What to measure: the footprint with many agents
+after long turns, a drag of the window's edge with many tabs, a change of
+tab with many terminals, and the app at rest with its window covered.
+
+- Less kept: 4 MB of scrollback and 32 MB of pictures a terminal, a page
+  let go after ten minutes out of view, 48 MB of pictures between pages,
+  git's answers read as they come and cut at a size.
+- Less done at a look: a job with no agent in it listed every five
+  seconds, Codex's and Pi's files read from where they were left, the
+  Outputs reader's place kept for the files read last, an open diff taken
+  only when its file changed, the Git tab's rows capped, the Keychain
+  asked once a collection.
+- Less drawn: rows and panes compared before they are drawn again, hidden
+  tabs sized once a resize settles, and a running time that counts seconds
+  for its first two minutes and then changes once a minute (`RunningTime`),
+  where three kinds of row counted seconds for as long as they showed.
+- Nothing while unseen: the Git and Outputs tabs, a file in the viewer and
+  the usage card wait while their window cannot be watched (`Sight`).
+
+#### A window counts as watched by what macOS says of it and of the main display
+
+`Sight` is the window's occlusion together with whether the main display
+is awake and the session is the one at the screen, asked twice a second on
+the agents' timer and at each change of occlusion. With the main display
+asleep and another awake, or the Mac watched from elsewhere with its own
+display asleep, the panels wait though someone may be reading them. Not
+tried: display sleep, fast user switching, Screen Sharing, a second
+display. A terminal's drawing does not go by it, only by occlusion as
+before, and neither does the agents' timer (see Decisions).
+
+#### One agent at work keeps every terminal in view of its window drawing
+
+libghostty-spm wakes all of a window's surfaces when one of them has
+something new, so with one agent writing, each terminal showing in that
+window is drawn again, changed or not. Found by reading the package on
+2026-12-31, not measured. Nothing here can narrow it: a wake-up for the
+one surface would be a change in the package, and it has not been raised
+with its authors.
+
+#### Four smaller costs were left as they are
+
+Proposed in the same pass and turned down, so still there: the cursor
+blinks by default, which has a terminal at rest drawn again at each blink;
+the reads on a timer run at user-initiated priority, not a lower one;
+`Info.plist` has no `NSSupportsAutomaticGraphicsSwitching`, which on an
+Intel Mac with two graphics cards may keep the stronger one on (no such
+Mac here); and the state is saved at every switch away from the app,
+changed or not. None was measured.
 
 ### Not verified
 
@@ -1623,6 +1874,22 @@ stand-in agent under `scripts/`, run through `../manija-vm`.
   naming invisible characters. If the Agents tab stops listing sub-agents or
   shows the shell's folder for an agent, `TerminalSession.readFiles` in
   `Sources/Manija/Model.swift` is the place to look.
+- **The pass of 2026-12-31 was run in the VM only in part.** A release
+  build of it was staged there with shells and no agent. Seen: tabs and
+  spaces changing with their marks right, the window resized with a tab
+  out of view, the Git tab with a diff open, the Processes tab's running
+  times going from seconds to minutes, and a link a script named opening a
+  file in the viewer and selecting an app in Finder. Not seen, for want of
+  an agent or an account in the scene: the usage card and its waits, a
+  resize with agents, a sub-agent walk stopped by a question, an agent's
+  saved command refused or typed without an option, the paste sheet with a
+  long paste (it shows its start and its end, with the count of what is
+  between), a page let go after ten minutes, and anything with the window
+  out of sight. Those stand on `swift test` alone (`HardeningTests`,
+  `ResumeTests`, `PanelTests`). So does what a review of the change had
+  fixed after that build was staged: where the Outputs tab keeps its place,
+  a page let go whose file is gone, a diff git did not give, usage for a
+  window back in sight, and the tighter check of a saved command.
 - **The quit warnings were not seen in a running app.** Their wording and
   which terminals count are covered by `swift test` (`QuitWarning` in
   `Sources/Manija/Confirm.swift`), and the app builds, but ⌘Q was not pressed
@@ -1712,6 +1979,24 @@ stand-in agent under `scripts/`, run through `../manija-vm`.
   the package manager checks its digest. The build is reproducible in that
   the same pin gives the same bytes, not in that anyone compiled them. It
   carries its headers too, which nothing uses.
+- **The terminal library is not built here either.**
+  `GhosttyKit.xcframework` is a binary that libghostty-spm's maintainer
+  builds from Ghostty's source and publishes with the package, a new one
+  most weeks. Nothing here builds it again to compare, so the app trusts
+  that build as it trusts its compiler; the package manager checks the
+  digest the package itself names. `Package.swift` names one version
+  exactly, so a new binary comes in only when that line is changed on
+  purpose. Sparkle is still named from 2.10.1 up, with `Package.resolved`
+  holding its version: `swift package update` moves it, and the production
+  build takes what the file pins.
+- **An Xcode the build looks for is checked for Apple's signature on five
+  of its tools** (`scripts/xcode.sh`: `xcodebuild`, the Swift compiler and
+  build tool, `clang`, `ld`), and `/Applications` is looked in before
+  Spotlight is asked: a bundle that calls itself Xcode, left anywhere on
+  the disk, is otherwise what could compile a release. The one
+  `DEVELOPER_DIR` names, or `xcode-select` points at, is taken as it is.
+  The rest of the bundle, and what those tools load, is not checked.
+  Passed with this Mac's Xcode; one from the App Store was not tried.
 - **No Homebrew cask.** Homebrew's own cask repository is dropping apps that
   do not pass Gatekeeper, so it would need the Developer ID first.
 - **The bundled licenses cover Ghostty, libghostty-spm, DisplayLink and Sparkle only.**
@@ -1795,6 +2080,15 @@ Sparkle, set up in `Sources/Manija/Updates.swift`, `Resources/Info.plist` and
   delta updates; nothing here does.
 - **The appcast names the latest release only.** A copy on a macOS too old
   for the latest release is offered nothing, not the last one it could run.
+- **The stricter feed has not met a real update.** The app no longer takes
+  an unsigned feed once a signed one has failed to verify for twenty days,
+  which is Sparkle's own way out (`SUSignedFeedFailureExpirationInterval`
+  is 0), and it reads the feed's address from `Info.plist` alone, whatever
+  `SUFeedURL` its defaults hold (`FeedSource`). Read in Sparkle 2.10.1's
+  source and tested for the address; no update was run with either, so the
+  next release is the trial. If a release's feed is ever published
+  unsigned, or signed wrong, installed copies stay where they are until a
+  good one is published.
 - **The Intel half of the updater has never run**, like the rest of the Intel
   slice.
 
@@ -1833,6 +2127,32 @@ in `docs/gaps.md` there.
   without being held back, a copy Sparkle has already updated is not listed
   by `brew outdated` and is only noted by `brew upgrade`, and an older copy is
   upgraded. Older Homebrew is not checked.
+- **The tap refuses a release whose file changed under the same version,
+  and still follows a new version whoever published it.** `scripts/bump.sh`
+  there stops with an error and leaves the cask alone when the latest
+  release has the cask's version and another digest, so a file swapped by
+  someone who can write to the releases no longer reaches Homebrew. The
+  same person can publish a new version, which the tap follows: it does
+  not check the zip's EdDSA signature, and GitHub's immutable releases are
+  not turned on (they may get in the way of `scripts/yank.sh`; not tried).
+  A file replaced on purpose needs the cask changed by hand. Tried with
+  the cask's digest altered, on 2026-12-31.
+- **The installer checks more and trusts the same.** `scripts/install.sh`
+  takes HTTPS only, from GitHub and wherever GitHub sends it on to, refuses
+  a version that is not one, and checks that the zip holds the version
+  asked for and that the copy it made verifies. The digest it compares
+  still comes from the same release as the zip, and the script itself from
+  this repository's `main`: whoever can write to either is trusted. Run on
+  2026-12-31 from a local copy of the app into a scratch folder, with
+  another version inside and with a version that is none; not run against
+  GitHub.
+- **`scripts/release.sh` and the release workflow were not run after they
+  changed.** A run with no option signs nothing, as `--unsigned` did;
+  `--sign` is what it used to do, and `--publish` is as it was. The
+  workflow's release job now asks for a tag pushed, and its first step for
+  a run the maintainer started. Read, and `sh -n`: the next release is the
+  first run of both. If a condition is wrong the job is skipped, or stops
+  at that step, and nothing is published.
 
 ## Decisions
 
@@ -1878,6 +2198,15 @@ in `docs/gaps.md` there.
   other file is shown in Finder, not opened.** A page is often written by
   an agent, and a click on a link in it should not start a program or a
   script (`ViewerPane.follow`).
+- **A link a program named in a terminal opens what a link in a page
+  does**: a web address, or a file the viewer shows, and anything else is
+  selected in Finder (OSC 8; `TerminalSession.openFile`). Its words and
+  its address are both the program's, and only the words are on the
+  screen, so it is not given the trust of a path the person can read
+  there, which still opens in its app. The address shows in the pane's
+  corner while Command is held over it, as a browser shows a link's. The
+  cost is that a PDF or a picture listed by `ls --hyperlink` is shown in
+  Finder, one step from open.
 - **A file someone else named is opened in an app picked here, and only
   if it is read, not run** (`Opening`; a path clicked with Command held in
   a terminal, Open in Outputs, the viewer header's button for its own
@@ -1895,7 +2224,14 @@ in `docs/gaps.md` there.
   configuration profiles, Terminal settings, `.webloc` and `.fileloc`
   files, and kinds the system has no type for. That is a list of what is
   read rather than of what runs, so a kind not thought of is shown, not
-  opened. A file given its own app in Finder's Get Info, for that file
+  opened. A few kinds are read by their type and acted on by their apps,
+  and are named to be shown (`Opening.acted`): a web archive, which Safari
+  draws as the site it names from a file anyone could have written, a Java
+  Web Start file, a provisioning profile, a calendar file, a contact card,
+  a playlist, a mail message. HTML and SVG still open in the browser: an
+  agent's `report.html` is the usual case, and the browser treats it as it
+  does any page a link leads to. Whether Safari gives a web archive its
+  named site's cookies was not checked. A file given its own app in Finder's Get Info, for that file
   alone, opens in the app for its kind instead. A link in a page still
   only shows such a file in Finder (above).
 - **A page reads only the kinds of picture a page usually has** (PNG,
@@ -1904,6 +2240,18 @@ in `docs/gaps.md` there.
   page can come with a cloned repository: the readers of the rarer kinds
   are where flaws have been found. A screenshot in TIFF stays its
   description.
+- **A picture says how many pixels it has before it is read, and one of
+  more than 64 million is not** (`Pictures.pixels`). That many take
+  256 MB to read, before the picture is made small; a few kilobytes of
+  file can claim a thousand million. Past it are a panorama, a scan at
+  full size and a 200-megapixel photo, which show as their description.
+  The pictures kept between pages went from 200 MB to 48: a page
+  keeps its own while it shows, and the rest are for the next page only.
+- **A file's page is let go after ten minutes out of view, its tab kept.**
+  A tab left that long is mostly one left for good, and its page is the
+  largest thing a viewer holds. Shorter would read and lay out again a
+  file someone is going back and forth to; never, as before, held every
+  page until its tab closed.
 - **Links in a page are underlined, in every theme.** In Dark, Light and
   the greys the accent is the text's color, or nearly; the underline is
   NSTextView's own way of showing a link. Where the accent is the text's
@@ -1935,6 +2283,11 @@ in `docs/gaps.md` there.
   up. So the timer stays as it is, and each look keeps what the screen
   said for as long as its bytes and the title are the same
   (`TerminalSession.readScreen`), which changes nothing that is shown.
+  Looking at quiet terminals of unwatched windows every five seconds, and
+  counting time in place of looks, was proposed again on 2026-12-31 and
+  turned down for the same reason: a turn under five seconds that starts
+  and ends unseen, in an agent that changes neither its title nor its
+  scroll bar, would show idle and not done.
 - **A quiet agent's files are read every ten seconds, not watched.** A
   watch on each session's folder would say at once when something is
   written, and cost nothing meanwhile; it is also one more thing open for
@@ -1962,6 +2315,27 @@ in `docs/gaps.md` there.
   (`Sources/Manija/Model.swift`) adds the window's own word, from
   `windowDidChangeOcclusionState` and, in case a change goes unheard, from
   the agents' timer every half second.
+- **A terminal keeps 4 MB of scrollback and 32 MB of pictures, set here
+  and not left to libghostty** (10 MB and 320 MB a screen). With tens of
+  agents open each terminal's history adds up, and the pictures are a size
+  any program can fill. Both figures were picked, not measured: 4 MB is
+  still tens of thousands of lines, and 32 MB several full screens of
+  picture. A setting for the scrollback was the other choice, left until
+  someone runs short.
+- **A tab out of view is sized after a resize settles, and an agent that
+  draws its whole screen again is sized at most every 96 ms.** Every
+  terminal of a window was given every step of a drag, hidden ones too,
+  and each new size is a signal to the program in it. Sizing nothing until
+  the drag ends was the other choice: the terminals showing would then
+  jump once at the end. The package's throttle is used for the agents it
+  was made for and not for shells, which follow a resize line by line and
+  read as broken when held back.
+- **Rows and panes are compared by what they show, and which is in front
+  stays with the window and the space.** Keeping "shown" and "in front" on
+  each terminal's own model would let a row read only its own flag, at the
+  price of a flag that can go stale and show two rows in front. Passing
+  the answer in and comparing it (`Equatable`) gives most of the same with
+  one place that knows.
 - **A terminal's title is shown at most four times a second, and not while
   no window can be seen.** With eight agents animating their titles, the
   redraws cost about a fifth of a CPU, hidden or not; paced, about 4%. The
@@ -1985,12 +2359,18 @@ in `docs/gaps.md` there.
   the run loop. `TerminalSession` copies the two values the views show
   (`title`, `reportedFolder`) as they change, and the rows, tabs and
   headers read those.
-- **The Git and Outputs tabs slow down while another app is in front.**
+- **The Git and Outputs tabs slow down while another app is in front, and
+  stop while their window cannot be watched.**
   Nobody is reading them then, and each look runs git several times and
   reads the agent's conversation. They look every 20 seconds instead of
-  every 2 or 3, and at once when Manija comes back to the front. The agents'
-  status is not slowed: a turn that ends while the person is elsewhere is
-  what the "done" status is for.
+  every 2 or 3, and at once when Manija comes back to the front. With
+  Manija in front they used to keep their pace for a window minimized,
+  covered or on another desktop, and with the display asleep; they, a file
+  in the viewer and the usage card now wait for the window (`Sight`) and
+  look at once when it can be watched. A panel then shows its last reading
+  for the moment that look takes. The agents' status is not slowed or
+  stopped: a turn that ends while the person is elsewhere is what the
+  "done" status is for.
 - **The libghostty surface handle is still looked up by reflection on every
   use.** Caching it would save a little of each agent look, but the package
   can free the surface (`TerminalSurface.free`) while the object that held
@@ -2142,6 +2522,15 @@ in `docs/gaps.md` there.
   repositories, since no icon set has them. Crush has no published mark and
   keeps the symbol, as would any agent added without one. The mode's badge
   keeps its SF Symbol (`AgentMode.Kind.symbol`) and the space's its emoji.
+- **A running time counts seconds for two minutes, then minutes**
+  (`RunningTime`: `0:37`, then `2m`, `1h 05m`), for a sub-agent, a
+  background task and a process alike. A time that ticks by the second
+  wakes the main thread every second for as long as its row shows, and
+  past the first minutes nobody reads the seconds.
+- **A section of the Git tab lists 200 files and offers the rest.** A lazy
+  list was the other choice. A cap is the smaller change, and a work tree
+  with thousands of untracked files is one whose list nobody reads to its
+  end: the count says how many there are, and a row asks for more.
 - **The Git tab has no count beside its name**, where Agents and Processes
   have one. Those two count what the app reads anyway, twice a second; a
   count of changed files would have git run every few seconds whenever the
@@ -2250,9 +2639,17 @@ in `docs/gaps.md` there.
   Developer ID the code signature says only that the bundle is whole. So the
   app checks the zip against `SUPublicEDKey` before unpacking it
   (`SUVerifyUpdateBeforeExtraction`) and takes no feed the key did not sign
-  (`SURequireSignedFeed`): GitHub, or whoever got into the account, can
+  (`SURequireSignedFeed`), however long a signed one has been failing
+  (`SUSignedFeedFailureExpirationInterval` is 0, where Sparkle's own is to
+  take an unsigned feed after twenty days) and from the address in
+  `Info.plist` alone (`FeedSource`; Sparkle would read one from the app's
+  defaults first, which anything running as the person can write): GitHub,
+  or whoever got into the account, can
   withhold an update but cannot give installed copies another one, nor point
-  them elsewhere. That held while the private key was only in the maintainer's
+  them elsewhere. The cost is that a test copy is pointed at another feed
+  by changing its `Info.plist`, not its defaults, and that nothing ends a
+  feed's failure but a good feed. Whether a copy may install updates by
+  itself is as Sparkle has it (`SUAllowsAutomaticUpdates` is not set). That held while the private key was only in the maintainer's
   keychain. It is now also a secret on GitHub, for a release's run to sign
   with, so whoever controls the account and pushes a `v*` tag can sign: the
   signature still guards against a changed download and a changed feed, and
@@ -2305,6 +2702,13 @@ in `docs/gaps.md` there.
   Homebrew does not reinstall a copy Sparkle has updated. It has no
   `uninstall quit:`: brew is often run inside Manija, and quitting it would
   close the terminal doing the upgrade.
+- **The tap takes a version's digest once.** The same version with another
+  digest is an error there, not a bump: a release is not changed after it
+  is published, so a file that differs is a mistake or someone else's
+  doing. Checking the EdDSA signature in the tap would also stop a new
+  version from someone with the releases and not the key; it needs
+  Sparkle's tool or the same arithmetic in the tap's workflow, and was
+  left for when there is more than one person to distrust.
 - **The tap follows releases by looking, not by being told.** An hourly
   workflow there reads the latest release and its `SHA256SUMS`. Being told by
   this repository's release workflow would need a token able to write to the
@@ -2336,13 +2740,27 @@ in `docs/gaps.md` there.
   fork's name, which the staging folder is there to take out of the build.
 - **A run by hand signs nothing**, here as on a fork. It used to, which
   left signed builds of commits that were not released in public artifacts
-  for 90 days, and gave the key to any workflow on any branch. The price is
-  that signing is tried only by a release's run, and by
-  `scripts/release.sh` on the maintainer's Mac.
+  for 90 days, and gave the key to any workflow on any branch. The job
+  that reads the key asks for a tag pushed (`github.event_name`): a run
+  started by hand from a `v*` tag passed the check of the tag alone and
+  could have signed. The price is that signing is tried only by a
+  release's run, and by `scripts/release.sh --sign` on the maintainer's
+  Mac.
+- **`scripts/release.sh` signs only when asked**, with `--publish` or
+  `--sign`. A trial run signed as a matter of course, and left in
+  `build/release` a feed and a zip that any installed copy would take as
+  an update, of a commit never released. The cost is that a trial no
+  longer tries the signing unless told to.
+- **The workflows name their actions by commit**, here, in the tap and in
+  the website's repository, with the release each is in beside it. A tag
+  can be moved to other code, and here that code runs beside the signing
+  key. The cost is that a newer release of an action is taken by hand
+  ([releasing.md](releasing.md#where-it-is-built)).
 - **Only the maintainer releases**, for now. A tag ruleset on GitHub,
   "Release tags", lets only the repository's admins create, move or delete a
   `v*` tag, and `sergiokas` is the only admin; the workflow also stops a run
-  that `sergiokas` did not start. The ruleset is a setting of the repository,
+  whose tag `sergiokas` did not push, or that someone else started again
+  (`github.actor` and `github.triggering_actor`). The ruleset is a setting of the repository,
   not a file here: Settings > Rules > Rulesets. Being an admin gets around
   it, so it guards against others and against nothing the maintainer does.
 - **A release is taken back by making it a draft**, not by deleting it or its
@@ -2390,9 +2808,14 @@ in `docs/gaps.md` there.
 
 - **Usage is read by the app, not by a window or an agent.** `UsageStore`
   collects the accounts of every card on screen once, so an account is asked
-  about once however many agents, folders and windows it is in. It keeps
-  claude-monitor's pace: every two minutes, never two collections within a
-  minute, Retry-After honoured, the last good numbers kept on failure.
+  about once however many agents, folders and windows it is in. Its pace
+  began as claude-monitor's: every two minutes, never two collections
+  within a minute, Retry-After honoured, the last good numbers kept on
+  failure. Since 2026-12-31 it parts from it in two ways, to ask less: an
+  account is read only while a card showing it is in a window that can be
+  watched, and one whose read failed is asked again after twice as long
+  each time, up to half an hour, with a Retry-After of an hour at most.
+  Numbers behind a covered window are as old as when it was last seen.
 - **Usage shows limits, and credits only while they are used**: percent used
   and the reset, per account, and a Credits line when the account is spending
   beyond its plan, since a plan at 100% then says little. Other cost, tokens
@@ -2450,10 +2873,26 @@ in `docs/gaps.md` there.
   rather than run in place of the shell or given to the terminal as
   environment. The variables then apply to that one command, and the shell is
   there when the agent exits.
+- **A saved command is typed only when it is word for word what the app
+  writes, and without any option that reads as a login.** The state file
+  is a file anything running as the person can write, and what it holds
+  is typed into a shell and run. Checking every word against the agent's
+  own list of options means an agent started in a way not thought of
+  comes back as a shell; guessing at logins means an option that only
+  looks like one is left for the person to type. Both err toward typing
+  less. Keeping such options in the Keychain would give them back.
 - **Git goes through the `git` command**, not a library. The Swift libraries
   wrap libgit2, a heavy dependency that can disagree with the person's own git
   config. The command is run with optional locks off so polling cannot block
   a commit.
+- **The Git tab's git fetches nothing and takes no folder for a bare
+  repository.** The tab reads whatever folder a terminal is in, or says it
+  is in, with nobody having asked, and a repository's config can name a
+  command for each of those two (`remote.<name>.uploadpack` when an object
+  is missing; any setting of a bare-laid folder found inside another
+  repository). Both ran one on this Mac. A partial clone not read past
+  what it holds, and no tab inside a bare repository, are the price, taken
+  over asking the person before each folder is read.
 - **The emoji picker is the app's own.** The system picker cannot hand a
   choice back: it only types into the focused text field, and every way of
   catching that fought with the terminal for the keyboard.

@@ -8,6 +8,7 @@ import SwiftUI
 /// (`UsageStore`); the card itself reads nothing.
 struct UsageCard: View {
     @Environment(\.theme) private var theme
+    @Environment(\.sight) private var sight
     let window: UUID
     let accounts: [AgentAccount]
     @AppStorage(Settings.usageCollapsedKey) private var collapsed = false
@@ -32,7 +33,17 @@ struct UsageCard: View {
             // As tall as what it holds and as wide as the panel, no more.
             .fixedSize(horizontal: false, vertical: true)
         }
-        .task(id: accounts) { store.want(accounts, by: window) }
+        .task(id: accounts) {
+            // Its window out of sight, the card is read by nobody: said
+            // first, so that it is not read once for having come up.
+            store.watch(window, watched: sight?.watched ?? true)
+            store.want(accounts, by: window)
+            guard let sight else { return }
+            while !Task.isCancelled {
+                await sight.change()
+                store.watch(window, watched: sight.watched)
+            }
+        }
         .onDisappear { store.drop(window) }
     }
 

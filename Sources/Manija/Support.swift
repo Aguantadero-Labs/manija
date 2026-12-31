@@ -119,6 +119,27 @@ func fileDates(_ path: String) -> FileDates? {
     return FileDates(size: UInt64(max(info.st_size, 0)), made: date(info.st_birthtimespec), modified: date(info.st_mtimespec))
 }
 
+/// A file on disk, open to be read; nil for what is not there and for
+/// anything that is not a file. The name is someone else's: an agent's
+/// session, a `.git` in a folder a terminal is in. It can lead to a pipe,
+/// where opening waits for a writer, or to a device that never ends. So it
+/// is opened without waiting, and what was opened is what is asked about.
+func regularFile(_ path: String) -> FileHandle? {
+    let descriptor = open(path, O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC)
+    guard descriptor >= 0 else { return nil }
+    let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+    var info = stat()
+    guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+    return handle
+}
+
+/// The start of such a file, `limit` bytes at most; nil when it is not one.
+func fileStart(_ path: String, limit: Int) -> Data? {
+    guard let handle = regularFile(path) else { return nil }
+    defer { try? handle.close() }
+    return (try? handle.read(upToCount: limit)) ?? Data()
+}
+
 /// What is in a folder, as full paths, the last name first: for folders
 /// named by date, the newest first. None when it cannot be read.
 func folderEntries(_ path: String) -> [String] {
@@ -128,7 +149,7 @@ func folderEntries(_ path: String) -> [String] {
 /// The last `bytes` of a file as JSON lines, the last line first, each one
 /// whole: a line cut by the start of the window is left out.
 func lastLines(of path: String, bytes: UInt64) -> [Substring] {
-    guard let handle = FileHandle(forReadingAtPath: path) else { return [] }
+    guard let handle = regularFile(path) else { return [] }
     defer { try? handle.close() }
     let size = (try? handle.seekToEnd()) ?? 0
     let start = size > bytes ? size - bytes : 0
@@ -149,19 +170,76 @@ final class FileMemo<Value> {
         let value: Value
     }
 
-    private let entries = OSAllocatedUnfairLock(initialState: [String: Entry]())
+    private let entries = OSAllocatedUnfairLock(initialState: LastUsed<String, Entry>(limit: 512))
 
     /// The value for the file as it is now: the kept one if the file has not
     /// changed, else `compute`'s. Nil when the file cannot be looked at.
     func value(for path: String, compute: (String) -> Value) -> Value? {
         guard let dates = fileDates(path) else { return nil }
-        if let kept = entries.withLockUnchecked({ $0[path] }), kept.size == dates.size, kept.modified == dates.modified { return kept.value }
+        if let kept = entries.withLockUnchecked({ $0.use(path) }), kept.size == dates.size, kept.modified == dates.modified { return kept.value }
         let value = compute(path)
-        entries.withLockUnchecked { kept in
-            if kept.count > 512 { kept.removeAll() }
-            kept[path] = Entry(size: dates.size, modified: dates.modified, value: value)
-        }
+        entries.withLockUnchecked { $0.keep(Entry(size: dates.size, modified: dates.modified, value: value), for: path) }
         return value
+    }
+}
+
+/// Values by key, the `limit` used last: past that, the ones used longest
+/// ago are dropped, a quarter at a time so that it is not done for each one
+/// more. For what is kept of a file being followed (how far it was read,
+/// what was made of it): emptied whole at a limit instead, every file still
+/// followed was read again from its start, and with more files followed than
+/// the limit that happened at every look.
+///
+/// The limit has to hold everything that is gone through in turn: keys
+/// used one after another, round and round, and more of them than the
+/// limit, are each forgotten just before their turn comes, so none is ever
+/// found. What is read as a set (a conversation's files) is kept as one
+/// value under one key for that (`OutputLog`).
+struct LastUsed<Key: Hashable, Value> {
+    let limit: Int
+    private var entries: [Key: (value: Value, used: UInt64)] = [:]
+    private var clock: UInt64 = 0
+
+    init(limit: Int) {
+        self.limit = limit
+    }
+
+    var count: Int { entries.count }
+
+    /// The value kept for `key`, which counts as a use of it.
+    mutating func use(_ key: Key) -> Value? {
+        guard let index = entries.index(forKey: key) else { return nil }
+        clock += 1
+        entries.values[index].used = clock
+        return entries.values[index].value
+    }
+
+    mutating func keep(_ value: Value, for key: Key) {
+        clock += 1
+        entries[key] = (value, clock)
+        forget()
+    }
+
+    /// Changes the value kept for `key` where it is, from `fresh` when
+    /// there is none, which counts as a use of it: a value that holds many
+    /// is not copied whole for one of them.
+    mutating func change(_ key: Key, from fresh: @autoclosure () -> Value, _ change: (inout Value) -> Void) {
+        clock += 1
+        // Taken out first, so that it is held once while it is changed.
+        var value = entries.removeValue(forKey: key)?.value ?? fresh()
+        change(&value)
+        entries[key] = (value, clock)
+        forget()
+    }
+
+    private mutating func forget() {
+        guard entries.count > limit else { return }
+        let oldest = entries.map { (key: $0.key, used: $0.value.used) }.sorted { $0.used < $1.used }
+        for entry in oldest.prefix(entries.count - limit + limit / 4) { entries[entry.key] = nil }
+    }
+
+    mutating func removeAll() {
+        entries.removeAll()
     }
 }
 
@@ -222,9 +300,15 @@ final class TailLog<State>: @unchecked Sendable {
     private let reach: UInt64
     private let step: UInt64
     private let fold: Fold
-    private let progress = OSAllocatedUnfairLock(initialState: [String: Progress]())
+    private let progress: OSAllocatedUnfairLock<LastUsed<String, Progress>>
 
-    init(markers: [String], until: [String], initial: State, reach: UInt64 = 4 << 20, step: UInt64 = 256 << 10, fold: @escaping Fold) {
+    /// `files`: how many files are followed at once before the one read
+    /// longest ago is forgotten, and read from its end again if asked for.
+    init(
+        markers: [String], until: [String], initial: State, reach: UInt64 = 4 << 20, step: UInt64 = 256 << 10,
+        files: Int = 512, fold: @escaping Fold
+    ) {
+        progress = OSAllocatedUnfairLock(initialState: LastUsed(limit: files))
         self.markers = markers.map { Data($0.utf8) }
         self.until = until.map { Data($0.utf8) }
         self.initial = initial
@@ -235,10 +319,10 @@ final class TailLog<State>: @unchecked Sendable {
 
     /// What the file says as of now; nil when it cannot be read.
     func read(_ path: String, context: Date? = nil) -> State? {
-        guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
+        guard let handle = regularFile(path) else { return nil }
         defer { try? handle.close() }
         let size = (try? handle.seekToEnd()) ?? 0
-        var known = progress.withLockUnchecked { $0[path] }
+        var known = progress.withLockUnchecked { $0.use(path) }
         // Smaller than where it stopped: written again from the start.
         if let kept = known, size < kept.offset { known = nil }
         var data: Data
@@ -251,19 +335,28 @@ final class TailLog<State>: @unchecked Sendable {
             kept.offset = size
             state = kept
         } else {
-            // Begun inside a line, that part is not one.
+            // Begun inside a line, that part is not one: `whole` is where
+            // the first whole line of what was read starts.
             var start = size
             var read = Data()
-            data = Data()
-            while start > 0, size - start < reach, !until.contains(where: { data.range(of: $0) != nil }) {
+            var whole = 0
+            let longest = until.map(\.count).max() ?? 0
+            var found = false
+            while start > 0, size - start < reach, !found {
                 let from = start - min(step, start)
                 try? handle.seek(toOffset: from)
                 var chunk = (try? handle.read(upToCount: Int(start - from))) ?? Data()
+                // Looked through before, from `whole` on: a line of `until`
+                // new to this step starts before that.
+                let seen = chunk.count + whole
                 chunk.append(read)
                 read = chunk
                 start = from
-                data = start == 0 ? read : read.firstIndex(of: UInt8(ascii: "\n")).map { Data(read[($0 + 1)...]) } ?? Data()
+                whole = start == 0 ? 0 : read.firstIndex(of: UInt8(ascii: "\n")).map { $0 + 1 } ?? read.count
+                let fresh = read[whole ..< max(whole, min(read.count, seen + max(longest, 1) - 1))]
+                found = until.contains { fresh.range(of: $0) != nil }
             }
+            data = whole == 0 ? read : Data(read[whole...])
             state = Progress(offset: size, state: initial)
         }
         var lines: [Data] = []
@@ -274,11 +367,10 @@ final class TailLog<State>: @unchecked Sendable {
             if markers.contains(where: { line.range(of: $0) != nil }) { lines.append(Data(line)) }
         }
         state.carry = Data(data[start...])
-        if !lines.isEmpty { fold(&state.state, lines, context) }
-        progress.withLockUnchecked { all in
-            if all.count > 64 { all.removeAll() }
-            all[path] = state
-        }
+        // What parsing the lines leaves behind is freed here, not whenever
+        // the thread that read them next lets go of it.
+        if !lines.isEmpty { autoreleasepool { fold(&state.state, lines, context) } }
+        progress.withLockUnchecked { $0.keep(state, for: path) }
         return state.state
     }
 
@@ -289,48 +381,175 @@ final class TailLog<State>: @unchecked Sendable {
 /// Runs another program and waits for it, with a limit.
 enum Subprocess {
     struct Result {
+        /// What it ended with; 0 when `cut`, as it was stopped by then.
         let status: Int32
         let output: Data
+        /// Whether it printed more than was asked for.
+        let cut: Bool
     }
 
     /// Runs `executable` to its end and returns its exit status and what it
     /// printed. Nil if it could not be started, or was still running after
     /// `timeout` seconds and was stopped: a program that hangs (a network
     /// folder, a lock) must not hold up whoever asked, nor pile up behind
-    /// the next one asked. Nothing is read from it but its output.
+    /// the next one asked. Nothing is read from it but its output, and of
+    /// that at most `limit` bytes: it is stopped once it has printed more,
+    /// so that a file of any size diffed, or a folder of any size listed,
+    /// is not all held here to show its first lines.
+    ///
+    /// It runs in a process group of its own, and stopping it stops the
+    /// group: git hands work to programs of its own, which would go on
+    /// after it, holding its output open.
     static func run(
         _ executable: String, _ arguments: [String], in folder: String? = nil,
-        environment: [String: String]? = nil, timeout: TimeInterval
+        environment: [String: String]? = nil, timeout: TimeInterval, limit: Int = .max
     ) -> Result? {
-        let process = Process()
-        let output = Pipe()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = arguments
-        if let folder { process.currentDirectoryURL = URL(fileURLWithPath: folder) }
-        if let environment { process.environment = environment }
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-        process.standardInput = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return nil }
-        let stop = DispatchWorkItem { if process.isRunning { process.terminate() } }
-        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: stop)
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        stop.cancel()
-        guard process.terminationReason == .exit else { return nil }
-        return Result(status: process.terminationStatus, output: data)
+        var ends: [Int32] = [0, 0]
+        guard pipe(&ends) == 0 else { return nil }
+        // Not for a program started meanwhile by anything else (a new
+        // terminal's shell): one that took the writing end would hold it
+        // open for its life, and this would wait out its time for an end
+        // that had come. The program run here gets it as its output, which
+        // is a copy and stays open.
+        for end in ends { _ = fcntl(end, F_SETFD, FD_CLOEXEC) }
+        let reading = ends[0]
+        defer { close(reading) }
+
+        var actions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&actions)
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+        posix_spawn_file_actions_adddup2(&actions, ends[1], 1)
+        posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0)
+        if let folder { posix_spawn_file_actions_addchdir_np(&actions, folder) }
+
+        var attributes: posix_spawnattr_t?
+        posix_spawnattr_init(&attributes)
+        defer { posix_spawnattr_destroy(&attributes) }
+        // A group of its own, none of the app's open files but the three
+        // above, and no signal held back or ignored because the app does.
+        var every = sigset_t()
+        var none = sigset_t()
+        sigfillset(&every)
+        sigemptyset(&none)
+        posix_spawnattr_setsigdefault(&attributes, &every)
+        posix_spawnattr_setsigmask(&attributes, &none)
+        posix_spawnattr_setpgroup(&attributes, 0)
+        posix_spawnattr_setflags(
+            &attributes, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK)
+        )
+
+        let argv = ([executable] + arguments).map { strdup($0) } + [nil]
+        let envp = (environment ?? ProcessInfo.processInfo.environment).map { strdup("\($0.key)=\($0.value)") } + [nil]
+        defer { (argv + envp).forEach { free($0) } }
+        var pid: pid_t = 0
+        let started = posix_spawn(&pid, executable, &actions, &attributes, argv, envp)
+        close(ends[1])
+        guard started == 0 else { return nil }
+
+        let deadline = DispatchTime.now().uptimeNanoseconds + UInt64(max(timeout, 0) * 1_000_000_000)
+        var output = Data()
+        var cut = false
+        var late = false
+        var buffer = [UInt8](repeating: 0, count: 64 << 10)
+        while true {
+            let now = DispatchTime.now().uptimeNanoseconds
+            guard now < deadline else { late = true; break }
+            var waiting = pollfd(fd: reading, events: Int16(POLLIN), revents: 0)
+            let ready = poll(&waiting, 1, Int32(min((deadline - now) / 1_000_000 + 1, 60_000)))
+            if ready == 0 || (ready < 0 && errno == EINTR) { continue }
+            guard ready > 0 else { break }
+            let count = read(reading, &buffer, buffer.count)
+            if count < 0, errno == EINTR || errno == EAGAIN { continue }
+            guard count > 0 else { break }
+            let room = limit - output.count
+            output.append(buffer, count: min(count, room))
+            if count > room { cut = true; break }
+        }
+        // Its output is closed, or it is being stopped: either way it is
+        // waited for, briefly, and then made to go.
+        if cut || late { killpg(pid, SIGTERM) }
+        let patience = cut || late ? DispatchTime.now().uptimeNanoseconds + 2_000_000_000 : deadline
+        var status: Int32 = 0
+        var pause: UInt32 = 200
+        while true {
+            let ended = waitpid(pid, &status, WNOHANG)
+            if ended == pid { break }
+            if ended < 0, errno != EINTR { return nil }
+            if DispatchTime.now().uptimeNanoseconds >= patience {
+                late = late || !cut
+                killpg(pid, SIGKILL)
+                while waitpid(pid, &status, 0) < 0, errno == EINTR {}
+                break
+            }
+            usleep(pause)
+            pause = min(pause * 2, 20_000)
+        }
+        if cut { return Result(status: 0, output: output, cut: true) }
+        // Stopped, here or by someone else, rather than ended.
+        guard !late, status & 0x7F == 0 else { return nil }
+        return Result(status: (status >> 8) & 0xFF, output: output, cut: false)
+    }
+}
+
+/// Whether a window can be watched: some of it is in sight, on a display
+/// that is awake, in a session that is the one at the screen. What looks
+/// again every few seconds for a reader (the Git and Outputs tabs, a file
+/// in the viewer, the usage card) waits while its window cannot be.
+@MainActor
+final class Sight {
+    private(set) var watched = true
+    private var waiting: [UUID: CheckedContinuation<Void, Never>] = [:]
+
+    /// Set by the app, as it hears of a change and on its timer.
+    func set(_ next: Bool) {
+        guard next != watched else { return }
+        watched = next
+        let all = waiting
+        waiting = [:]
+        for continuation in all.values { continuation.resume() }
+    }
+
+    /// Returns at the next change, or when the task asking is cancelled.
+    func change() async {
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled { return continuation.resume() }
+                waiting[id] = continuation
+            }
+        } onCancel: {
+            Task { @MainActor in self.waiting.removeValue(forKey: id)?.resume() }
+        }
+    }
+
+    /// Whether this Mac's screens show anything to anyone: its displays
+    /// are awake, and its session is the one at them (another person's is,
+    /// after a fast switch of users).
+    static var screensOn: Bool {
+        if CGDisplayIsAsleep(CGMainDisplayID()) != 0 { return false }
+        // `kCGSessionOnConsoleKey`, which Swift is not given by name.
+        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+              let onConsole = session["kCGSSessionOnConsoleKey"] as? Bool else { return true }
+        return onConsole
     }
 }
 
 /// How the panels that look again every few seconds (the Git and Outputs
-/// tabs) pace themselves. While the app is in front they look as often as
-/// they ask; while it is not, nobody is reading them, so they wait until it
-/// comes back to the front, and at most `away` seconds. Coming back, they
-/// look at once.
+/// tabs, a file in the viewer) pace themselves. While their window can be
+/// watched and the app is in front they look as often as they ask. With
+/// another app in front, they wait until this one comes back to the front,
+/// and at most `away` seconds: the window may be beside the other app's.
+/// While the window cannot be watched at all (`Sight`), nobody is reading
+/// them and they do not look: they wait for it, and then look at once.
 enum Refresh {
     static let away: Double = 20
 
-    @MainActor static func pause(_ seconds: Double) async {
+    @MainActor static func pause(_ seconds: Double, sight: Sight?) async {
+        if let sight, !sight.watched {
+            while !sight.watched, !Task.isCancelled { await sight.change() }
+            return
+        }
         guard let app = NSApp as NSApplication?, !app.isActive else {
             try? await Task.sleep(for: .seconds(seconds))
             return

@@ -104,7 +104,7 @@ enum SubAgents {
         return Stores.codexRollouts(root: session.root, days: 2).compactMap { rollout in
             guard let dates = fileDates(rollout), dates.modified >= since,
                   let header = Stores.codexHeader(rollout), header.isSubAgent, header.session == session.id,
-                  codexTurns.value(for: rollout, compute: codexAtWork) == true
+                  codexAtWork(rollout)
             else { return nil }
             let name = header.agentPath.map { ($0 as NSString).lastPathComponent } ?? ""
             let title = name.replacingOccurrences(of: "_", with: " ")
@@ -115,17 +115,28 @@ enum SubAgents {
         }
     }
 
-    private static let codexTurns = FileMemo<Bool>()
+    /// Whether the last turn each rollout tells of has not ended, nil when
+    /// it tells of none in what was read: the first time its last quarter
+    /// megabyte, back to a turn's start or end, and after that only what
+    /// was added. A sub-agent at work writes to its rollout all the time;
+    /// read whole from its end at every change, each one cost that quarter
+    /// megabyte every time its files were looked at.
+    private static let codexTurns: TailLog<Bool?> = {
+        let started = Data(#""type":"task_started""#.utf8), event = Data(#""type":"event_msg""#.utf8)
+        let ends = [#""type":"task_complete""#, #""type":"turn_aborted""#]
+        return TailLog<Bool?>(
+            markers: [#""type":"task_started""#] + ends, until: [#""type":"task_started""#] + ends,
+            initial: nil, reach: 256 << 10, step: 64 << 10
+        ) { atWork, lines, _ in
+            for line in lines where line.range(of: event) != nil { atWork = line.range(of: started) != nil }
+        }
+    }()
 
     /// Whether the last turn a rollout tells of has not ended. A turn whose
     /// start is out of the window read is taken as still going while the
     /// file is being written.
     static func codexAtWork(_ rollout: String) -> Bool {
-        for line in lastLines(of: rollout, bytes: 256 << 10) {
-            guard line.contains(#""type":"event_msg""#) else { continue }
-            if line.contains(#""type":"task_started""#) { return true }
-            if line.contains(#""type":"task_complete""#) || line.contains(#""type":"turn_aborted""#) { return false }
-        }
+        if let atWork = codexTurns.read(rollout) ?? nil { return atWork }
         return (fileDates(rollout)?.modified.timeIntervalSinceNow ?? -.infinity) > -120
     }
 
@@ -144,7 +155,7 @@ enum SubAgents {
     static func pi(pid: pid_t, session: () -> LiveSession?) -> [SubAgent] {
         let children = ProcessFiles.children(of: pid).filter { Agent.identify(pid: $0) == .pi }
         guard !children.isEmpty else { return [] }
-        let tasks = session()?.file.flatMap { piTasks.value(for: $0, compute: pendingPiTasks) } ?? []
+        let tasks = session()?.file.map(pendingPiTasks) ?? []
         let started = Dictionary(uniqueKeysWithValues: children.map { ($0, ProcessFiles.started($0) ?? Date()) })
         let ordered = children.sorted { (started[$0]!, $0) < (started[$1]!, $1) }
         return ordered.enumerated().map { index, child in
@@ -156,23 +167,29 @@ enum SubAgents {
         }
     }
 
-    private static let piTasks = FileMemo<[(agent: String, task: String)]>()
+    /// A "subagent" tool call a Pi session holds, with the tasks it asks for.
+    typealias PiCall = (id: String, tasks: [(agent: String, task: String)])
 
-    /// The tasks of the "subagent" tool calls in a Pi session that have no
-    /// result yet, in the order they were asked for. The extension takes a
-    /// chain first, then parallel tasks, then a single one.
-    static func pendingPiTasks(_ file: String) -> [(agent: String, task: String)] {
-        var calls: [(id: String, tasks: [(agent: String, task: String)])] = []
-        var answered: Set<String> = []
-        for line in lastLines(of: file, bytes: 512 << 10).reversed() where line.contains("subagent") {
-            guard let entry = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
-                  let message = entry["message"] as? [String: Any] else { continue }
+    /// The "subagent" calls of each Pi session that have no result yet,
+    /// oldest first: the first time from its last half megabyte, and after
+    /// that from what was added, as `codexTurns` is.
+    private static let piCalls = TailLog<[PiCall]>(
+        markers: ["subagent"], until: [], initial: [], reach: 512 << 10, step: 512 << 10
+    ) { calls, lines, _ in
+        for line in lines {
+            let entry = autoreleasepool { try? JSONSerialization.jsonObject(with: line) as? [String: Any] }
+            guard let message = entry?["message"] as? [String: Any] else { continue }
             if message["role"] as? String == "toolResult", let id = message["toolCallId"] as? String {
-                answered.insert(id)
+                calls.removeAll { $0.id == id }
                 continue
             }
             guard message["role"] as? String == "assistant", let content = message["content"] as? [[String: Any]] else { continue }
-            for part in content where part["type"] as? String == "toolCall" && part["name"] as? String == "subagent" {
+            let asking = content.filter { $0["type"] as? String == "toolCall" && $0["name"] as? String == "subagent" }
+            // A call of an earlier message still without a result will get
+            // none: its turn was stopped. Kept, it would stand between the
+            // calls and the processes adding up for as long as the app runs.
+            if !asking.isEmpty { calls.removeAll() }
+            for part in asking {
                 guard let id = part["id"] as? String, let arguments = part["arguments"] as? [String: Any] else { continue }
                 func pairs(_ key: String) -> [(agent: String, task: String)] {
                     ((arguments[key] as? [[String: Any]]) ?? []).compactMap { item in
@@ -192,7 +209,15 @@ enum SubAgents {
                 calls.append((id, tasks))
             }
         }
-        return calls.filter { !answered.contains($0.id) }.flatMap(\.tasks)
+        // One message asking for a great many: only so many are kept.
+        if calls.count > 64 { calls.removeFirst(calls.count - 64) }
+    }
+
+    /// The tasks of the "subagent" tool calls in a Pi session that have no
+    /// result yet, in the order they were asked for. The extension takes a
+    /// chain first, then parallel tasks, then a single one.
+    static func pendingPiTasks(_ file: String) -> [(agent: String, task: String)] {
+        (piCalls.read(file) ?? []).flatMap(\.tasks)
     }
 
     /// Claude Code files each one under its conversation, as
@@ -212,20 +237,38 @@ enum SubAgents {
             guard name.hasPrefix("agent-"), name.hasSuffix(".meta.json") else { continue }
             let path = folder + "/" + name
             guard let dates = fileDates(path), dates.modified >= since.addingTimeInterval(-2),
-                  let data = files.contents(atPath: path),
-                  let meta = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  meta["finished"] as? Bool != true
+                  let meta = claudeMetas.value(for: path, compute: claudeMeta) ?? nil, !meta.finished
             else { continue }
-            let kind = meta["agentType"] as? String ?? "agent"
-            let title = (meta["description"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             found.append(SubAgent(
                 id: String(name.dropFirst(6).dropLast(10)),
-                kind: kind,
-                title: title.isEmpty ? kind : title,
+                kind: meta.kind,
+                title: meta.title.isEmpty ? meta.kind : meta.title,
                 started: dates.made
             ))
         }
         return found
+    }
+
+    /// What a sub-agent's `meta.json` says of it.
+    struct ClaudeMeta {
+        let finished: Bool
+        let kind: String
+        let title: String
+    }
+
+    /// Each one as it was last read, until it changes: it is written when
+    /// the sub-agent starts and when it ends, and looked at every time its
+    /// agent's files are.
+    private static let claudeMetas = FileMemo<ClaudeMeta?>()
+
+    static func claudeMeta(_ path: String) -> ClaudeMeta? {
+        guard let data = fileStart(path, limit: 1 << 20),
+              let meta = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return ClaudeMeta(
+            finished: meta["finished"] as? Bool == true,
+            kind: meta["agentType"] as? String ?? "agent",
+            title: (meta["description"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        )
     }
 }
 

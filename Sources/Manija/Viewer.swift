@@ -1,4 +1,5 @@
 import AppKit
+import os
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -64,14 +65,23 @@ enum Opening: Equatable {
         guard let type = UTType(filenameExtension: ext), !type.isDynamic else { return .shown }
         // A script's app may be a terminal, which runs it: as text instead.
         if type.conforms(to: .script) { return .asText }
-        if type.conforms(to: .executable) || type == profile { return .shown }
+        if type.conforms(to: .executable) || acted.contains(where: { type.conforms(to: $0) }) { return .shown }
         return read.contains { type.conforms(to: $0) } ? .inItsApp(type) : .shown
     }
 
     /// The kinds of file whose apps show them.
     private static let read: [UTType] = [.text, .image, .audiovisualContent, .compositeContent]
-    /// A configuration profile: text, whose app installs it.
-    private static let profile = UTType("com.apple.mobileconfig")
+    /// Kinds that are text or a document by their type, and whose apps do
+    /// more with them than show them: a configuration or provisioning
+    /// profile is installed; Safari draws a web archive as the site it
+    /// names, from a file anyone could have written; a Java Web Start file
+    /// names a program to fetch and run; a calendar file and a contact card
+    /// are added to the person's own; a playlist is played from wherever its
+    /// lines point. A page (HTML, SVG) still opens in the browser
+    /// (docs/gaps.md).
+    private static let acted: [UTType] = [
+        "com.apple.mobileconfig", "com.apple.provisionprofile", "com.apple.mobileprovision", "com.sun.java-web-start",
+    ].compactMap { UTType($0) } + [.webArchive, .calendarEvent, .contact, .playlist, .emailMessage, .internetLocation]
 
     /// How what is meant to be a folder opens: in Finder when it is one, and
     /// only selected there when it is anything else. A package would open
@@ -511,13 +521,7 @@ struct FileText: Sendable, Equatable {
     /// repository, say), where opening waits for a writer and reading takes
     /// what was typed for someone else.
     static func start(of path: String, count: Int) -> Data? {
-        let descriptor = open(path, O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC)
-        guard descriptor >= 0 else { return nil }
-        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-        defer { try? handle.close() }
-        var info = stat()
-        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
-        return (try? handle.read(upToCount: count)) ?? Data()
+        fileStart(path, limit: count)
     }
 
     static func read(_ path: String, limit: Int = limit) -> FileText {
@@ -632,6 +636,10 @@ enum Pictures {
     static let side = 1600
     static let most = 100
     static let budget = 256 << 20
+    /// The most pixels a picture may say it has and still be read: making
+    /// it small takes it whole in memory first, four bytes a pixel, and a
+    /// file of a few kilobytes can say it has a thousand million.
+    static let pixels = 64_000_000.0
 
     /// The kinds of picture read: those a page usually has. Any other is
     /// its description: a page from a cloned repository has every picture
@@ -656,9 +664,16 @@ enum Pictures {
     /// that shows the same one.
     private static let kept: NSCache<NSString, Kept> = {
         let cache = NSCache<NSString, Kept>()
-        cache.totalCostLimit = 200 << 20
+        // What outlives the pages: a page keeps its own pictures itself
+        // (`shown(in:)`), so this is for the next page to show the same ones.
+        cache.totalCostLimit = 48 << 20
         return cache
     }()
+
+    /// The files that could not be read as a picture, as they were then: a
+    /// page that names one is drawn again at each change to it, and the file
+    /// was read whole each time to find out the same.
+    private static let refused = OSAllocatedUnfairLock(initialState: LastUsed<String, FileText.Stamp>(limit: 256))
 
     /// The pictures a page shows, by their file's path: the page drawn
     /// again after it takes them from it, however many the cache keeps.
@@ -689,13 +704,28 @@ enum Pictures {
         guard let path = file(link, in: folder), let stamp = FileText.stamp(of: path) else { return nil }
         if let known = shown[path], known.stamp == stamp { return known }
         if let known = kept.object(forKey: path as NSString), known.stamp == stamp { return known }
+        if refused.withLock({ $0.use(path) }) == stamp { return nil }
+        guard let read = decode(path, stamp: stamp) else {
+            refused.withLock { $0.keep(stamp, for: path) }
+            return nil
+        }
+        kept.setObject(read, forKey: path as NSString, cost: read.bytes)
+        return read
+    }
+
+    /// Whether a picture of this many pixels is read (`pixels`).
+    static func fits(width: Double, height: Double) -> Bool {
+        width > 0 && height > 0 && width * height <= pixels
+    }
+
+    private static func decode(_ path: String, stamp: FileText.Stamp) -> Kept? {
         guard let data = FileText.start(of: path, count: fileLimit),
               let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               // Told from its first bytes, before anything else of it is read.
               let kind = CGImageSourceGetType(source) as String?, kinds.contains(kind),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
-              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue, width > 0, height > 0,
+              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue, fits(width: width, height: height),
               let small = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true,
                   kCGImageSourceCreateThumbnailWithTransform: true,
@@ -709,9 +739,7 @@ enum Pictures {
         let longer = max(width, height) / density
         let shrink = longer / Double(max(small.width, small.height))
         let image = NSImage(cgImage: small, size: NSSize(width: Double(small.width) * shrink, height: Double(small.height) * shrink))
-        let read = Kept(path: path, stamp: stamp, image: image, bytes: small.bytesPerRow * small.height)
-        kept.setObject(read, forKey: path as NSString, cost: read.bytes)
-        return read
+        return Kept(path: path, stamp: stamp, image: image, bytes: small.bytesPerRow * small.height)
     }
 }
 
@@ -1250,6 +1278,12 @@ struct ReaderPage {
     var cut: Bool { file.cut }
     var problem: FileText.Problem? { file.problem }
 
+    /// The page with nothing in it, for a file out of view for a while:
+    /// read and drawn again when it is next shown. Under no theme's key,
+    /// so that it is: with its own, a file gone meanwhile has no stamp
+    /// either, and the empty page passed for the file as it is now.
+    var emptied: ReaderPage { ReaderPage(stamp: nil, key: "", file: FileText(), text: NSAttributedString()) }
+
     /// The page to show of a file after `shown`, the one showing: nil when
     /// that is the file as it is now, in this theme and size (`key`).
     /// `source`: Markdown as written.
@@ -1300,7 +1334,13 @@ struct ViewerPane: View {
     var focus: () -> Void = {}
     /// Closes it, when it shares its tab: alone, the tab is what closes.
     var close: (() -> Void)?
+    @Environment(\.sight) private var sight
     @State private var page: ReaderPage?
+
+    /// How long a file out of view keeps its page, in seconds. A page is
+    /// its text drawn and laid out, megabytes for a long one, and a tab
+    /// left for this long is mostly one left for good.
+    static let kept: Double = 600
 
     private struct Look: Hashable {
         let shown: Bool
@@ -1351,10 +1391,16 @@ struct ViewerPane: View {
         .clipShape(RoundedRectangle(cornerRadius: Theme.paneRadius))
         .overlay(RoundedRectangle(cornerRadius: Theme.paneRadius).strokeBorder(focused ? theme.accent : theme.border, lineWidth: 1))
         .task(id: Look(shown: shown, key: key)) {
-            guard shown else { return }
+            guard shown else {
+                // Its text gone, the page says where it was scrolled to
+                // and goes back there (`ReaderText.Coordinator.left`).
+                try? await Task.sleep(for: .seconds(Self.kept))
+                if !Task.isCancelled, let page, page.text.length > 0 { self.page = page.emptied }
+                return
+            }
             while !Task.isCancelled {
                 await load()
-                await Refresh.pause(2)
+                await Refresh.pause(2, sight: sight)
             }
         }
     }

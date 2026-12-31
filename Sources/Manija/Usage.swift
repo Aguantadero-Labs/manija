@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Observation
+import os
 
 /// The account an agent runs under, as far as its process says: which agent,
 /// and where its configuration is. Two of these can turn out to be one
@@ -73,6 +74,10 @@ struct UsageReading: Equatable {
     var problem: String?
     /// The source asked not to be called again before this.
     var retryAfter: Date?
+    /// The source answered, and not with numbers: it is asked again less
+    /// and less often (`UsageStore.wait(afterFailures:)`). Not for no
+    /// answer at all, which is the network's doing.
+    var failed = false
 
     /// It says nothing of the account's usage: the read failed.
     var isEmpty: Bool { limits.isEmpty && credits == nil }
@@ -133,24 +138,43 @@ extension AgentAccount {
 /// are showing; the union is collected once, so an account is asked about
 /// once however many agents, folders and windows it is in.
 ///
-/// Throttled as claude-monitor is: a collection every two minutes while a
-/// card is showing, never two within a minute whoever asks, a source's
+/// Throttled as claude-monitor is, while a card can be read: a collection
+/// every two minutes, never two within a minute whoever asks, a source's
 /// Retry-After honoured, and the last good numbers kept when a read fails.
+/// A card whose window cannot be watched (`Sight`) is read by nobody, and
+/// its accounts are not collected: back in sight, they are at once if the
+/// numbers are older than a collection apart. A source that fails is asked
+/// again less and less often.
 @MainActor
 @Observable
 final class UsageStore {
     static let shared = UsageStore()
 
-    static let refreshInterval: TimeInterval = 120
-    static let minimumInterval: TimeInterval = 60
+    nonisolated static let refreshInterval: TimeInterval = 120
+    nonisolated static let minimumInterval: TimeInterval = 60
+    /// The longest a source that keeps failing, or says to wait, is left alone.
+    static let longestWait: TimeInterval = 3600
     private static let stampKey = "usageLastCollect"
     private static let backoffKey = "usageBackoff"
+
+    /// How long a source is left alone after it failed `failures` times in
+    /// a row without saying how long to wait: twice the time between
+    /// collections, doubling, up to half an hour.
+    nonisolated static func wait(afterFailures failures: Int) -> TimeInterval {
+        min(refreshInterval * pow(2, Double(min(max(failures, 1), 8))), 1800)
+    }
 
     private(set) var identities: [AgentAccount: AccountIdentity] = [:]
     private(set) var readings: [String: UsageReading] = [:]
 
     /// The accounts each window's card is showing.
     @ObservationIgnored private var wanted: [UUID: [AgentAccount]] = [:]
+    /// The windows whose card cannot be read now (`Sight`).
+    @ObservationIgnored private var unwatched: Set<UUID> = []
+    /// When each account was last in a collection, read or told to wait.
+    @ObservationIgnored private var asked: [String: Date] = [:]
+    /// How many times in a row each account's source has failed.
+    @ObservationIgnored private var failures: [String: Int] = [:]
     @ObservationIgnored private var collecting = false
     /// An account came on show while a collection was under way.
     @ObservationIgnored private var missed = false
@@ -174,9 +198,27 @@ final class UsageStore {
         if new { collect(asked: true) }
     }
 
+    /// A window's card can be read, or cannot: its window went out of
+    /// sight, or its display to sleep. One that can again is read at once
+    /// if an account of its own was last asked about longer ago than a
+    /// collection apart, or never. Its own: another window's card may have
+    /// been read all the while, which says nothing of this one's accounts.
+    func watch(_ window: UUID, watched: Bool) {
+        guard watched == unwatched.contains(window) else { return }
+        if watched { unwatched.remove(window) } else { unwatched.insert(window) }
+        guard watched else { return }
+        let now = Date()
+        let old = (wanted[window] ?? []).contains { account in
+            guard let identity = identities[account], let last = asked[identity.id] else { return true }
+            return now.timeIntervalSince(last) >= Self.refreshInterval
+        }
+        if old { collect(asked: true) }
+    }
+
     /// A window's card is gone. With none left, nothing is read any more.
     func drop(_ window: UUID) {
         wanted[window] = nil
+        unwatched.remove(window)
         guard wanted.isEmpty else { return }
         timer?.cancel()
         timer = nil
@@ -220,7 +262,9 @@ final class UsageStore {
         // One is under way: what it was started without is read after it.
         guard !collecting else { missed = missed || asked; return }
         var accounts: [AgentAccount] = []
-        for account in wanted.values.flatMap({ $0 }) where !accounts.contains(account) { accounts.append(account) }
+        for (window, shown) in wanted where !unwatched.contains(window) {
+            for account in shown where !accounts.contains(account) { accounts.append(account) }
+        }
         guard !accounts.isEmpty else { return }
 
         let defaults = UserDefaults.standard
@@ -261,6 +305,7 @@ final class UsageStore {
         }
         let backoff = UserDefaults.standard.dictionary(forKey: Self.backoffKey) as? [String: Double] ?? [:]
         let now = Date()
+        for group in groups { asked[group.id] = now }
         let fresh = await withTaskGroup(of: (String, UsageReading).self) { tasks in
             for group in groups {
                 // Told to wait: what is known stands until then.
@@ -284,7 +329,14 @@ final class UsageStore {
         var waits = backoff.filter { $0.value > now.timeIntervalSince1970 }
         for (id, reading) in fresh {
             var reading = reading
-            if let until = reading.retryAfter { waits[id] = until.timeIntervalSince1970 }
+            failures[id] = reading.failed ? (failures[id] ?? 0) + 1 : nil
+            // As long as it says, within reason; saying nothing, longer
+            // each time it fails.
+            if let until = reading.retryAfter {
+                waits[id] = min(until.timeIntervalSince1970, now.timeIntervalSince1970 + Self.longestWait)
+            } else if let failed = failures[id] {
+                waits[id] = now.timeIntervalSince1970 + Self.wait(afterFailures: failed) - Self.refreshInterval / 2
+            }
             // A failed read falls back on the last good one, marked as old.
             if reading.isEmpty, let last = readings[id], !last.isEmpty {
                 reading.limits = last.limits
@@ -306,7 +358,7 @@ enum ClaudeUsage {
     /// `.claude.json` is beside the default folder, and inside any other.
     private static func profile(_ account: AgentAccount) -> [String: Any]? {
         let path = account.configured == nil ? account.home + "/.claude.json" : account.root + "/.claude.json"
-        guard let data = FileManager.default.contents(atPath: path),
+        guard let data = fileStart(path, limit: 64 << 20),
               let file = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         return file["oauthAccount"] as? [String: Any]
     }
@@ -318,24 +370,51 @@ enum ClaudeUsage {
             id: "\(account.agent)\n\(user)\n\(organization)",
             label: profile["emailAddress"] as? String ?? shortPath(account.root, home: account.home),
             detail: profile["organizationName"] as? String,
-            plan: login(account)?["subscriptionType"] as? String
+            plan: login(account)?.plan
         )
     }
 
+    /// What is used of a stored login, and when it was read.
+    private struct Login {
+        let token: String?
+        /// In milliseconds since 1970, as it is kept.
+        let expires: Double?
+        let plan: String?
+        let read = Date()
+    }
+
+    /// The login just read for each account, by its entry's name and
+    /// folder: a collection asks for it twice, for the plan and for the
+    /// numbers, and each read of the Keychain starts a program.
+    private static let logins = OSAllocatedUnfairLock(initialState: [String: Login]())
+    /// How long one is kept: less than the least time between collections.
+    private static let loginKept: TimeInterval = 30
+
     /// The stored login: in the Keychain, under a name that carries a digest
     /// of the folder when it is not the default one, else in a file.
-    private static func login(_ account: AgentAccount) -> [String: Any]? {
+    private static func login(_ account: AgentAccount) -> Login? {
         var service = "Claude Code-credentials"
         if let configured = account.configured {
             service += "-" + SHA256.hash(data: Data(configured.utf8)).map { String(format: "%02x", $0) }.joined().prefix(8)
         }
+        let key = service + "\n" + account.root
+        if let kept = logins.withLock({ $0[key] }), kept.read.timeIntervalSinceNow > -loginKept { return kept }
         // Through `security`, which wrote the entry and so is not asked for
         // a password to read it back.
-        let keychain = Subprocess.run("/usr/bin/security", ["find-generic-password", "-s", service, "-w"], timeout: 5)
-        let stored = keychain.flatMap { $0.status == 0 && !$0.output.isEmpty ? $0.output : nil }
-            ?? FileManager.default.contents(atPath: account.root + "/.credentials.json")
-        guard let stored, let file = try? JSONSerialization.jsonObject(with: stored) as? [String: Any] else { return nil }
-        return file["claudeAiOauth"] as? [String: Any]
+        let keychain = Subprocess.run("/usr/bin/security", ["find-generic-password", "-s", service, "-w"], timeout: 5, limit: 1 << 20)
+        let stored = keychain.flatMap { $0.status == 0 && !$0.cut && !$0.output.isEmpty ? $0.output : nil }
+            ?? fileStart(account.root + "/.credentials.json", limit: 1 << 20)
+        guard let stored, let file = try? JSONSerialization.jsonObject(with: stored) as? [String: Any],
+              let found = file["claudeAiOauth"] as? [String: Any] else {
+            logins.withLock { $0[key] = nil }
+            return nil
+        }
+        let login = Login(token: found["accessToken"] as? String, expires: found["expiresAt"] as? Double, plan: found["subscriptionType"] as? String)
+        logins.withLock { all in
+            all = all.filter { $0.value.read.timeIntervalSinceNow > -loginKept }
+            all[key] = login
+        }
+        return login
     }
 
     /// One for every request: a session is never freed until it is
@@ -344,10 +423,10 @@ enum ClaudeUsage {
     private static let session = URLSession(configuration: .ephemeral)
 
     static func read(_ account: AgentAccount) async -> UsageReading {
-        guard let login = login(account), let token = login["accessToken"] as? String, !token.isEmpty else {
+        guard let login = login(account), let token = login.token, !token.isEmpty else {
             return UsageReading(problem: "No plan login in \(shortPath(account.root, home: account.home))")
         }
-        if let expires = login["expiresAt"] as? Double, expires < Date().timeIntervalSince1970 * 1000 {
+        if let expires = login.expires, expires < Date().timeIntervalSince1970 * 1000 {
             return UsageReading(problem: "Login expired; the agent renews it when it next works")
         }
         var request = URLRequest(url: URL(string: "https://api.anthropic.com/api/oauth/usage")!)
@@ -360,13 +439,16 @@ enum ClaudeUsage {
             guard status == 200 else {
                 let retry = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init) ?? 0
                 return UsageReading(problem: status == 429 ? "Asked too often; trying again later" : "Usage endpoint returned HTTP \(status)",
-                                    retryAfter: retry > 0 ? Date().addingTimeInterval(retry) : nil)
+                                    retryAfter: retry > 0 ? Date().addingTimeInterval(retry) : nil, failed: true)
             }
             var reading = parse(data)
             reading.read = Date()
             if reading.isEmpty { reading.problem = "No limits on this plan" }
             return reading
         } catch {
+            // No answer at all, as with no network: not the source failing,
+            // so it is asked again at the usual pace and the numbers are
+            // back within one collection of the network.
             return UsageReading(problem: "Usage endpoint unreachable")
         }
     }
@@ -412,7 +494,7 @@ enum ClaudeUsage {
 /// of anyone, so the numbers are as old as the account's last turn.
 enum CodexUsage {
     static func identity(_ account: AgentAccount) -> AccountIdentity? {
-        guard let data = FileManager.default.contents(atPath: account.root + "/auth.json"),
+        guard let data = fileStart(account.root + "/auth.json", limit: 1 << 20),
               let file = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let tokens = file["tokens"] as? [String: Any], let id = tokens["account_id"] as? String else { return nil }
         // The id token's middle part is its claims, the email among them.
@@ -428,12 +510,11 @@ enum CodexUsage {
     }
 
     static func read(_ account: AgentAccount) async -> UsageReading {
-        let files = FileManager.default
         // `sessions/<year>/<month>/<day>/rollout-….jsonl`: the latest days,
         // and in them the files written to last.
         let days = folderEntries(account.root + "/sessions").prefix(2).flatMap(folderEntries).prefix(3).flatMap(folderEntries).prefix(6)
         let rollouts = days.flatMap(folderEntries).filter { $0.hasSuffix(".jsonl") }
-            .compactMap { path in ((try? files.attributesOfItem(atPath: path))?[.modificationDate] as? Date).map { (path, $0) } }
+            .compactMap { path in fileDates(path).map { (path, $0.modified) } }
             .sorted { $0.1 > $1.1 }
         for (path, written) in rollouts.prefix(12) {
             if let reading = latest(inRollout: path, written: written) { return reading }
@@ -443,7 +524,7 @@ enum CodexUsage {
 
     /// The last `rate_limits` a rollout holds, looking at its end only.
     static func latest(inRollout path: String, written: Date) -> UsageReading? {
-        guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
+        guard let handle = regularFile(path) else { return nil }
         defer { try? handle.close() }
         let size = (try? handle.seekToEnd()) ?? 0
         try? handle.seek(toOffset: size > 1 << 19 ? size - 1 << 19 : 0)
@@ -504,6 +585,11 @@ enum CodexUsage {
 
 /// A time as the services write it, with or without fractions of a second.
 private func timestamp(_ text: String) -> Date? {
-    let plain = text.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
-    return ISO8601DateFormatter().date(from: plain)
+    let plain = fractions.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
+    return isoDates.date(from: plain)
 }
+
+/// Made once: a rollout is read a line at a time, each with a time in it.
+private let fractions = try! NSRegularExpression(pattern: #"\.\d+"#)
+/// Safe to share between threads, as its class says.
+private nonisolated(unsafe) let isoDates = ISO8601DateFormatter()

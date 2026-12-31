@@ -271,10 +271,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Updates every terminal's agent status. A terminal counts as seen while
     /// it has the keyboard in the key window of the frontmost app.
     private func refreshAgents() {
+        // Asked of the system at each look, not kept from what it announces:
+        // a display's waking unheard would leave every panel waiting for it.
+        let screensOn = Sight.screensOn
         for window in app.windows {
             let front = NSApp.isActive && windows[window.id]?.isKeyWindow == true
             // Kept in step here too, in case a change of sight went unheard.
             let seen = windows[window.id].map(Self.canBeSeen) ?? true
+            window.sight.set(seen && screensOn)
             for space in window.spaces {
                 let shown = front && space.id == window.activeSpaceID
                 for terminal in space.terminals {
@@ -296,6 +300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func windowDidChangeOcclusionState(_ note: Notification) {
         guard let window = note.object as? MainWindow else { return }
         let seen = Self.canBeSeen(window)
+        window.state.sight.set(seen && Sight.screensOn)
         for terminal in window.state.spaces.flatMap(\.terminals) { terminal.setWindowSeen(seen) }
     }
 
