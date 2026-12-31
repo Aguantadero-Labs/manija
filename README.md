@@ -200,7 +200,7 @@ macOS blocks it the first time until you allow it:
 **Or install it from a terminal**, which skips those steps:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Aguantadero-Labs/manija/main/scripts/install.sh | sh
+curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/Aguantadero-Labs/manija/main/scripts/install.sh | sh
 ```
 
 **Or with [Homebrew](https://brew.sh)**, which skips them too:

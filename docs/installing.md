@@ -16,7 +16,7 @@ and move Manija to Applications. The first time, macOS will not open it:
 **Or install it from a terminal:**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Aguantadero-Labs/manija/main/scripts/install.sh | sh
+curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/Aguantadero-Labs/manija/main/scripts/install.sh | sh
 ```
 
 This downloads the same zip, checks it and puts the app in /Applications,
