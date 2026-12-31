@@ -36,11 +36,14 @@ done, not a rule GitHub keeps.
 7. **Open the release pull request**: push the branch and open a pull
    request titled `Release <version>`, labelled `release`, that lists the
    changelog's lines.
-8. **Try it**: `scripts/release.sh` builds the release into `build/release`
-   and uploads nothing. Read `notes.md` there. Or run the workflow by hand
-   (Actions > Release > Run workflow), which builds the same app on GitHub
-   without signing it. Optional, and worth it after a change to the build or
-   to the scripts.
+8. **Try it**: `scripts/release.sh` builds the release into `build/release`,
+   signs nothing and uploads nothing. Read `notes.md` there. Or run the
+   workflow by hand (Actions > Release > Run workflow), which builds the same
+   app on GitHub, without signing it either. Optional, and worth it after a
+   change to the build or to the scripts. After a change to the signing
+   itself, `scripts/release.sh --sign` signs the trial with the key in the
+   keychain: what it leaves in `build/release` is a feed and a zip an
+   installed copy would take as an update, so delete the folder afterwards.
 9. **Merge it with a merge commit**, not squashed or rebased, so that the
    `Version` commit stays as it is on `main`. Then bring the local `main` up
    to it.
@@ -95,7 +98,8 @@ key in the keychain, the Xcode the workflow names, and `gh` logged in.
 - the clone is shallow, where the count of commits is not the build number;
 - an earlier `v*` tag is not behind this commit;
 - the tag exists on another commit;
-- the signing key is not the one `Info.plist` names.
+- the signing key is not the one `Info.plist` names, when it signs
+  (`--publish` and `--sign`).
 
 To tag or to publish, the commit also has to be on `origin`'s `main`. To
 publish, the tag has to be on `origin` and there must be no release for it
@@ -231,7 +235,12 @@ hand, so it is the same whenever it is made.
 The app is signed ad hoc, which proves nothing about who made it, so what an
 installed copy trusts is an EdDSA signature. The script signs the zip and
 then the appcast with Sparkle's `sign_update`; the app refuses an update, and
-a feed, that the key did not sign. The public key is `SUPublicEDKey` in
+a feed, that the key did not sign. It goes on refusing however long a feed
+has failed (`SUSignedFeedFailureExpirationInterval` is 0; Sparkle by itself
+takes an unsigned feed after twenty days), and reads the feed's address from
+`Info.plist` alone, whatever its defaults say. So a release published with a
+feed unsigned or signed wrong leaves every installed copy where it is until
+a good one is published. The public key is `SUPublicEDKey` in
 `Resources/Info.plist`. The private key is in three places:
 
 - **The secret `SPARKLE_PRIVATE_KEY` of the environment `release`** on
@@ -241,8 +250,8 @@ a feed, that the key did not sign. The public key is `SUPublicEDKey` in
   there, never read back.
 - **The maintainer's login keychain**, as an item named "Private key for
   signing Sparkle updates" under the account `ed25519`, where Sparkle's
-  `generate_keys` put it. The script uses it when `SPARKLE_PRIVATE_KEY` is
-  not set.
+  `generate_keys` put it. `scripts/release.sh --sign` uses it, to try the
+  signing on that Mac; a run with no option signs nothing.
 - **The maintainer's backup.**
 
 It is in no file of this repository. Before building, the script checks that
@@ -255,15 +264,19 @@ build has run, at the version `Package.resolved` pins.
 To set the secret, to back the key up, or to release from another Mac:
 
 ```sh
-.build/artifacts/sparkle/Sparkle/bin/generate_keys -x manija-key   # writes the private key to a file
-gh secret set SPARKLE_PRIVATE_KEY --env release --repo Aguantadero-Labs/manija < manija-key
-.build/artifacts/sparkle/Sparkle/bin/generate_keys -f manija-key   # on the other Mac: reads it into the keychain
+key="$(mktemp -d)/manija-key"                                      # a folder of its own, outside the repository, only you can read
+.build/artifacts/sparkle/Sparkle/bin/generate_keys -x "$key"       # writes the private key to that file
+gh secret set SPARKLE_PRIVATE_KEY --env release --repo Aguantadero-Labs/manija < "$key"
+.build/artifacts/sparkle/Sparkle/bin/generate_keys -f "$key"       # on the other Mac: reads it into the keychain
 .build/artifacts/sparkle/Sparkle/bin/generate_keys -p              # prints the public key; compare with Info.plist
+rm -P "$key"                                                       # the copy made for moving it
 ```
 
-The exported file is the private key itself. Write it outside the
-repository, keep it in a password manager or on an encrypted disk, and delete
-the copy made for moving it.
+The exported file is the private key itself. It is written outside the
+repository, as above: this one is public, and a file in it is one `git add`
+from being published (`.gitignore` names `manija-key`, for the day it is
+written here anyway). Keep it in a password manager or on an encrypted disk,
+and delete the copy made for moving it.
 
 If the key is lost, no installed copy can be updated again. Sparkle lets an
 app change keys only when a Developer ID signature vouches for the new one,
@@ -286,6 +299,15 @@ of the two. A build on another Mac is not expected to match: the same commit
 with the same Xcode on the maintainer's Mac differs from the runner's in the
 binary, because paths that differ between computers shape it
 ([gaps.md](gaps.md)).
+
+The workflow names its actions by commit, with the release each is in a
+comment beside it: a tag can be moved to other code, and what runs there
+runs beside the key. To take a newer release of one, read what changed in
+it, then write the commit this gives and the release in the comment:
+
+```sh
+gh api repos/actions/checkout/commits/v7.0.2 --jq .sha
+```
 
 Run by hand (Actions > Release > Run workflow), here or on a fork, the
 workflow builds and packs without signing (`scripts/release.sh --unsigned`),

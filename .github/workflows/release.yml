@@ -10,6 +10,12 @@
 # The key that signs updates, SPARKLE_PRIVATE_KEY, is a secret of the
 # environment "release" (Settings > Environments), which only v* tags can use.
 # So only a tag's run can sign, and no workflow on a branch can read the key.
+# The job that reads it runs for a tag pushed, never for a run started by
+# hand, whatever it is started from.
+#
+# The actions are named by commit, not by tag: a tag can be moved to other
+# code, and what runs here runs beside the key. The comment after each says
+# which release the commit is; docs/releasing.md says how to move one.
 name: Release
 
 on:
@@ -24,8 +30,9 @@ concurrency:
 
 jobs:
   release:
-    # A tag here publishes; a tag on a fork does nothing.
-    if: github.ref_type == 'tag' && github.repository == 'Aguantadero-Labs/manija'
+    # A tag pushed here publishes; a tag on a fork does nothing, and neither
+    # does a run started by hand from a tag, which is the job below alone.
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'Aguantadero-Labs/manija'
     environment: release
     permissions:
       contents: write
@@ -38,16 +45,18 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
+      # Both: `actor` is who pushed the tag and stays so when the run is
+      # started again, `triggering_actor` is who started this run.
       - name: Only the maintainer releases
-        if: github.actor != 'sergiokas'
+        if: github.actor != 'sergiokas' || github.triggering_actor != 'sergiokas'
         run: |
-          echo "::error::Releases are made by sergiokas; this run was started by $GITHUB_ACTOR."
+          echo "::error::Releases are made by sergiokas; the tag was pushed by $GITHUB_ACTOR and this run started by $GITHUB_TRIGGERING_ACTOR."
           exit 1
       # All of the history and every tag: the build number is the count of
       # commits, and the script checks each earlier release is behind this one.
       # The job's token is not left in .git/config for the build to find:
       # fetching from a public repository needs none.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -63,7 +72,7 @@ jobs:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
           GH_TOKEN: ${{ github.token }}
         run: scripts/release.sh --publish
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
           path: build/release
@@ -79,13 +88,13 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Build, signing and publishing nothing
         run: scripts/release.sh --unsigned
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
           path: build/release

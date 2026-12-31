@@ -1,5 +1,8 @@
 .build/
 build/
+# The signing key, exported to move it (docs/releasing.md says to write it
+# outside the repository; this is for the day it is written here anyway).
+manija-key*
 .DS_Store
 .swiftpm/
 .claude/
