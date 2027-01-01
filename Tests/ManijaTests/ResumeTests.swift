@@ -43,10 +43,39 @@ import Testing
         #expect(record(["claude", "--resume", "abc12345"]).isSound)
         #expect(record(["/Users/x/.local/share/claude/versions/2.1.0", "--resume", "abc12345"]).isSound)
         #expect(record(["node", "/opt/homebrew/lib/node_modules/@anthropic-ai/claude-code/cli.js", "--resume", "abc12345"]).isSound)
-        #expect(record(["node", "--max-old-space-size=8192", "/usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js"]).isSound)
-        #expect(record(["node22", "/x/node_modules/@anthropic-ai/claude-code/cli.js"]).isSound)
+        #expect(record(["node", "--max-old-space-size=8192", "/usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js"] + resume).isSound)
+        #expect(record(["node22", "/x/node_modules/@anthropic-ai/claude-code/cli.js"] + resume).isSound)
         #expect(record(["node", "/opt/homebrew/bin/npx", "@openai/codex", "resume", "abc12345"], agent: "Codex").isSound)
-        #expect(record(["claude"], environment: ["CLAUDE_CONFIG_DIR": "/a", "HOME": "/h", "AWS_PROFILE": "p"], unset: ["CLAUDE_CONFIG_DIR"]).isSound)
+        #expect(record(["claude"] + resume, environment: ["CLAUDE_CONFIG_DIR": "/a", "HOME": "/h", "AWS_PROFILE": "p"], unset: ["CLAUDE_CONFIG_DIR"]).isSound)
+        // The options each agent has passed again, with their values, where its resume puts them.
+        #expect(record(["claude", "--model", "opus", "--add-dir", "/a", "/b", "--verbose", "--effort=high"] + resume).isSound)
+        #expect(record(["claude", "--append-system-prompt", "--not an option", "--resume", "abc12345"]).isSound)
+        #expect(record(["codex", "resume", "abc12345", "--model", "gpt", "-c", "a=b", "--yolo"], agent: "Codex").isSound)
+        #expect(record(["pi", "--thinking", "high", "--session", "/Users/x/.pi/sessions/a.jsonl"], agent: "Pi").isSound)
+    }
+
+    /// The words that resume a Claude Code session.
+    private let resume = ["--resume", "abc12345"]
+
+    /// What follows the launcher is the session and the options passed
+    /// again, and nothing the agent would act on when it is typed.
+    @Test func onlyWhatARecordIsMadeOf() {
+        #expect(!record(["claude"]).isSound, "no session to resume")
+        #expect(!record(["claude", "--resume"]).isSound)
+        #expect(!record(["claude", "delete everything here", "--resume", "abc12345"]).isSound, "a prompt")
+        #expect(!record(["claude", "-p", "do it", "--resume", "abc12345"]).isSound, "an option it never passes again")
+        #expect(!record(["claude", "--dangerously-skip-permissions", "rm -rf ~", "--resume", "abc12345"]).isSound)
+        #expect(!record(["claude", "--model", "opus", "--", "a prompt", "--resume", "abc12345"]).isSound)
+        #expect(!record(["claude", "--resume", "abc12345", "and more"]).isSound)
+        #expect(!record(["claude", "--resume", "$(id)"]).isSound, "not a session's name")
+        #expect(!record(["claude", "--session", "abc12345"]).isSound, "another agent's words")
+        #expect(!record(["codex", "exec", "abc12345"], agent: "Codex").isSound)
+        #expect(!record(["codex", "resume", "abc12345", "then a prompt"], agent: "Codex").isSound)
+        #expect(!record(["codex", "--yolo", "resume", "abc12345"], agent: "Codex").isSound, "its session goes first")
+        // By name or by its whole path, and never a word `env` would take for a variable.
+        #expect(!record(["./claude"] + resume).isSound)
+        #expect(!record(["bin/claude"] + resume).isSound)
+        #expect(!record(["X=/claude"] + resume).isSound)
     }
 
     /// The state file is not a way to have anything but an agent typed.
@@ -61,15 +90,21 @@ import Testing
         #expect(!record(["node", "--import", "/x/node_modules/@anthropic-ai/claude-code/cli.js"]).isSound)
         #expect(!record(["node", "--inspect=0.0.0.0:9229", "/x/cli.js", "claude"]).isSound)
         #expect(!record(["python3", "-c", "evil", "claude"]).isSound)
-        #expect(!record(["env", "claude"]).isSound)
-        #expect(!record(["claude"], environment: ["NODE_OPTIONS": "--require /tmp/evil.js"]).isSound)
-        #expect(!record(["claude"], environment: ["PATH": "/tmp/evil"]).isSound)
-        #expect(!record(["claude"], environment: ["DYLD_INSERT_LIBRARIES": "/tmp/x.dylib"]).isSound)
-        #expect(!record(["claude"], environment: ["OPENAI_API_KEY": "sk"], agent: "Claude Code").isSound)
-        #expect(!record(["claude"], environment: ["ANTHROPIC_API_KEY": "sk"]).isSound, "a credential's value is never saved")
-        #expect(!record(["claude"], unset: ["PATH"]).isSound)
-        #expect(record(["claude"]).commandLine(from: "/") != nil)
-        #expect(record(["sh", "-c", "x", "claude"]).commandLine(from: "/") == nil)
+        #expect(!record(["node", "claude"] + resume).isSound, "a name alone is a file of the folder to an interpreter")
+        #expect(!record(["node", "npx", "@openai/codex", "resume", "abc12345"], agent: "Codex").isSound)
+        #expect(!record(["claude", "--append-system-prompt", "--resume", "abc12345"]).isSound, "the option would take --resume for its value")
+        #expect(!record(["claude", "--resume", "/tmp/any text"]).isSound, "a path is no session of an agent that goes by ids")
+        #expect(!record(["pi", "--session", "/tmp/any text"], agent: "Pi").isSound)
+        #expect(!record(["pi", "--session", "/Users/x/.pi/sessions/../../../../tmp/a.jsonl"], agent: "Pi").isSound)
+        #expect(!record(["env", "claude"] + resume).isSound)
+        #expect(!record(["claude"] + resume, environment: ["NODE_OPTIONS": "--require /tmp/evil.js"]).isSound)
+        #expect(!record(["claude"] + resume, environment: ["PATH": "/tmp/evil"]).isSound)
+        #expect(!record(["claude"] + resume, environment: ["DYLD_INSERT_LIBRARIES": "/tmp/x.dylib"]).isSound)
+        #expect(!record(["claude"] + resume, environment: ["OPENAI_API_KEY": "sk"], agent: "Claude Code").isSound)
+        #expect(!record(["claude"] + resume, environment: ["ANTHROPIC_API_KEY": "sk"]).isSound, "a credential's value is never saved")
+        #expect(!record(["claude"] + resume, unset: ["PATH"]).isSound)
+        #expect(record(["claude"] + resume).commandLine(from: "/") != nil)
+        #expect(record(["sh", "-c", "x", "claude"] + resume).commandLine(from: "/") == nil)
     }
 
     @Test func commandLine() {
@@ -77,10 +112,59 @@ import Testing
                           environment: ["CLAUDE_CONFIG_DIR": "/Users/x/.claude work"], unset: ["CLAUDE_CONFIG_DIR"])
             .commandLine(from: "/elsewhere")
         #expect(line == #"cd /tmp/work && env -u CLAUDE_CONFIG_DIR CLAUDE_CONFIG_DIR='/Users/x/.claude work' claude --append-system-prompt 'it'\''s '\\'' --resume abc12345"#)
-        #expect(record(["claude"]).commandLine(from: "/tmp/work") == "claude")
-        #expect(record(["claude", "line\nbreak"]).commandLine(from: "/") == nil)
-        #expect(record(["claude", "a\u{2028}b"]).commandLine(from: "/") == nil)
-        #expect(record(["claude"], environment: ["CLAUDE_X": "a\u{1B}b"]).commandLine(from: "/") == nil)
+        #expect(record(["claude"] + resume).commandLine(from: "/tmp/work") == "claude --resume abc12345")
+        #expect(record(["claude", "--model", "line\nbreak"] + resume).commandLine(from: "/") == nil)
+        #expect(record(["claude", "--model", "a\u{2028}b"] + resume).commandLine(from: "/") == nil)
+        #expect(record(["claude"] + resume, environment: ["CLAUDE_X": "a\u{1B}b"]).commandLine(from: "/") == nil)
+    }
+
+    /// An option whose value holds a login is named and left out, as a
+    /// credential in the environment is.
+    @Test func optionsThatHoldALoginAreLeftOut() {
+        let flags = Flags.parse(
+            ["--model", "opus", "--settings", #"{"env":{"ANTHROPIC_API_KEY":"sk-ant-api03-aaaaaaaaaaaaaaaaaaaa"}}"#,
+             "--mcp-config", "/Users/x/mcp.json", #"{"mcpServers":{"a":{"url":"https://a","headers":{"X":"y"}}}}"#,
+             "--append-system-prompt", "Mind the token budget", "--add-dir=/a"],
+            keeping: Flags.claude
+        )
+        let (kept, withheld) = AgentResume.withoutSecrets(flags.groups)
+        #expect(kept == ["--model", "opus", "--append-system-prompt", "Mind the token budget", "--add-dir=/a"])
+        #expect(withheld == ["--settings", "--mcp-config"])
+
+        #expect(AgentResume.holdsSecret("model_providers.mine.api_key=abc"))
+        #expect(AgentResume.holdsSecret("Authorization: Bearer abcdefghijklmnop"))
+        #expect(AgentResume.holdsSecret("https://user:hunter2@example.com/mcp"))
+        #expect(AgentResume.holdsSecret("ghp_abcdefghijklmnopqrstuvwxyz0123456789"))
+        #expect(AgentResume.holdsSecret(#"{"accessToken": "x"}"#))
+        #expect(!AgentResume.holdsSecret("model_reasoning_effort=high"))
+        #expect(!AgentResume.holdsSecret(#"{"max_tokens": 4000, "statusLine": {"command": "x"}}"#))
+        #expect(!AgentResume.holdsSecret("/Users/x/keys/token.json"), "a file is named, not read")
+        #expect(!AgentResume.holdsSecret("https://example.com/mcp"))
+        #expect(!AgentResume.holdsSecret("opus"))
+        #expect(AgentResume.holdsSecret("token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlLWhlcmU"))
+        #expect(AgentResume.holdsSecret("--proxy=socks5://me:hunter2@10.0.0.1:1080"))
+        // A long value with nothing in it is gone over once, not once for
+        // every place in it: this took minutes.
+        let long = String(repeating: "0123456789abcdef-eyJ.", count: 20000)
+        let clock = ContinuousClock()
+        var held = true
+        let taken = clock.measure { held = AgentResume.holdsSecret(long) }
+        #expect(!held)
+        #expect(taken < .seconds(5))
+    }
+
+    /// The state says which folders are worked in and how each agent is
+    /// started: it is its owner's alone to read.
+    @Test func stateIsWrittenForItsOwnerAlone() throws {
+        try Scratch.folder { folder in
+            let file = URL(fileURLWithPath: folder + "/state.json")
+            #expect(AppSnapshot.write(Data("one".utf8), to: file))
+            #expect(AppSnapshot.write(Data("two".utf8), to: file), "over the one before")
+            #expect(try String(contentsOf: file, encoding: .utf8) == "two")
+            let mode = try #require(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int)
+            #expect(mode == 0o600)
+            #expect(try FileManager.default.contentsOfDirectory(atPath: folder) == ["state.json"], "nothing left beside it")
+        }
     }
 }
 

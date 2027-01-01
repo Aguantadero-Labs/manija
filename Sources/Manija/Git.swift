@@ -26,7 +26,21 @@ struct GitState: Equatable {
     var changes: [GitFile] = []
     /// The GitHub repositories its remotes point at, `owner/name` in lower
     /// case: what its agent's pull requests are matched by.
-    var gitHub: Set<String> = []
+    var gitHub: Set<String> { Set(remotes.map(\.repository)) }
+    /// Its remotes on GitHub, by name.
+    var remotes: [GitRemote] = []
+    /// Where git keeps this work tree's index and `HEAD`: its `.git`, or
+    /// for a worktree the folder git made for it in the repository's.
+    var gitFolder = ""
+    /// Whether git listed more files than are kept (`Git.outputLimit`).
+    var cut = false
+}
+
+/// A remote on GitHub: its name and the repository it points at, as
+/// `Git.gitHubRepository(ofRemote:)` gives it.
+struct GitRemote: Equatable {
+    let remote: String
+    let repository: String
 }
 
 /// Git, by way of the `git` command: it is the one implementation that
@@ -42,18 +56,42 @@ enum Git {
     /// `.git` in it would have them run just by being `cd`'d into with the
     /// Git tab open. `core.fsmonitor`, which `git status` runs, is turned
     /// off, and diffs are taken with no external diff or text conversion.
-    /// Filter drivers still run (docs/gaps.md).
-    static func run(_ arguments: [String], in folder: String) -> (status: Int32, output: String)? {
+    /// Nothing is fetched either: a repository that says it is a partial
+    /// clone has git fetch an object it lacks, with the program its config
+    /// names for that (`remote.<name>.uploadpack`), on a plain `git status`.
+    /// And a folder laid out as a bare repository is not taken for one: a
+    /// clone can carry such a folder, config and all, where it cannot carry
+    /// a `.git`. Filter drivers still run (docs/gaps.md).
+    ///
+    /// At most `limit` bytes of what it prints are kept, and `cut` says
+    /// that there was more.
+    static func run(_ arguments: [String], in folder: String, limit: Int = outputLimit) -> (status: Int32, output: String, cut: Bool)? {
+        guard let result = Subprocess.run("/usr/bin/git", options + arguments, in: folder, environment: environment, timeout: 30, limit: limit)
+        else { return nil }
+        return (result.status, String(decoding: result.output, as: UTF8.self), result.cut)
+    }
+
+    /// The most of git's output that is kept: a status of a hundred thousand
+    /// files is under ten megabytes, and nothing else the tab asks for is
+    /// longer.
+    static let outputLimit = 16 << 20
+
+    /// What every git is run with, before its own arguments.
+    static let options = [
+        "-c", "core.quotePath=false", "-c", "color.ui=false", "-c", "core.fsmonitor=false",
+        "-c", "safe.bareRepository=explicit",
+    ]
+
+    /// The environment every git is run in, worked out once.
+    static let environment: [String: String] = {
         // None of the app's own: launched from inside a repository's hook or
         // alias, those would point every command at that repository.
         var environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GIT_") }
         environment["GIT_OPTIONAL_LOCKS"] = "0"
         environment["GIT_TERMINAL_PROMPT"] = "0"
-        let options = ["-c", "core.quotePath=false", "-c", "color.ui=false", "-c", "core.fsmonitor=false"]
-        guard let result = Subprocess.run("/usr/bin/git", options + arguments, in: folder, environment: environment, timeout: 30)
-        else { return nil }
-        return (result.status, String(decoding: result.output, as: UTF8.self))
-    }
+        environment["GIT_NO_LAZY_FETCH"] = "1"
+        return environment
+    }()
 
     /// The ones among `paths`, relative to the work tree's top folder
     /// `root`, that git ignores; nil when git could not say. A tracked file
@@ -78,15 +116,33 @@ enum Git {
     /// it is, never a program the repository names.
     private static let plainDiff = ["--no-ext-diff", "--no-textconv"]
 
+    /// The two folders `rev-parse` printed, one a line. A folder's name can
+    /// hold a line's end too: with more lines than two, the two are where
+    /// the split leaves a folder on each side.
+    static func places(_ output: String) -> [String] {
+        var lines = output.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        if lines.last == "" { lines.removeLast() }
+        guard lines.count > 2 else { return lines }
+        for cut in 1 ..< lines.count {
+            let pair = [lines[..<cut].joined(separator: "\n"), lines[cut...].joined(separator: "\n")]
+            if pair.allSatisfy(isDirectory) { return pair }
+        }
+        return lines
+    }
+
     /// The state of the repository `folder` is in; nil outside of one.
     static func state(of folder: String) -> GitState? {
-        guard let top = run(["rev-parse", "--show-toplevel"], in: folder), top.status == 0 else { return nil }
-        let root = top.output.trimmingCharacters(in: .newlines)
-        guard !root.isEmpty, let status = run(["status", "--porcelain=v1", "--branch", "-z", "--untracked-files=all"], in: root),
+        // Two lines: the top folder, then where git keeps what is its own.
+        guard let top = run(["rev-parse", "--show-toplevel", "--absolute-git-dir"], in: folder), top.status == 0 else { return nil }
+        let places = Self.places(top.output)
+        guard let root = places.first, !root.isEmpty,
+              let status = run(["status", "--porcelain=v1", "--branch", "-z", "--untracked-files=all"], in: root),
               status.status == 0 else { return nil }
         // The lines counted in the index and in the work tree, and the
         // remotes, at once: three more runs of git, none waiting on another.
-        let parsed = parseStatus(status.output, root: root)
+        var parsed = parseStatus(status.cut ? wholeEntries(of: status.output) : status.output, root: root)
+        parsed.gitFolder = places[safe: 1] ?? ""
+        parsed.cut = status.cut
         let found = OSAllocatedUnfairLock(initialState: parsed)
         DispatchQueue.concurrentPerform(iterations: 3) { part in
             switch part {
@@ -101,23 +157,23 @@ enum Git {
                 let counted = files
                 found.withLock { $0.changes = counted }
             default:
-                let gitHub = gitHubRepositories(in: root)
-                found.withLock { $0.gitHub = gitHub }
+                let remotes = gitHubRemotes(in: root)
+                found.withLock { $0.remotes = remotes }
             }
         }
         return found.withLock { $0 }
     }
 
-    /// The GitHub repositories a work tree's remotes point at, by
-    /// `gitHubRepository(ofRemote:)`. From its config: nothing is asked of
-    /// GitHub.
-    static func gitHubRepositories(in root: String) -> Set<String> {
-        Set(gitHubRemotes(in: root).map(\.repository))
+    /// What git printed with `-z`, up to its last whole entry: the rest of
+    /// an output cut at the limit is the start of a path, not one.
+    static func wholeEntries(of output: String) -> String {
+        output.lastIndex(of: "\0").map { String(output[...$0]) } ?? ""
     }
 
     /// A work tree's remotes on GitHub: each one's name and the repository
-    /// it points at, as `gitHubRepository(ofRemote:)` gives it.
-    static func gitHubRemotes(in root: String) -> [(remote: String, repository: String)] {
+    /// it points at, as `gitHubRepository(ofRemote:)` gives it. From its
+    /// config: nothing is asked of GitHub.
+    static func gitHubRemotes(in root: String) -> [GitRemote] {
         // 1 when it has no remote.
         guard let urls = run(["config", "--get-regexp", "^remote\\..*\\.url$"], in: root), urls.status == 0 else { return [] }
         return parseRemotes(urls.output)
@@ -125,13 +181,13 @@ enum Git {
 
     /// `git config --get-regexp '^remote\..*\.url$'`, read: a line each,
     /// `remote.<name>.url <url>`, the name as it was given.
-    static func parseRemotes(_ output: String) -> [(remote: String, repository: String)] {
+    static func parseRemotes(_ output: String) -> [GitRemote] {
         output.split(separator: "\n").compactMap { line in
             let parts = line.split(separator: " ", maxSplits: 1)
             guard parts.count == 2, parts[0].hasPrefix("remote."), parts[0].hasSuffix(".url"),
                   let repository = gitHubRepository(ofRemote: String(parts[1])) else { return nil }
             let name = parts[0].dropFirst("remote.".count).dropLast(".url".count)
-            return name.isEmpty ? nil : (String(name), repository)
+            return name.isEmpty ? nil : GitRemote(remote: String(name), repository: repository)
         }
     }
 
@@ -142,18 +198,21 @@ enum Git {
     /// it lands (`pullRequestNumbers(inSubjects:)`). Nothing is asked of
     /// GitHub, so one merged since the last fetch is not among them, and
     /// neither is one merged by rebasing (docs/gaps.md).
-    static func mergedPullRequests(in root: String, fresh: Bool = false) -> Set<String> {
+    ///
+    /// `remotes`: the work tree's, when they were just read with its state.
+    static func mergedPullRequests(in root: String, remotes: [GitRemote]? = nil, fresh: Bool = false) -> Set<String> {
         // Looked at again every ten seconds at most: the tabs ask every few.
-        if !fresh, let kept = recentlyMerged.withLockUnchecked({ $0[root] }), kept.at.timeIntervalSinceNow > -10 { return kept.merged }
+        if !fresh, let kept = recentlyMerged.withLockUnchecked({ $0.use(root) }), kept.at.timeIntervalSinceNow > -10 { return kept.merged }
         var merged: Set<String> = []
-        for (remote, repository) in gitHubRemotes(in: root) {
+        for each in remotes ?? gitHubRemotes(in: root) {
+            let (remote, repository) = (each.remote, each.repository)
             guard let branch = defaultBranch(of: remote, in: root),
                   let tip = run(["rev-parse", "--verify", "--quiet", branch + "^{commit}"], in: root), tip.status == 0
             else { continue }
             let commit = tip.output.trimmingCharacters(in: .whitespacesAndNewlines)
             let key = root + "\n" + branch
             let numbers: Set<Int>
-            if let kept = landed.withLockUnchecked({ $0[key] }), kept.tip == commit {
+            if let kept = landed.withLockUnchecked({ $0.use(key) }), kept.tip == commit {
                 numbers = kept.numbers
             } else {
                 // The branch's own line of commits, the newest few thousand:
@@ -163,24 +222,22 @@ enum Git {
                 // fails is not tried again until the branch moves.
                 let log = run(["log", "--no-show-signature", "--first-parent", "--max-count=5000", "--format=%s", commit], in: root)
                 numbers = log.map { $0.status == 0 ? pullRequestNumbers(inSubjects: $0.output) : [] } ?? []
-                landed.withLockUnchecked { $0[key] = (commit, numbers) }
+                landed.withLockUnchecked { $0.keep((commit, numbers), for: key) }
             }
             merged.formUnion(numbers.map { "https://github.com/\(repository)/pull/\($0)" })
         }
-        recentlyMerged.withLockUnchecked { all in
-            if all.count > 64 { all.removeAll() }
-            all[root] = (Date(), merged)
-        }
+        recentlyMerged.withLockUnchecked { $0.keep((Date(), merged), for: root) }
         return merged
     }
 
     /// What `mergedPullRequests(in:)` last gave for each work tree, and when.
-    private static let recentlyMerged = OSAllocatedUnfairLock(initialState: [String: (at: Date, merged: Set<String>)]())
+    private static let recentlyMerged = OSAllocatedUnfairLock(initialState: LastUsed<String, (at: Date, merged: Set<String>)>(limit: 64))
 
     /// What `mergedPullRequests(in:)` read from each default branch, by
     /// work tree and branch, with the commit it was at: read again only
-    /// once a fetch moves it.
-    private static let landed = OSAllocatedUnfairLock(initialState: [String: (tip: String, numbers: Set<Int>)]())
+    /// once a fetch moves it. A branch can have thousands, so those of the
+    /// work trees looked at last are kept, not of every one ever shown.
+    private static let landed = OSAllocatedUnfairLock(initialState: LastUsed<String, (tip: String, numbers: Set<Int>)>(limit: 64))
 
     /// The default branch of `remote`, as its last fetch left it: the one
     /// its `HEAD` points at, set when the repository was cloned, else its
@@ -308,22 +365,52 @@ enum Git {
     }
 
     /// A file's changes as unified diff lines from the first hunk on, cut
-    /// off after `limit` with a line saying how many were left out.
-    static func diff(of file: GitFile, in root: String, limit: Int = 400) -> [String] {
+    /// off after `limit` with a line saying how many were left out. Git is
+    /// stopped once it has printed `bytes`, far more than those lines take
+    /// unless they are very long: the line then says only that there is more.
+    static func diff(of file: GitFile, in root: String, limit: Int = 400, bytes: Int = 2 << 20) -> [String] {
+        changes(of: file, in: root, limit: limit, bytes: bytes) ?? []
+    }
+
+    /// The same; nil when git gave none: it could not be run, ran out of
+    /// time, or ended with an error. Not the same as no changes: that one
+    /// is worth asking for again.
+    static func changes(of file: GitFile, in root: String, limit: Int = 400, bytes: Int = 2 << 20) -> [String]? {
         let arguments = file.code == "U"
             ? ["diff"] + plainDiff + ["--no-index", "--", "/dev/null", file.path]
             : ["diff"] + plainDiff + (file.staged ? ["--cached"] : []) + ["--", file.path]
-        guard let result = run(arguments, in: root) else { return [] }
-        var lines = result.output.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        if lines.last == "" { lines.removeLast() }
+        // 1 is `--no-index` saying the two differ.
+        guard let result = run(arguments, in: root, limit: bytes), result.cut || result.status <= 1 else { return nil }
+        var lines = result.output.split(separator: "\n", omittingEmptySubsequences: false)
+        // The last is empty when the output ended with a line's end, and
+        // otherwise the part of a line that came before the cut.
+        if lines.last == "" || result.cut { lines.removeLast() }
         if lines.contains(where: { $0.hasPrefix("Binary files ") }) { return ["Binary file"] }
         guard let first = lines.firstIndex(where: { $0.hasPrefix("@@") }) else { return [] }
-        lines.removeFirst(first)
-        if lines.count > limit {
-            let rest = lines.count - limit
-            lines = Array(lines.prefix(limit)) + ["… \(rest) more lines"]
-        }
-        return lines
+        let rest = lines.count - first - limit
+        var shown = lines[first...].prefix(limit).map(String.init)
+        if result.cut { shown.append("… more lines") } else if rest > 0 { shown.append("… \(rest) more lines") }
+        return shown
+    }
+
+    /// What a file's diff depends on, as far as a look at the disk tells:
+    /// the file, the index, and the log of where `HEAD` has been, which a
+    /// commit, a checkout and a reset each add to. An open diff is taken
+    /// again only when one of them changed, not at every look.
+    struct DiffStamp: Equatable {
+        let file: GitFile
+        let onDisk: FileDates?
+        let index: FileDates?
+        let head: FileDates?
+    }
+
+    static func diffStamp(of file: GitFile, in state: GitState) -> DiffStamp {
+        DiffStamp(
+            file: file,
+            onDisk: fileDates((state.root as NSString).appendingPathComponent(file.path)),
+            index: fileDates(state.gitFolder + "/index"),
+            head: fileDates(state.gitFolder + "/logs/HEAD")
+        )
     }
 }
 
@@ -342,7 +429,7 @@ enum Worktree {
         let dotGit = (top as NSString).appendingPathComponent(".git")
         var isFolder: ObjCBool = false
         guard FileManager.default.fileExists(atPath: dotGit, isDirectory: &isFolder), !isFolder.boolValue,
-              let text = try? String(contentsOfFile: dotGit, encoding: .utf8) else { return nil }
+              let text = fileStart(dotGit, limit: 4096).map({ String(decoding: $0, as: UTF8.self) }) else { return nil }
         return mainFolder(gitFile: text, in: top)
     }
 
@@ -396,6 +483,11 @@ struct GitPanel: View {
     /// Files open to their diff, by `key`.
     @State private var open: Set<String> = []
     @State private var diffs: [String: [String]] = [:]
+    /// What each open diff was taken from (`Git.diffStamp`).
+    @State private var stamps: [String: Git.DiffStamp] = [:]
+    /// How many files of a section are listed, by repository and title,
+    /// where it was asked for more than the first `Self.rows`.
+    @State private var listed: [String: Int] = [:]
     @State private var choosing = false
     @State private var headerHovered = false
     /// The pull requests the terminal's agent made or named, as the
@@ -445,7 +537,7 @@ struct GitPanel: View {
             caughtUp = false
             while !Task.isCancelled {
                 await refresh()
-                await Refresh.pause(3)
+                await Refresh.pause(3, sight: store.sight)
             }
         }
         .task(id: store.panelTerminal?.id) {
@@ -457,7 +549,7 @@ struct GitPanel: View {
                 }.value
                 guard !Task.isCancelled else { return }
                 if found != latestPullRequests { latestPullRequests = found }
-                await Refresh.pause(3)
+                await Refresh.pause(3, sight: store.sight)
             }
         }
     }
@@ -469,8 +561,9 @@ struct GitPanel: View {
         var seen: Set<String> = []
         let read = Set(pullRequests.map(\.id))
         let latest = caughtUp ? latestPullRequests.filter { read.contains($0.id) } : latestPullRequests
+        let gitHub = state.gitHub
         return (latest + pullRequests)
-            .filter { $0.gitHubRepository.map(state.gitHub.contains) ?? false }
+            .filter { $0.gitHubRepository.map(gitHub.contains) ?? false }
             .filter { !merged.contains($0.target.lowercased()) }
             .filter { seen.insert($0.id).inserted }
             .sorted { ($0.at ?? .distantPast, $1.id) > ($1.at ?? .distantPast, $0.id) }
@@ -551,7 +644,9 @@ struct GitPanel: View {
         let folder = terminal.workingFolder
         let process = terminal.agentProcess
         let wanted = open
-        let (next, shown, requests, landed, done) = await Task.detached { () -> ([GitState], [String: [String]], [AgentOutput], Set<String>, Bool) in
+        let (taken, from) = (diffs, stamps)
+        let (next, shown, marks, requests, landed, done) = await Task.detached {
+            () -> ([GitState], [String: [String]], [String: Git.DiffStamp], [AgentOutput], Set<String>, Bool) in
             // The terminal's own repository is looked at while the agent's
             // conversation is read, which the first time can be megabytes:
             // what is in front shows without waiting for the rest.
@@ -561,10 +656,24 @@ struct GitPanel: View {
                 if part == 0 { own = Git.state(of: folder) } else { reading = process.flatMap { Outputs.read(agent: $0.agent, pid: $0.pid) } }
             }
             let states = Self.repositories(own: own, involved: reading?.repositories ?? [])
+            // An open diff is taken again only if what it is of changed.
             var shown: [String: [String]] = [:]
-            for state in states {
+            var marks: [String: Git.DiffStamp] = [:]
+            for state in states where !wanted.isEmpty {
                 for file in state.staged + state.changes where wanted.contains(Self.key(file, in: state)) {
-                    shown[Self.key(file, in: state)] = Git.diff(of: file, in: state.root)
+                    let key = Self.key(file, in: state)
+                    let stamp = Git.diffStamp(of: file, in: state)
+                    if let lines = taken[key], from[key] == stamp {
+                        shown[key] = lines
+                        marks[key] = stamp
+                    } else if let lines = Git.changes(of: file, in: state.root) {
+                        shown[key] = lines
+                        marks[key] = stamp
+                    } else {
+                        // Git gave none: what was shown stays, under no
+                        // stamp, so that it is asked for at the next look.
+                        shown[key] = taken[key] ?? []
+                    }
                 }
             }
             let requests = reading?.outputs.filter { $0.kind == .pullRequest } ?? []
@@ -572,8 +681,10 @@ struct GitPanel: View {
             // latest, found apart from this, is never shown merged for a
             // moment. Cheap once read: the log only when a fetch moved it.
             var landed: Set<String> = []
-            for state in states where !state.gitHub.isEmpty { landed.formUnion(Git.mergedPullRequests(in: state.root)) }
-            return (states, shown, requests, landed, reading.map { !$0.catchingUp } ?? false)
+            for state in states where !state.remotes.isEmpty {
+                landed.formUnion(Git.mergedPullRequests(in: state.root, remotes: state.remotes))
+            }
+            return (states, shown, marks, requests, landed, reading.map { !$0.catchingUp } ?? false)
         }.value
         guard !Task.isCancelled else { return }
         loaded = true
@@ -581,6 +692,7 @@ struct GitPanel: View {
         if outside != (isOutside ? folder : nil) { outside = isOutside ? folder : nil }
         if next != states { states = next }
         if shown != diffs { diffs = shown }
+        if marks != stamps { stamps = marks }
         if requests != pullRequests { pullRequests = requests }
         if landed != merged { merged = landed }
         if done != caughtUp { caughtUp = done }
@@ -607,12 +719,17 @@ struct GitPanel: View {
         let key = Self.key(file, in: state)
         if open.remove(key) != nil {
             diffs[key] = nil
+            stamps[key] = nil
             return
         }
         open.insert(key)
         Task {
-            let lines = await Task.detached { Git.diff(of: file, in: state.root) }.value
-            if open.contains(key) { diffs[key] = lines }
+            // The stamp first: a change while git reads is then seen at the next look.
+            let (stamp, lines) = await Task.detached { (Git.diffStamp(of: file, in: state), Git.changes(of: file, in: state.root)) }.value
+            guard open.contains(key) else { return }
+            diffs[key] = lines ?? []
+            // Under no stamp when git gave none: asked for at the next look.
+            stamps[key] = lines == nil ? nil : stamp
         }
     }
 
@@ -621,21 +738,39 @@ struct GitPanel: View {
         if !files.isEmpty {
             HStack(spacing: 6) {
                 Text(title)
-                Text("\(files.count)").monospacedDigit()
+                Text("\(files.count)\(state.cut ? "+" : "")").monospacedDigit()
             }
             .font(.system(size: 11.5))
             .foregroundStyle(theme.dim)
             .padding(.horizontal, 9)
             .padding(.top, 12)
             .padding(.bottom, 4)
-            ForEach(files) { file in
+            // The first of them: a folder of thousands of new files would
+            // otherwise be thousands of rows, laid out again at every look.
+            let section = state.root + "\n" + title
+            let count = Self.listed(of: files.count, asked: listed[section])
+            ForEach(files.prefix(count)) { file in
                 let key = Self.key(file, in: state)
                 GitFileRow(file: file, open: open.contains(key)) { toggle(file, in: state) }
                 if open.contains(key), let lines = diffs[key] {
                     GitDiff(lines: lines)
                 }
             }
+            if count < files.count {
+                MoreRow(left: files.count - count) { listed[section] = count + Self.rows * 5 }
+            }
         }
+    }
+
+    /// The files of a section listed before it is asked for more.
+    nonisolated static let rows = 200
+
+    /// How many of a section's `files` are listed: the first `rows`, or as
+    /// many as were `asked` for. One or two past that are listed too, as
+    /// the row that asks for more would take their place.
+    nonisolated static func listed(of files: Int, asked: Int?) -> Int {
+        let count = max(asked ?? rows, rows)
+        return files - count <= 2 ? files : count
     }
 }
 
@@ -800,6 +935,29 @@ extension ThemeColors {
         case "R", "C": color(for: .working)
         default: color(for: .waiting)
         }
+    }
+}
+
+/// The row under a section's first files that lists more of them.
+struct MoreRow: View {
+    @Environment(\.theme) private var theme
+    let left: Int
+    let show: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Text("\(left) more…")
+            .font(.system(size: 11.5).monospacedDigit())
+            .foregroundStyle(theme.muted)
+            .padding(.horizontal, 9)
+            .padding(.leading, 16)
+            .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+            .background(hovered ? theme.hover : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
+            .onTapGesture(perform: show)
+            .onHover { hovered = $0 }
+            .help("List more of them")
+            .accessibilityAddTraits(.isButton)
     }
 }
 

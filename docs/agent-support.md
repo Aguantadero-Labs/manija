@@ -179,10 +179,13 @@ key, a token of its own or a cloud provider is left out: the plan's limits say
 nothing of it.
 
 How it is read: once for the whole app, not per window or per agent
-(`UsageStore`). Only the accounts of cards that are on screen are read, every
+(`UsageStore`). Only the accounts of cards that are on screen, in a window
+that can be seen, are read, every
 two minutes, never twice within one minute whoever asks, and not before the
 time a source says to wait until. A read that fails keeps the last numbers
-and says why underneath. The Claude Code login is only read, never renewed.
+and says why underneath, and an account whose source answers with anything
+but numbers is asked again after longer each time, up to half an hour. The
+Claude Code login is only read, never renewed.
 
 The other agents have no usage shown. Pi, OpenCode, Aider, Goose and Crush run
 on whichever provider's key they are given, which has no plan to be a share

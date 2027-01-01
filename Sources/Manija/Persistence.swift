@@ -113,7 +113,7 @@ extension AppSnapshot {
         if let snapshot = try? JSONDecoder().decode(AppSnapshot.self, from: data) { return snapshot }
         // Damaged, or written by a newer version: the next save writes over
         // it, so a copy is kept beside it.
-        try? data.write(to: fileURL.deletingLastPathComponent().appendingPathComponent("state.unreadable.json"), options: .atomic)
+        write(data, to: fileURL.deletingLastPathComponent().appendingPathComponent("state.unreadable.json"))
         return nil
     }
 
@@ -122,7 +122,31 @@ extension AppSnapshot {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard let data = try? encoder.encode(self) else { return }
         try? FileManager.default.createDirectory(at: Self.fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: Self.fileURL, options: .atomic)
+        Self.write(data, to: Self.fileURL)
+    }
+
+    /// Writes the state for its owner alone to read, whole or not at all:
+    /// it holds the folders worked in and the commands that start each
+    /// agent again. Made beside it under another name, readable by no one
+    /// else from the start, and then given its name.
+    @discardableResult
+    static func write(_ data: Data, to url: URL) -> Bool {
+        let beside = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString)").path
+        let descriptor = open(beside, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { return false }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        guard (try? handle.write(contentsOf: data)) != nil else {
+            unlink(beside)
+            return false
+        }
+        // On the disk before it takes the name: named first, a power cut
+        // could leave the name on a file with nothing in it yet.
+        try? handle.synchronize()
+        guard (try? handle.close()) != nil, rename(beside, url.path) == 0 else {
+            unlink(beside)
+            return false
+        }
+        return true
     }
 }
 

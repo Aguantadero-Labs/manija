@@ -223,6 +223,7 @@ final class TerminalSession: Identifiable {
             view.links = self?.links
             self?.links.attach(to: view)
             self?.hostView = view
+            view.setResizeThrottle(milliseconds: ResizePace.throttle(for: self?.agent))
             return view
         }
         // A path broken over rows is a link here, where libghostty has a
@@ -243,6 +244,10 @@ final class TerminalSession: Identifiable {
                 DispatchQueue.main.async { NSWorkspace.shared.open(url) }
                 return true
             }
+            // A link the program named (OSC 8): its words are the program's
+            // and so is where it leads, which the screen does not show. As a
+            // link in a page (`ViewerPane.follow`): no app is given the file.
+            if kind == .osc8 { return self.openFile([link], named: true) }
             // A path found in the text may be one row's piece of a longer
             // one (`WrappedPath`). The rows are read a turn later too:
             // libghostty may hold the screen's lock during the click.
@@ -457,9 +462,12 @@ final class TerminalSession: Identifiable {
     }
 
     /// Opens the first of `links` that names a file or folder that is there:
-    /// in the viewer when it shows it, else as `Opening` says.
+    /// in the viewer when it shows it, else as `Opening` says. `named`: the
+    /// link is one whose words are not its path, so the person has not read
+    /// what they open: a folder still opens in Finder, and any other file
+    /// is only selected there.
     @discardableResult
-    private func openFile(_ links: [String]) -> Bool {
+    private func openFile(_ links: [String], named: Bool = false) -> Bool {
         let folders = [agentFolder, cwd].compactMap { $0 }
         for link in links {
             if let open = onOpenFile, let file = ViewerLink.file(link, in: folders) {
@@ -467,7 +475,7 @@ final class TerminalSession: Identifiable {
                 return true
             }
             if let path = ViewerLink.existing(link, in: folders) {
-                DispatchQueue.main.async { Opening.open(path) }
+                DispatchQueue.main.async { if named { Opening.openFolder(path) } else { Opening.open(path) } }
                 return true
             }
         }
@@ -523,11 +531,22 @@ final class TerminalSession: Identifiable {
         // kernel go through every process there is, twice a second an agent.
         if let found, getpgid(found.pid) == group,
            jobRead[found.pid]?.name == Agent.processName(found.pid) { return found }
+        // And a job no agent was found in is not listed at every look
+        // either (`JobPace`): a server or an editor stays in front for hours.
+        if let missed, missed.group == group, !JobPace.isDue(look: looks, first: missed.first, listed: missed.listed) {
+            found = nil
+            return nil
+        }
         let job = ForegroundJob.processes(group: group)
         jobRead = jobRead.filter { job.contains($0.key) }
         found = job.lazy.compactMap { pid in self.identify(pid).map { (agent: $0, pid: pid) } }.first
+        missed = found == nil ? (group, missed?.group == group ? missed?.first ?? looks : looks, looks) : nil
         return found
     }
+
+    /// The job in front that no agent was found in: its group, the look it
+    /// was first listed at and the one it was last.
+    @ObservationIgnored private var missed: (group: pid_t, first: Int, listed: Int)?
 
     /// The agent `pid` is, if any.
     private func identify(_ pid: pid_t) -> Agent? {
@@ -564,9 +583,14 @@ final class TerminalSession: Identifiable {
         // The program in front: nil while the shell is at its prompt, when
         // there is no job to look through. Its job's leader need not be the agent.
         let front = program(inFront: group, raw)
+        // Back at the prompt: the next job is a new one, whatever its number.
+        if front == nil { missed = nil }
         let inFront = front != nil ? agentInFront(group) : nil
         let agent = inFront?.agent
-        if agent != self.agent { self.agent = agent }
+        if agent != self.agent {
+            self.agent = agent
+            hostView?.setResizeThrottle(milliseconds: ResizePace.throttle(for: agent))
+        }
         let running = agent == nil ? front.flatMap { foregroundProcess($0, raw) } : nil
         if running != process { process = running }
         looks += 1
@@ -747,7 +771,9 @@ final class TerminalSession: Identifiable {
     /// again (nil), by pressing the keys a person would: each key is chosen
     /// from what the screen shows then. Nothing is pressed while the agent
     /// has a question up, where the same keys would answer it, or when the
-    /// screen is not what the keys are meant for.
+    /// screen is not what the keys are meant for. The question is looked
+    /// for before each key, on the screen as it is then: one can come up
+    /// in the middle of a walk, which takes seconds.
     func show(_ subAgent: SubAgent?) {
         walk?.cancel()
         guard let agent, agentStatus != .waiting else { return }
@@ -767,8 +793,8 @@ final class TerminalSession: Identifiable {
         walk = Task { [weak self] in
             var last: String?
             for _ in 0 ..< ((self?.subAgents.count ?? 0) + 2) {
-                guard let self, !Task.isCancelled, let raw = self.rawSurface,
-                      let viewed = CodexThreads.viewed(screen: self.screenText(raw)),
+                guard let self, !Task.isCancelled, let text = self.screenNow(), !self.asks(text),
+                      let viewed = CodexThreads.viewed(screen: text),
                       viewed != target, viewed != last else { return }
                 last = viewed
                 _ = self.state.sendKey(.arrowRight, modifiers: .alt)
@@ -787,23 +813,22 @@ final class TerminalSession: Identifiable {
             for _ in 0 ..< 4 {
                 guard let self, !Task.isCancelled, let text = self.screenNow() else { return }
                 guard OpenCodePicker(screen: text) != nil else { break }
-                await self.press(.escape, wait: 500)
+                guard await self.press(.escape, wait: 500) else { return }
             }
             guard let self, let subAgent, !Task.isCancelled, let text = self.screenNow(),
                   OpenCodePicker(screen: text) == nil else { return }
-            await self.press(.x, .ctrl, wait: 150)
-            await self.press(.arrowDown, wait: 400)
+            guard await self.press(.x, .ctrl, wait: 150), await self.press(.arrowDown, wait: 400) else { return }
             for _ in 0 ..< 6 {
                 guard !Task.isCancelled, let text = self.screenNow(), let picker = OpenCodePicker(screen: text) else { return }
                 switch picker.tab {
-                case .other: await self.press(.arrowLeft)
-                case .subAgents(active: false): await self.press(.a, .ctrl)
+                case .other: guard await self.press(.arrowLeft) else { return }
+                case .subAgents(active: false): guard await self.press(.a, .ctrl) else { return }
                 case .subAgents(active: true):
                     guard let row = picker.index(of: subAgent, among: self.subAgents) else {
                         await self.press(.escape)
                         return
                     }
-                    for _ in 0 ..< row { await self.press(.arrowDown, wait: 120) }
+                    for _ in 0 ..< row { guard await self.press(.arrowDown, wait: 120) else { return } }
                     await self.press(.enter)
                     return
                 }
@@ -815,9 +840,21 @@ final class TerminalSession: Identifiable {
         rawSurface.map(screenText)
     }
 
-    private func press(_ key: TerminalKey, _ modifiers: TerminalInputModifiers = [], wait: Int = 300) async {
+    /// Whether its agent has a question up on `screen`, read as the timer
+    /// reads it, but now: its own reading is up to a look old.
+    private func asks(_ screen: String) -> Bool {
+        AgentScreen.status(title: state.title, recent: AgentScreen.recent(screen)) == .waiting
+    }
+
+    /// Presses a key of a walk and waits for the screen to follow; false,
+    /// and nothing pressed, when the agent has a question up by then, or
+    /// the walk was called off.
+    @discardableResult
+    private func press(_ key: TerminalKey, _ modifiers: TerminalInputModifiers = [], wait: Int = 300) async -> Bool {
+        guard !Task.isCancelled, let text = screenNow(), !asks(text) else { return false }
         _ = state.sendKey(key, modifiers: modifiers)
         try? await Task.sleep(for: .milliseconds(wait))
+        return true
     }
 
     /// Claude Code: the list it draws under its prompt, walked with the
@@ -830,8 +867,8 @@ final class TerminalSession: Identifiable {
             var outside = 0
             var others: Set<Int> = []
             for _ in 0 ..< 64 {
-                guard let self, !Task.isCancelled, let raw = self.rawSurface,
-                      let panel = SubAgentPanel(screen: self.screenText(raw))
+                guard let self, !Task.isCancelled, let text = self.screenNow(), !self.asks(text),
+                      let panel = SubAgentPanel(screen: text)
                 else { return }
                 var target = 0
                 if let subAgent {
@@ -992,6 +1029,47 @@ final class TerminalSession: Identifiable {
     /// else where it started.
     var cwd: String {
         reportedFolder ?? shellFolder ?? state.configuration.workingDirectory ?? NSHomeDirectory()
+    }
+}
+
+/// How often the job in a terminal's foreground is listed to look for an
+/// agent in it, once none was found there. Listing a job's processes has
+/// the kernel go through every process there is, and a program that is no
+/// agent had it done at every look, for as long as it ran.
+///
+/// At every look for its first ten seconds: an agent started by another
+/// program (`npx`, a wrapper script) joins the job a moment after it. Then
+/// every five: one started later in the same job, from inside an editor or
+/// a multiplexer say, is known that much later.
+enum JobPace {
+    static let eagerLooks = 20
+    static let between = 10
+
+    /// Whether the job is listed at `look`. `first`: the look it was first
+    /// listed at with no agent in it. `listed`: the last.
+    static func isDue(look: Int, first: Int, listed: Int) -> Bool {
+        look - first < eagerLooks || look - listed >= between
+    }
+}
+
+/// How fast a terminal follows its view's size while that is dragged
+/// (`TerminalView.setResizeThrottle`). Each new size is a signal to the
+/// program in it. A shell and an agent that adds to its transcript are
+/// sized at every step: held back, they jump. An agent that draws its whole
+/// screen again at each size gets more of them in a drag than it can draw,
+/// so its sizes come no closer than `repainting` milliseconds apart, the
+/// first at once and the last always. The figure is the terminal package's
+/// own for such agents.
+enum ResizePace {
+    static let repainting: Double = 96
+
+    /// The agents that draw their whole screen again when its size changes.
+    private static let repaints: Set<Agent> = [.claudeCode, .openCode, .geminiCLI, .qwenCode, .crush]
+
+    /// The least time between two sizes for a terminal running `agent`, in
+    /// milliseconds: 0 for none.
+    static func throttle(for agent: Agent?) -> Double {
+        agent.map(repaints.contains) == true ? repainting : 0
     }
 }
 
@@ -1776,6 +1854,9 @@ final class WindowState: Identifiable {
     /// Whether Command is being held in this window: the spaces then show
     /// the number that goes with it. Not saved.
     var shortcutHints = false
+    /// Whether the window can be watched (`Sight`): what looks again every
+    /// few seconds for a reader waits while it cannot. Set by the app.
+    @ObservationIgnored let sight = Sight()
     /// The window's theme, for its chrome and its terminals alike.
     var palette: Palette {
         didSet {

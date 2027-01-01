@@ -41,10 +41,77 @@ repository names.
   empty, `localhost`, or this Mac's name (`ViewerLink.isThisMac`), which
   `ls --hyperlink` writes as `file://name.local/…`. Never look for a file
   on any other host.
+- **A kind that is read by its type can still be acted on by its app.**
+  `Opening` went by four broad types (text, pictures, films, documents),
+  and under them are a web archive, which Safari draws as the site it
+  names, a calendar file, a contact card, a provisioning profile, a Java
+  Web Start file and a playlist. Name such kinds to be shown
+  (`Opening.acted`), and check a new broad type for what else it covers.
+- **A link's words are not where it leads.** A program names both for an
+  OSC 8 link, and only the words are on the screen. Open for it what a
+  link in a page opens, the viewer's files, and show anything else in
+  Finder (`TerminalSession.openFile` with `named`); show the address
+  itself where the person can read it (`LinkTarget`), with nothing in it
+  hidden (`visibleClipboardText`).
+- **A repository's config is someone else's too.** Git can run what it
+  names without being asked to: a remote's `uploadpack` when an object is
+  missing, and any setting of a folder laid out as a bare repository with
+  no `.git` to announce it. Run git through `Git.run` and nothing else:
+  it fetches nothing, takes no bare folder, and turns off the settings
+  that run programs. A new kind of read gets a test that a marker command
+  in the repository's config did not run (`GitInAFolderNotTrusted`).
+- **Read what an agent or a repository names as a file of a known size**
+  (`regularFile`, `fileStart`), wherever it is read. `FileText` did; a
+  dozen other readers opened the path as it came, and a pipe under that
+  name makes a read wait for good.
+- **Check all of what will be typed, not how it starts.** A saved resume
+  command was checked for its launcher and typed whole, so the state file
+  could carry a prompt or any option after the agent's name. Parse the
+  rest against the list of what the app writes and take nothing else
+  (`AgentResume.isSound`). And hold every word that is run to the same
+  rule, with every option given its value: the first word had to be a name
+  or a whole path while the script an interpreter runs did not, and an
+  option left without its value took the next word for it.
+- **A login can be an option's value.** Variables were kept out of the
+  state file by their names; `--mcp-config` with headers written in place,
+  or an address with a password, was saved and typed back on screen. Leave
+  out a value that reads as one (`AgentResume.holdsSecret`), and write
+  the file for its owner alone (`AppSnapshot.write`).
+- **Before pressing a key for the person, read the screen again.** The
+  keys that walk to a sub-agent would answer a permission question that
+  came up after the walk began. Each key is pressed only if the screen
+  has no question on it then (`TerminalSession.show`).
+- **Show the end of what will run as well as its start.** The paste sheet
+  showed a long paste's first 4,000 characters; the command can be the
+  last line. It shows both ends and counts what is between
+  (`visibleClipboardText`).
 - **Compare files by where they really are.** `/tmp` is `/private/tmp`.
   Resolve both paths with `resolvingSymlinksInPath` (`Space.viewer(showing:)`).
   It resolves only a path that exists, so a test of it needs a real file
   (`aFileOpenElsewhereIsShownThere`).
+
+## Builds, releases and updates
+
+- **A condition on the ref is not one on the event.** The job that signs
+  asked for a tag (`github.ref_type`), which a run started by hand from a
+  tag also has. Ask for the event (`github.event_name == 'push'`). And
+  `github.actor` is who started the first run: one started again by
+  someone else keeps it, so ask `github.triggering_actor` as well.
+- **A default can undo a requirement.** With `SURequireSignedFeed`,
+  Sparkle still takes an unsigned feed after twenty days of failures
+  unless `SUSignedFeedFailureExpirationInterval` is 0, and reads the
+  feed's address from the app's defaults before `Info.plist`. Read what a
+  dependency does when the strict path fails.
+- **A script that can sign does not sign unless told to.** A trial run of
+  `scripts/release.sh` left a signed feed and zip of an unreleased commit
+  on disk, which every installed copy would have taken as an update.
+- **Name an action by its commit**, with its release in a comment. A tag
+  can be moved, and the code it then names runs with the job's secrets.
+- **Do not let a search pick the compiler.** `scripts/xcode.sh` took the
+  first bundle Spotlight called Xcode, wherever it was. Look in
+  `/Applications` first and check Apple's signature on the tools.
+- **A new digest for the same version is an error, not a bump.** The tap
+  wrote whatever digest the latest release had into the cask.
 
 ## Text read from files
 

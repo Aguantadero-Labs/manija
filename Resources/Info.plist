@@ -29,7 +29,10 @@
          thing that says an update is ours: its private half is in the
          maintainer's keychain and in a GitHub environment's secrets
          (docs/releasing.md). An update is checked against it before it is
-         unpacked, and so is the feed.
+         unpacked, and so is the feed: a feed the key did not sign is never
+         taken, however long it has failed (Sparkle's own rule takes one after
+         twenty days, so that an app whose key was lost can still be updated;
+         the interval of 0 turns that off).
          scripts/build-app.sh takes these out of the development app. -->
     <key>SUFeedURL</key>
     <string>https://github.com/Aguantadero-Labs/manija/releases/latest/download/appcast.xml</string>
@@ -39,6 +42,8 @@
     <true/>
     <key>SURequireSignedFeed</key>
     <true/>
+    <key>SUSignedFeedFailureExpirationInterval</key>
+    <integer>0</integer>
     <key>NSAppleEventsUsageDescription</key>
     <string>Programs running in Manija's terminals can use AppleScript to control other apps.</string>
     <!-- macOS asks on Manija's behalf when a program in one of its terminals

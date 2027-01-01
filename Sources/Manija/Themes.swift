@@ -259,6 +259,15 @@ extension Palette {
         return another(like: palette, avoiding: used, using: &generator)
     }
 
+    /// How much of what has scrolled off each terminal keeps, in bytes,
+    /// its screen included. Ghostty's own is 10 MB, for every terminal
+    /// that has filled it. What this saves was not measured (docs/gaps.md).
+    static let scrollbackBytes = 4 << 20
+    /// The most a terminal keeps of the pictures programs draw in it
+    /// (Kitty's protocol), in bytes, for each of its two screens.
+    /// Ghostty's own is 320 MB, which any program can fill.
+    static let pictureBytes = 32 << 20
+
     /// A libghostty app in this theme. Each window has its own, since a
     /// terminal takes its colors from its app.
     @MainActor func makeTerminalController() -> TerminalController {
@@ -272,6 +281,8 @@ extension Palette {
                 // reading it is refused (`confirmClipboard`).
                 b.withCustom("clipboard-write", "ask")
                 b.withCustom("clipboard-read", "ask")
+                b.withCustom("scrollback-limit", String(Self.scrollbackBytes))
+                b.withCustom("image-storage-limit", String(Self.pictureBytes))
             }
         }
     }

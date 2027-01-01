@@ -38,10 +38,20 @@ func confirmClipboard(_ request: TerminalClipboardConfirmationRequest, on window
 
 /// `text` as it is shown before it is pasted or copied: control characters
 /// drawn as their pictures (␛, ␍) and invisible ones by their code (⟨U+202E⟩)
-/// so none hides, and a long text cut short.
+/// so none hides. Of a long text, its start and its end, with how much was
+/// left out between them: the end is what runs last, and after a screenful
+/// of harmless lines it is where a command would be put to go unread.
 func visibleClipboardText(_ text: String, limit: Int = 4000) -> String {
+    let scalars = text.unicodeScalars
+    let count = scalars.count
+    guard count > limit else { return visible(scalars) }
+    let start = limit / 2
+    return visible(scalars.prefix(start)) + "\n… \(count - limit) more characters …\n" + visible(scalars.suffix(limit - start))
+}
+
+private func visible<Scalars: Sequence>(_ scalars: Scalars) -> String where Scalars.Element == Unicode.Scalar {
     var shown = String.UnicodeScalarView()
-    for scalar in text.unicodeScalars.prefix(limit) {
+    for scalar in scalars {
         switch scalar.value {
         case 0x09, 0x0A: shown.append(scalar)
         case 0x00 ... 0x1F: shown.append(Unicode.Scalar(0x2400 + scalar.value) ?? "\u{FFFD}")
@@ -55,8 +65,7 @@ func visibleClipboardText(_ text: String, limit: Int = 4000) -> String {
             }
         }
     }
-    let rest = text.unicodeScalars.count - limit
-    return String(shown) + (rest > 0 ? "\n… and \(rest) more characters" : "")
+    return String(shown)
 }
 
 /// Characters that draw as nothing, or reorder what is around them, so the

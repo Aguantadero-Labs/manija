@@ -14,7 +14,20 @@ struct RootView: View {
             }
             .environment(\.theme, ThemeColors(palette: store.palette))
             .environment(\.openTerminal, TerminalOpener(window: store))
+            .environment(\.sight, store.sight)
             .preferredColorScheme(store.palette.isDark ? .dark : .light)
+    }
+}
+
+private struct SightKey: EnvironmentKey {
+    static let defaultValue: Sight? = nil
+}
+
+extension EnvironmentValues {
+    /// Whether the window a view is in can be watched (`Sight`).
+    var sight: Sight? {
+        get { self[SightKey.self] }
+        set { self[SightKey.self] = newValue }
     }
 }
 
@@ -272,7 +285,7 @@ struct Sidebar: View {
                             space: space,
                             window: store,
                             // ⌘1 to ⌘9 go to the first nine.
-                            shortcut: store.shortcutHints ? store.spaces.firstIndex { $0.id == space.id }.flatMap { $0 < 9 ? $0 + 1 : nil } : nil,
+                            number: store.spaces.firstIndex { $0.id == space.id }.flatMap { $0 < 9 ? $0 + 1 : nil },
                             active: space.id == store.activeSpaceID,
                             select: { store.select(space.id) },
                             close: { store.askToCloseSpace(space.id) }
@@ -291,14 +304,12 @@ struct Sidebar: View {
                             ForEach(panes) { pane in
                                 let row = TreeRow(
                                     pane: pane,
+                                    space: space,
+                                    window: store,
                                     place: panes.count == 1 ? .alone : pane.id == panes.first?.id ? .first : pane.id == panes.last?.id ? .last : .middle,
-                                    active: current && pane.id == tab.focusedID,
-                                    select: {
-                                        space.select(pane.id)
-                                        store.select(space.id)
-                                    },
-                                    close: { space.askToClose(pane.id) }
+                                    active: current && pane.id == tab.focusedID
                                 )
+                                .equatable()
                                 .onDrop(of: [DragItem.terminal], delegate: SpaceDrop(
                                     target: space.id, store: store, dragging: dragging, arriving: $arriving,
                                     terminal: $draggingTerminal, terminalTarget: $terminalTarget, row: tab.id
@@ -529,8 +540,8 @@ struct SpaceRow: View {
     @Bindable var space: Space
     /// The window it is in.
     let window: WindowState
-    /// The number that selects it with Command, while Command is held.
-    let shortcut: Int?
+    /// The number that selects it with Command, if it is one of the first nine.
+    let number: Int?
     let active: Bool
     let select: () -> Void
     let close: () -> Void
@@ -586,7 +597,10 @@ struct SpaceRow: View {
                     .truncationMode(.tail)
             }
             Spacer(minLength: 0)
-            if let shortcut {
+            // Shown while Command is held. Read here and not by the list:
+            // the key going down then draws these rows, not every row of
+            // every space with them.
+            if let shortcut = window.shortcutHints ? number : nil {
                 Text("⌘\(shortcut)")
                     .font(.system(size: 11, weight: .semibold).monospacedDigit())
                     .foregroundStyle(theme.accent)
@@ -646,18 +660,36 @@ private struct MoveSpaceMenu: View {
 /// A terminal under its space. A tab's only terminal is a plain row. A split
 /// tab's first terminal carries the split icon, and the rest hang from it by
 /// a tree line.
-struct TreeRow: View {
+///
+/// It is given what it acts on, not what to do: two rows of the same pane in
+/// the same place are then the same row, and the list drawn again (a tab
+/// chosen, a space added) leaves it alone. A row holding closures is never
+/// the same as the one before it.
+struct TreeRow: View, Equatable {
     @Environment(\.theme) private var theme
     enum Place { case alone, first, middle, last }
 
     /// A terminal, or a file in the viewer.
     let pane: Pane
+    /// The space it is in, and that space's window.
+    let space: Space
+    let window: WindowState
     /// Its place among its tab's terminals and files.
     let place: Place
     let active: Bool
-    let select: () -> Void
-    let close: () -> Void
     @State private var hovered = false
+
+    nonisolated static func == (a: TreeRow, b: TreeRow) -> Bool {
+        a.pane.terminal === b.pane.terminal && a.pane.viewer === b.pane.viewer && a.space === b.space
+            && a.window === b.window && a.place == b.place && a.active == b.active
+    }
+
+    private func select() {
+        space.select(pane.id)
+        window.select(space.id)
+    }
+
+    private func close() { space.askToClose(pane.id) }
 
     var body: some View {
         HStack(spacing: 9) {
@@ -723,6 +755,13 @@ struct TreeRow: View {
 struct WorkArea: View {
     @Environment(\.theme) private var theme
     let store: WindowState
+    /// The room for the panes once it has stopped changing: what the ones
+    /// out of view are laid out in.
+    @State private var settled: CGSize?
+
+    /// How long the room is the same before the panes out of view take its
+    /// size, in milliseconds.
+    static let settling = 200
 
     var body: some View {
         VStack(spacing: 0) {
@@ -752,13 +791,19 @@ struct WorkArea: View {
             // a split moves a terminal without rebuilding its view.
             GeometryReader { geometry in
                 let area = CGRect(origin: .zero, size: geometry.size)
+                // A window dragged by its edge changes size at every frame,
+                // and a terminal given a new size lays its whole scrollback
+                // out again. The tab in front has to; the rest, which
+                // nobody sees, wait for the size the drag ends at.
+                let rest = CGRect(origin: .zero, size: settled ?? geometry.size)
                 ZStack(alignment: .topLeading) {
                     // One list of every terminal and file open in the
                     // viewer, by its own id alone: one moved to another
                     // space is still the same view.
                     let placed = store.spaces.flatMap { space in
                         space.tabs.flatMap { tab in
-                            tab.root.frames(in: area, gap: Theme.workPadding, shares: tab.shares)
+                            let shown = space.id == store.activeSpaceID && tab.id == space.activeTabID
+                            return tab.root.frames(in: shown ? area : rest, gap: Theme.workPadding, shares: tab.shares)
                                 .map { (space: space, tab: tab, spot: $0) }
                         }
                     }
@@ -771,11 +816,12 @@ struct WorkArea: View {
                             case let .terminal(terminal):
                                 TerminalPane(
                                     terminal: terminal,
+                                    space: space,
                                     shown: shown,
                                     focused: shared && active,
-                                    active: active,
-                                    close: { space.askToClose(terminal.id) }
+                                    active: active
                                 )
+                                .equatable()
                             case let .viewer(viewer):
                                 ViewerPane(
                                     viewer: viewer,
@@ -800,9 +846,44 @@ struct WorkArea: View {
                         EmptyState(store: store)
                     }
                 }
+                .task(id: geometry.size) {
+                    guard settled != geometry.size else { return }
+                    guard (try? await Task.sleep(for: .milliseconds(Self.settling))) != nil else { return }
+                    settled = geometry.size
+                }
             }
             .padding(Theme.workPadding)
         }
+    }
+}
+
+/// How long something has been running. It counts the seconds for its
+/// first two minutes, where they say that it has just started and is
+/// moving; from then on it says the minutes and is drawn once a minute. A
+/// row counting seconds has its window drawn every second for as long as
+/// the work runs, which for an agent's is hours.
+struct RunningTime: View {
+    let since: Date
+
+    /// How long the seconds are counted, in seconds.
+    static let counted: TimeInterval = 120
+
+    var body: some View {
+        TimelineView(.periodic(from: since, by: 60)) { time in
+            if time.date.timeIntervalSince(since) < Self.counted - 0.5 {
+                Text(since, style: .timer)
+            } else {
+                Text(Self.minutes(from: since, to: time.date))
+            }
+        }
+    }
+
+    /// "12m", "1h 05m": the whole minutes between two times.
+    static func minutes(from start: Date, to now: Date) -> String {
+        // Half a second on: a time said to be a whole minute after the
+        // start can come out a hair under it.
+        let minutes = max(0, Int((now.timeIntervalSince(start) + 0.5) / 60))
+        return minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h \(String(format: "%02d", minutes % 60))m"
     }
 }
 
@@ -861,10 +942,11 @@ struct TabBar: View {
                                 TabItem(
                                     terminal: tab.focused,
                                     viewer: tab.focusedViewer,
-                                    active: tab.id == space.activeTabID,
-                                    select: { space.selectTab(tab.id) },
-                                    close: { space.askToCloseTab(tab.id) }
+                                    space: space,
+                                    tab: tab.id,
+                                    active: tab.id == space.activeTabID
                                 )
+                                .equatable()
                                 .opacity(store.draggingTab == tab.id ? 0.6 : 1)
                                 .onHover { store.onTabHover?($0) }
                                 .background(GeometryReader { item in
@@ -983,15 +1065,24 @@ struct TabArrow: View {
     }
 }
 
-struct TabItem: View {
+/// One tab of the bar. Given its space and its tab, not what to do with
+/// them, so that the same tab is the same view (`TreeRow`).
+struct TabItem: View, Equatable {
     @Environment(\.theme) private var theme
     let terminal: TerminalSession?
     /// The file that has its tab's keyboard, when no terminal has.
     var viewer: FileViewer?
+    let space: Space
+    let tab: Tab.ID
     let active: Bool
-    let select: () -> Void
-    let close: () -> Void
     @State private var hovered = false
+
+    nonisolated static func == (a: TabItem, b: TabItem) -> Bool {
+        a.terminal === b.terminal && a.viewer === b.viewer && a.space === b.space && a.tab == b.tab && a.active == b.active
+    }
+
+    private func select() { space.selectTab(tab) }
+    private func close() { space.askToCloseTab(tab) }
 
     var body: some View {
         HStack(spacing: 7) {
@@ -1029,22 +1120,33 @@ struct TabItem: View {
 }
 
 /// A terminal framed as Herdr frames a pane: a rounded card with a header.
-struct TerminalPane: View {
+///
+/// Every terminal of the window is one of these, drawn or not, and the list
+/// of them is made again at every tab chosen and every split moved. Given
+/// its space and not what to do in it, one that has not changed is the same
+/// view, and neither it nor the terminal under it is looked at again.
+struct TerminalPane: View, Equatable {
     @Environment(\.theme) private var theme
     let terminal: TerminalSession
+    /// The space it is in.
+    let space: Space
     let shown: Bool
     /// One of several in its tab, and the one with the keyboard.
     let focused: Bool
     /// The one its tab gives the keyboard to.
     let active: Bool
-    let close: () -> Void
+
+    nonisolated static func == (a: TerminalPane, b: TerminalPane) -> Bool {
+        a.terminal === b.terminal && a.space === b.space && a.shown == b.shown && a.focused == b.focused && a.active == b.active
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            PaneHeader(terminal: terminal, close: close)
+            PaneHeader(terminal: terminal, close: { space.askToClose(terminal.id) })
             theme.border.frame(height: 1)
             TerminalSurfaceView(context: terminal.state)
                 .overlay { WrappedLinkLines(links: terminal.links) }
+                .overlay { LinkTarget(links: terminal.links) }
                 .overlay(alignment: .topTrailing) {
                     if terminal.find.shown { FindBar(find: terminal.find).padding(8) }
                 }
@@ -1136,6 +1238,9 @@ struct RightPanel: View {
 
     var body: some View {
         let terminals = store.spaces.flatMap(\.terminals)
+        // Counted once: the bar is laid out five times to see which fits.
+        let agents = terminals.filter { $0.agent != nil }.count
+        let processes = terminals.filter { $0.process != nil }.count
         VStack(spacing: 0) {
             // Every tab with its name when they fit; narrower, the tabs give
             // up their names from the right (Git first), down to icons alone.
@@ -1146,8 +1251,7 @@ struct RightPanel: View {
                         ForEach(Array(tabs.enumerated()), id: \.element) { index, tab in
                             PanelTabItem(
                                 tab: tab,
-                                count: tab == .agents ? terminals.filter { $0.agent != nil }.count
-                                    : tab == .processes ? terminals.filter { $0.process != nil }.count : 0,
+                                count: tab == .agents ? agents : tab == .processes ? processes : 0,
                                 active: tab == store.panelTab,
                                 compact: index >= tabs.count - iconsOnly,
                                 select: { store.panelTab = tab }
@@ -1306,7 +1410,7 @@ struct ProcessRow: View {
                         .lineLimit(1)
                     Spacer(minLength: 4)
                     if let started = process.started {
-                        Text(started, style: .timer)
+                        RunningTime(since: started)
                             .font(.system(size: 11.5).monospacedDigit())
                             .foregroundStyle(theme.dim)
                             .lineLimit(1)
@@ -1359,7 +1463,8 @@ struct AgentList: View {
             }
             .map(\.element.terminal.id)
         // One that has just started goes last until the list is sorted again.
-        let place = { (id: TerminalSession.ID) in order.firstIndex(of: id) ?? Int.max }
+        let places = Dictionary(order.enumerated().map { ($0.element, $0.offset) }) { first, _ in first }
+        let place = { (id: TerminalSession.ID) in places[id] ?? Int.max }
         let shown = entries.enumerated()
             .sorted { (place($0.element.terminal.id), $0.offset) < (place($1.element.terminal.id), $1.offset) }
             .map(\.element)
@@ -1559,7 +1664,7 @@ struct SubAgentRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
-            Text(subAgent.started, style: .timer)
+            RunningTime(since: subAgent.started)
                 .font(.system(size: 11).monospacedDigit())
                 .foregroundStyle(theme.dim)
                 .lineLimit(1)
@@ -1602,7 +1707,7 @@ struct BackgroundRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
-            Text(task.started, style: .timer)
+            RunningTime(since: task.started)
                 .font(.system(size: 11).monospacedDigit())
                 .foregroundStyle(theme.dim)
                 .lineLimit(1)

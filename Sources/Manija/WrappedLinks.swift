@@ -26,6 +26,10 @@ final class WrappedLinks {
     /// The link libghostty itself has under the pointer, which it
     /// underlines on that row (`hovers`).
     @ObservationIgnored private var own: String?
+    /// That link's address, shown in the terminal's corner while it is
+    /// under the pointer: a program can put any words on a link it names
+    /// (OSC 8), and a click goes to the address, not to the words.
+    private(set) var target: String?
 
     @ObservationIgnored private let state: TerminalViewState
     @ObservationIgnored private weak var view: TerminalView?
@@ -97,7 +101,11 @@ final class WrappedLinks {
     func hovers(_ link: String?) {
         guard link != own else { return }
         own = link
-        DispatchQueue.main.async { [weak self] in self?.draw() }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if self.target != self.own { self.target = self.own }
+            self.draw()
+        }
     }
 
     /// A press of the mouse's button: true when it is on a path broken
@@ -261,6 +269,43 @@ final class WrappedLinks {
             if text(row, 0 ..< middle + 1, of: columns).count > index { high = middle } else { low = middle + 1 }
         }
         return low
+    }
+}
+
+/// Where the link under the pointer leads, in the terminal's bottom left
+/// corner, as a browser has it: the address itself, whatever the link's
+/// words say, with nothing in it that hides or reorders the rest.
+struct LinkTarget: View {
+    @Environment(\.theme) private var theme
+    let links: WrappedLinks
+
+    /// The most of an address shown: its start, where the site is.
+    static let limit = 300
+
+    /// `address` as it is shown: on one line, control and invisible
+    /// characters by their picture or code (`visibleClipboardText`).
+    static func shown(_ address: String) -> String {
+        let text = visibleClipboardText(String(address.prefix(limit)), limit: limit)
+            .replacingOccurrences(of: "\n", with: "␊").replacingOccurrences(of: "\t", with: "␉")
+        return address.count > limit ? text + "…" : text
+    }
+
+    var body: some View {
+        // Read here, so that only this is drawn again when it changes.
+        if let target = links.target {
+            Text(Self.shown(target))
+                .font(.system(size: 11))
+                .foregroundStyle(theme.muted)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(theme.chrome, in: RoundedRectangle(cornerRadius: 5))
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(theme.border, lineWidth: 1))
+                .padding(6)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .allowsHitTesting(false)
+        }
     }
 }
 

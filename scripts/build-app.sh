@@ -31,7 +31,7 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string dev.manija.app.dev "$APP/Contents/Info.plist"
 plutil -replace CFBundleName -string "Manija Dev" "$APP/Contents/Info.plist"
 plutil -replace CFBundleDisplayName -string "Manija Dev" "$APP/Contents/Info.plist"
-for key in SUFeedURL SUPublicEDKey SUVerifyUpdateBeforeExtraction SURequireSignedFeed; do
+for key in SUFeedURL SUPublicEDKey SUVerifyUpdateBeforeExtraction SURequireSignedFeed SUSignedFeedFailureExpirationInterval; do
     plutil -remove "$key" "$APP/Contents/Info.plist"
 done
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"

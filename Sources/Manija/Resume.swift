@@ -67,7 +67,8 @@ struct ResumeSpec {
     var sessionCommands: Set<String> = []
     /// The session a running process is in, when the agent says so itself:
     /// a file it keeps per process, or one it holds open.
-    var running: (_ pid: pid_t, _ root: String, _ open: [String]) -> String? = { _, _, _ in nil }
+    /// `open`: the files the process holds open, listed only when asked for.
+    var running: (_ pid: pid_t, _ root: String, _ open: () -> [String]) -> String? = { _, _, _ in nil }
     /// Failing that, the sessions it has for a folder touched since a time,
     /// to pick the likeliest from.
     var stored: (_ root: String, _ folder: String, _ since: Date, _ process: Flags, _ environment: [String: String]) -> [StoredSession] = { _, _, _, _, _ in [] }
@@ -81,6 +82,8 @@ struct ResumeSpec {
     /// The file a session is kept in, for the agents that keep one per
     /// session: where its mode, its sub-agents and its outputs are read.
     var file: (_ root: String, _ session: String) -> String? = { _, _ in nil }
+    /// A session goes by its file's path, not by an id.
+    var byPath = false
     /// The words that resume a session: some go before the kept options
     /// (`codex resume <id>`), some after (`claude --resume <id>`).
     var resume: (_ session: String) -> (lead: [String], trail: [String])
@@ -110,7 +113,7 @@ struct ResumeSpec {
             // It writes to `sessions/…/rollout-<time>-<id>.jsonl`. Run with
             // `--no-daemon` it holds that open itself; by default its
             // background server does, and the session is matched instead.
-            running: { _, _, open in open.lazy.compactMap(Stores.codexSession(inRollout:)).first },
+            running: { _, _, open in open().lazy.compactMap(Stores.codexSession(inRollout:)).first },
             stored: { root, folder, since, _, _ in Stores.codex(root: root, folder: folder, since: since) },
             file: Stores.codexRollout(root:id:),
             resume: { (["resume", $0], []) }
@@ -121,13 +124,14 @@ struct ResumeSpec {
             valued: ["--api-key", "--fork", "--name", "-n", "--export", "--mode"],
             batchFlags: ["-p", "--print", "--mode", "--export", "--list-models", "--no-session"],
             otherCommands: ["install", "remove", "update", "list", "auth", "config"],
-            running: { _, _, open in open.first { $0.contains("/sessions/") && $0.hasSuffix(".jsonl") && Stores.header(of: $0)?["type"] as? String == "session" } },
+            running: { _, _, open in open().first { $0.contains("/sessions/") && $0.hasSuffix(".jsonl") && Stores.header(of: $0)?["type"] as? String == "session" } },
             stored: { root, folder, since, process, environment in
                 let sessions = process.value("--session-dir") ?? environment["PI_CODING_AGENT_SESSION_DIR"] ?? root + "/sessions"
                 return Stores.pi(sessions: sessions, folder: folder, since: since)
             },
             file: { _, session in session.hasPrefix("/") ? session : nil },
             // By path: an id is only looked up in the folder it is run from.
+            byPath: true,
             resume: { ([], ["--session", $0]) }
         ),
         .openCode: ResumeSpec(
@@ -152,7 +156,7 @@ struct ResumeSpec {
                 "install-shell-integration", "uninstall-shell-integration",
             ],
             // A chat is `chats/<workspace>/<id>/store.db`, open while in use.
-            running: { _, _, open in open.lazy.compactMap(Stores.cursorChat(inStore:)).first },
+            running: { _, _, open in open().lazy.compactMap(Stores.cursorChat(inStore:)).first },
             stored: { root, _, since, _, _ in Stores.cursor(chats: root + "/chats", since: since) },
             resume: { ([], ["--resume", $0]) }
         ),
@@ -233,7 +237,16 @@ extension AgentResume {
     /// A session id as the agents write them: a UUID, or at least nothing
     /// that could be read as anything else.
     static func sessionID(_ value: String) -> String? {
-        value.range(of: #"^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$"#, options: .regularExpression) != nil ? value : nil
+        matches(sessionShape, value) ? value : nil
+    }
+
+    /// Made once: an id is checked for every agent at every read of its files.
+    private static let sessionShape = try! NSRegularExpression(pattern: #"^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$"#)
+    private static let variableName = try! NSRegularExpression(pattern: #"^[A-Za-z_][A-Za-z0-9_]*$"#)
+    private static let bareWord = try! NSRegularExpression(pattern: #"^[A-Za-z0-9_@%+:,./-][A-Za-z0-9_@%+=:,./-]*$"#)
+
+    private static func matches(_ shape: NSRegularExpression, _ text: String) -> Bool {
+        shape.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
 
     /// An id, or the path of a session file that exists.
@@ -289,7 +302,7 @@ extension AgentResume {
             let named = command.map(spec.sessionCommands.contains) == true
                 ? flags.positionals[safe: 1]
                 : spec.sessionFlags.lazy.compactMap { flags.value($0) }.first
-            known = (spec.running(pid, root, ProcessFiles.open(by: pid)) ?? named).flatMap(AgentResume.sessionName)
+            known = (spec.running(pid, root) { ProcessFiles.open(by: pid) } ?? named).flatMap(AgentResume.sessionName)
         }
 
         /// What tells this session from every other: two accounts can hold
@@ -298,9 +311,13 @@ extension AgentResume {
 
         func record(_ session: String) -> AgentResume {
             let words = spec.resume(session)
-            let (environment, secrets, unset) = AgentResume.accountEnvironment(environment, for: config)
+            var (environment, secrets, unset) = AgentResume.accountEnvironment(environment, for: config)
+            // An option whose value holds a login is left out as a
+            // credential in the environment is: named, never saved or typed.
+            let (kept, withheld) = AgentResume.withoutSecrets(flags.groups)
+            secrets += withheld
             return AgentResume(
-                agent: agent.name, command: launcher + words.lead + flags.kept + words.trail,
+                agent: agent.name, command: launcher + words.lead + kept + words.trail,
                 environment: environment, folder: folder,
                 secrets: secrets.isEmpty ? nil : secrets, unset: unset.isEmpty ? nil : unset
             )
@@ -357,20 +374,124 @@ extension AgentResume {
     /// no code of their own, or a package runner (`node …/npx
     /// @openai/codex`). `sh -c …`, `node evil.js claude`, `node -e …` and a
     /// `NODE_OPTIONS` of their own are not.
+    ///
+    /// What follows it is what a record is made of (`Reading.record`) and
+    /// nothing else: the words that resume a session, and options from the
+    /// agent's own list of those passed again, each with its values. A
+    /// prompt, an option not on the list or a second command is not: the
+    /// agent would act on it the moment it is typed.
     var isSound: Bool {
-        guard let known = Agent.named(agent), let config = AgentConfig.all[known], let first = command.first else { return false }
+        guard let known = Agent.named(agent), let config = AgentConfig.all[known], let spec = ResumeSpec.all[known],
+              let first = command.first else { return false }
         guard environment.keys.allSatisfy({ config.isSetting($0) && !AgentConfig.isCredential($0) }),
               (unset ?? []).allSatisfy({ $0 == config.accountVariable }) else { return false }
-        if Agent.agent(at: first) == known { return true }
-        // An interpreter, with or without its version in its name ("node22").
-        guard Self.interpreters.contains(String(Self.stem(first).prefix { !$0.isNumber })),
-              let script = command.indices.dropFirst().prefix(3).first(where: { Agent.agent(at: command[$0]) == known })
-        else { return false }
-        return command[1 ..< script].allSatisfy { word in
-            Self.packageRunners.contains(Self.stem(word))
-                || word.hasPrefix("--") && !Self.loadsCode(String(word.prefix { $0 != "=" }))
+        // By name, for the shell to find, or by its whole path: one
+        // relative to the folder is whatever that folder holds. And `env`,
+        // which sets the variables, takes a first word with `=` in it for
+        // one more of them, and the word after it for the command.
+        guard !first.contains("/") || first.hasPrefix("/"), !first.contains("=") else { return false }
+        var launcher = 1
+        if Agent.agent(at: first) != known {
+            // An interpreter, with or without its version in its name ("node22").
+            guard Self.interpreters.contains(String(Self.stem(first).prefix { !$0.isNumber })),
+                  let script = command.indices.dropFirst().prefix(3).first(where: { Agent.agent(at: command[$0]) == known }),
+                  command[1 ..< script].allSatisfy({ word in
+                      Self.packageRunners.contains(Self.stem(word))
+                          || word.hasPrefix("--") && !Self.loadsCode(String(word.prefix { $0 != "=" }))
+                  })
+            else { return false }
+            // What the interpreter runs, the runner or the script, by its
+            // whole path: a name alone is a file of the folder to it.
+            guard command[1 ... script].first(where: { !$0.hasPrefix("--") })?.hasPrefix("/") == true else { return false }
+            launcher = script + 1
         }
+        return Self.isResume(Array(command[launcher...]), of: spec)
     }
+
+    /// Whether `words` are what follows the launcher in a record: the
+    /// words that resume a session before or after, and between them
+    /// options the agent has passed again, whole.
+    private static func isResume(_ words: [String], of spec: ResumeSpec) -> Bool {
+        // Where the session goes, from the words made for a stand-in.
+        let mark = "\u{0}"
+        let shape = spec.resume(mark)
+        guard words.count >= shape.lead.count + shape.trail.count else { return false }
+        let lead = Array(words.prefix(shape.lead.count)), trail = Array(words.suffix(shape.trail.count))
+        for (said, wanted) in zip(lead + trail, shape.lead + shape.trail) {
+            guard wanted == mark ? sessionID(said) != nil || spec.byPath && isSessionFile(said) : said == wanted else { return false }
+        }
+        let options = Array(words[shape.lead.count ..< words.count - shape.trail.count])
+        let read = Flags.parse(options, keeping: spec.flags)
+        // Each with its value: one left without would take the word after
+        // it for one, and what was the session would be read as a prompt.
+        let whole = read.groups.allSatisfy { group in group.first.map { spec.flags[$0] != .one } ?? true || group.count == 2 }
+        return read.kept == options && read.positionals.isEmpty && whole
+    }
+
+    /// Whether it reads as a session's file, for an agent that goes by its
+    /// path: a whole path with nothing in it to step out of a folder.
+    private static func isSessionFile(_ path: String) -> Bool {
+        path.hasPrefix("/") && path.hasSuffix(".jsonl") && !path.contains("/../") && !path.unicodeScalars.contains { $0.value < 32 }
+    }
+
+    /// The options passed again without those whose value holds a login,
+    /// and the names of those left out.
+    static func withoutSecrets(_ groups: [[String]]) -> (kept: [String], withheld: [String]) {
+        var kept: [String] = []
+        var withheld: [String] = []
+        for group in groups {
+            guard let option = group.first else { continue }
+            let name = String(option.prefix { $0 != "=" })
+            let values = option.count > name.count ? [String(option.dropFirst(name.count + 1))] + group.dropFirst() : Array(group.dropFirst())
+            if values.contains(where: holdsSecret) {
+                if !withheld.contains(name) { withheld.append(name) }
+            } else {
+                kept += group
+            }
+        }
+        return (kept, withheld)
+    }
+
+    /// Whether an option's value reads as holding a login: a key or token
+    /// by its shape, an address with a password in it, a setting written
+    /// in place whose name says so (`--settings '{"env": …}'`, `-c
+    /// model_providers.x.api_key=…`), or headers given in place
+    /// (`--mcp-config '{… "headers": …}'`). A guess, on the side of leaving
+    /// out: the option is then typed again by hand. A file named by its
+    /// path is never read, whatever it holds.
+    static func holdsSecret(_ value: String) -> Bool {
+        if secretShapes.contains(where: { matches($0, value) }) { return true }
+        // Written in place: JSON, or `name=value`.
+        let trimmed = value.trimmingCharacters(in: .whitespaces)
+        if trimmed.hasPrefix("{") || trimmed.hasPrefix("[") { return secretNames.contains { matches($0, value) } }
+        if let equals = value.firstIndex(of: "="), !value.hasPrefix("/") {
+            let name = value[..<equals].replacingOccurrences(of: ".", with: "_").replacingOccurrences(of: "-", with: "_")
+            return AgentConfig.isCredential(name)
+        }
+        return false
+    }
+
+    /// Keys and tokens as the services that give them write them, a
+    /// `Bearer` or `Basic` login, a signed token, and an address that
+    /// carries a password. Each is looked for in one pass over the value,
+    /// however long: a signed token only from the start of its word, and
+    /// an address from the end of its scheme, since a shape that can start
+    /// anywhere in a long word and runs to its end is gone over once for
+    /// every place in it (a hundred kilobytes of hex took minutes).
+    private static let secretShapes = [
+        #"\bsk-[A-Za-z0-9_-]{16,}"#, #"\bgh[pousr]_[A-Za-z0-9]{20,}"#, #"\bgithub_pat_[A-Za-z0-9_]{20,}"#,
+        #"\bxox[abposr]-[A-Za-z0-9-]{10,}"#, #"\bAKIA[0-9A-Z]{16}\b"#, #"\bAIza[0-9A-Za-z_-]{30,}"#,
+        #"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{12,}"#, #"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"#,
+        #"[a-z0-9+.-]://[^/\s:@]+:[^/\s@]+@"#,
+    ].map { try! NSRegularExpression(pattern: $0) }
+
+    /// A name in JSON given in place that ends in a word a login goes by,
+    /// written `api_key`, `API-KEY` or `apiKey`. A prompt that speaks of
+    /// tokens is not one, nor is `max_tokens`.
+    private static let secretNames = [
+        #"(?i)"([a-z0-9]+[_-])*(key|apikey|token|secret|password|passwd|credentials?|authorization|headers?)"\s*:"#,
+        #""[a-z][A-Za-z0-9]*(Key|Token|Secret|Password|Credentials?|Headers?)"\s*:"#,
+    ].map { try! NSRegularExpression(pattern: $0) }
 
     /// What runs a resumable agent's script, by name. All of them are
     /// JavaScript; an agent in Python would add its interpreter here, and
@@ -413,7 +534,7 @@ extension AgentResume {
         let cleared = unset ?? []
         let words = [folder] + command + environment.values
         guard isSound, !words.contains(where: { $0.unicodeScalars.contains(where: \.properties.generalCategory.isControl) }),
-              (environment.keys + cleared).allSatisfy({ $0.range(of: #"^[A-Za-z_][A-Za-z0-9_]*$"#, options: .regularExpression) != nil })
+              (environment.keys + cleared).allSatisfy({ Self.matches(Self.variableName, $0) })
         else { return nil }
         var line = ""
         if folder != shellFolder { line += "cd \(Self.quoted(folder)) && " }
@@ -433,7 +554,7 @@ extension AgentResume {
     /// `\\` and `\!`, which every one of those shells reads as the character
     /// itself.
     static func quoted(_ word: String) -> String {
-        if word.range(of: #"^[A-Za-z0-9_@%+:,./-][A-Za-z0-9_@%+=:,./-]*$"#, options: .regularExpression) != nil { return word }
+        if matches(bareWord, word) { return word }
         var out = "'"
         for character in word {
             switch character {
@@ -466,7 +587,10 @@ private extension Unicode.GeneralCategory {
 struct Flags {
     enum Takes { case nothing, one, many }
 
-    var kept: [String] = []
+    /// The options passed again, each with its values, in the order given.
+    var groups: [[String]] = []
+    /// Those, as the words of a command.
+    var kept: [String] { groups.flatMap { $0 } }
     var positionals: [String] = []
     private var seen: [String: String?] = [:]
 
@@ -487,7 +611,7 @@ struct Flags {
             if let equals = word.firstIndex(of: "="), word.hasPrefix("--") {
                 let name = String(word[..<equals])
                 flags.seen[name] = String(word[word.index(after: equals)...])
-                if keeping[name] != nil { flags.kept.append(word) }
+                if keeping[name] != nil { flags.groups.append([word]) }
                 continue
             }
             // An option's value, when it has one, is the next word.
@@ -497,15 +621,16 @@ struct Flags {
                 if valued.contains(word), next != nil { index += 1 }
                 continue
             }
-            flags.kept.append(word)
+            var group = [word]
             flags.seen[word] = next
             switch takes {
             case .nothing: break
             case .one:
-                if index < arguments.count { flags.kept.append(arguments[index]); index += 1 }
+                if index < arguments.count { group.append(arguments[index]); index += 1 }
             case .many:
-                while index < arguments.count, !arguments[index].hasPrefix("-") { flags.kept.append(arguments[index]); index += 1 }
+                while index < arguments.count, !arguments[index].hasPrefix("-") { group.append(arguments[index]); index += 1 }
             }
+            flags.groups.append(group)
         }
         return flags
     }
@@ -558,7 +683,7 @@ enum Stores {
     /// The first line of a JSON-lines file, when it is an object and short
     /// enough to be a header.
     static func header(of path: String) -> [String: Any]? {
-        guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
+        guard let handle = regularFile(path) else { return nil }
         defer { try? handle.close() }
         let head = (try? handle.read(upToCount: 1 << 20)) ?? Data()
         let line = head.prefix { $0 != UInt8(ascii: "\n") }
@@ -570,7 +695,7 @@ enum Stores {
     /// change under it (nil for a run that is not a conversation in the
     /// terminal), and the folder it is working in.
     static func claudeSession(pid: pid_t, root: String) -> (id: String?, folder: String?)? {
-        guard let data = files.contents(atPath: "\(root)/sessions/\(pid).json"),
+        guard let data = fileStart("\(root)/sessions/\(pid).json", limit: 1 << 20),
               let file = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         // Left by one that ended without removing it, for a process that
         // got its number since: not this one's, whatever it says.

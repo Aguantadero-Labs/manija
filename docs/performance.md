@@ -31,6 +31,15 @@ frame of whatever terminal is in front.
   second, and every row, tab and header that shows it was laid out each
   time. Logic that has to see every change, such as the agent's status or
   the quit warning, reads the raw title.
+- **Make a row comparable when its parent is drawn again for reasons that
+  are not the row's.** A change of tab, of focus, or Command held draws
+  the sidebar and the work area again, and with them a row and a pane for
+  every terminal. Give the row what it shows as plain values, make it
+  `Equatable` and use `.equatable()` (`TreeRow`, `TabItem`,
+  `TerminalPane`): SwiftUI then skips the ones that compare equal. A
+  closure never compares equal, so the row builds its own from what it was
+  given. Whatever the row shows has to be in the comparison, or it stays
+  on screen as it was. Not timed (gaps.md).
 
 ### Timers and things that change together
 
@@ -47,6 +56,17 @@ frame of whatever terminal is in front.
   look again every 20 seconds while another app is in front, and at once
   when Manija comes back. A new periodic look should wait the same way
   rather than on a timer of its own.
+- **Do not look for a reader who is not there.** Give `Refresh.pause` the
+  window's `Sight` (the view's `\.sight`): while the window is minimized,
+  covered, on another desktop, or the display is asleep, the look waits,
+  and runs at once when the window can be watched. With Manija in front
+  the Git tab went on running git every 3 seconds for such a window, and
+  the usage card went on asking its endpoint. `NSApp.isActive` says which
+  app has the keyboard, not whether anyone can see the window.
+- **A time that only grows does not need a second hand for long.** A row
+  that counted seconds woke the main thread every second for as long as it
+  showed. `RunningTime` counts them for two minutes and then changes once
+  a minute.
 - **Skip what nobody can see, where nothing is lost by it.** A window out
   of sight draws none of its terminals (`AppDelegate.canBeSeen`). The
   agents' timer still looks at every agent, seen or not: a turn that ends
@@ -83,7 +103,10 @@ everything again, and for all but one agent found what it had found before.
 - **Ask the kernel about one process, not all of them.** Listing a process
   group (`proc_listpids`) goes through every process there is; whether the
   agent found last time is still in the group in front is one `getpgid`
-  (`TerminalSession.agentInFront`).
+  (`TerminalSession.agentInFront`). That spared the terminals with an
+  agent; one running anything else (a server, a log, an editor) still had
+  its job listed at every look. A job with no agent in it is listed at
+  every look for ten seconds and every five after that (`JobPace`).
 - **A file's dates are one `lstat`** (`fileDates`): 1.7 µs.
   `FileManager.attributesOfItem` also reads the names of its owner and
   group and its extended attributes, 44 µs a file, and an agent's read went
@@ -127,9 +150,34 @@ everything again, and for all but one agent found what it had found before.
   (`CodexBackground.tells`): 0.05 ms against 0.19 ms to parse such a line,
   timed in a program of its own.
 - **Use the readers that already exist before writing another.** The model
-  badge, the Git tab's latest pull request (`LatestLog`) and Codex's
-  settings all read through `TailLog`. `OutputLog` reads forward from the
-  start, for outputs that need the whole conversation.
+  badge, the Git tab's latest pull request (`LatestLog`), Codex's
+  settings and sub-agents and Pi's sub-agent calls all read through
+  `TailLog`. `OutputLog` reads forward from the start, for outputs that
+  need the whole conversation.
+- **Keep the place in the files read last, not in every file until a count
+  and then in none** (`LastUsed`). Both readers emptied what they knew at
+  64 files, the ones being read included: by the code, a conversation
+  with 65 files, its sub-agents' counted, would read its first 8 MB again
+  every 2 seconds and never finish listing. At its limit `LastUsed` drops
+  the ones it has gone longest without.
+- **Size such a map for everything that is gone through in turn.** Keys
+  used one after another, round and round, and more of them than the
+  limit, are each dropped just before their turn: none is ever found, and
+  the map does nothing but cost. `OutputLog` kept its place by file, for
+  128 files, and a conversation's files are read in the same order at
+  every look, so one of 129 read all of them from the start each time. It
+  now keeps one value for a conversation, with all its files in it
+  (`LastUsed.change`), and the limit counts conversations.
+- **A shape looked for in text someone else wrote is looked for in one
+  pass.** A pattern that can start at any place in a long word and runs to
+  the word's end before it fails is gone over once for every place: an
+  address (`[a-z][a-z0-9+.-]*://…`) looked for in an option's value of a
+  hundred kilobytes of hex took minutes, on the main thread at quit. Start
+  it from something that is found once (`://` and one character before
+  it), or only where a word starts.
+- **Open what an agent or a repository names as a file, with a size**
+  (`regularFile`, `fileStart`). A name can lead to a pipe, where a read
+  waits for a writer that never comes, or to a device that never ends.
 
 ### The pointer over a terminal
 
@@ -180,17 +228,34 @@ a window never shown, in a release build; not in the app.
   the column. Foundation's parser read those thousand levels in 0.05 s; the
   cost was in drawing them. Stop indenting at a depth (`Page.listDepth`,
   `Page.quoteDepth`).
+- **Ask a picture its size before reading it.** Decoding at the size shown
+  still reads the picture whole first, four bytes a pixel, and a file of a
+  few kilobytes can say it has a thousand million. Read the header's width
+  and height and refuse past `Pictures.pixels`; remember a file that was
+  refused until it changes, or every draw of its page reads it again.
+- **Let go of a page nobody is looking at.** A viewer tab out of view for
+  ten minutes drops its laid-out text (`ViewerPane.kept`) and reads the
+  file again when shown.
 
 ### Everything else
 
 - **Never run a subprocess on the main thread, and run independent ones in
   parallel.** `Git.state` runs its line counts and remotes concurrently.
+- **Say how much a subprocess may hand back, and stop all of it.**
+  `Subprocess.run` reads up to a limit and then ends the program's whole
+  process group, as it does at its time limit: a diff of a large file was
+  read whole, held three times over, and then cut to 400 lines, and a
+  program stopped alone left what it had started running. Take an open
+  diff again only when what it depends on changed (`Git.DiffStamp`).
+- **Cap a list that the data can make any length.** The Git tab drew a row
+  for every untracked file at each read; a section lists 200 and a row
+  that asks for more (`GitPanel.rows`).
 - **Make formatters, regular expressions and measurements once.** Date
   formatters, `NSRegularExpression`s and the home folder are static.
   `SelectableLabel` caches its sizes. The agents' timer runs these twice a
   second for every terminal.
 - **Take the start of a text without reading the rest.** A terminal's
-  selection can be its whole scrollback, 10 MB. `split` goes through all of
+  selection can be its whole scrollback, megabytes of it. `split` goes through all of
   a text even when only its first piece is kept: the find bar's first line
   took 0.1 to 0.6 s that way, and under 1 ms for the same texts read
   scalar by scalar up to the line's end or a limit (`TerminalFind.needle`).

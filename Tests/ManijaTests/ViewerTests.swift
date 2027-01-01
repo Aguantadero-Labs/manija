@@ -583,6 +583,25 @@ import Testing
         #expect(stopped < whole)
     }
 
+    /// A page let go while out of view is read again when shown, and says
+    /// so when its file is gone by then: neither has a stamp, and the empty
+    /// page once passed for the file as it is now.
+    @Test func aPageLetGoIsReadAgainEvenWithItsFileGone() throws {
+        try Scratch.folder { folder in
+            let path = folder + "/a.md"
+            func drawn(after shown: ReaderPage?) -> ReaderPage? {
+                ReaderPage.drawn(path, format: .markdown, source: false, key: "dark 1", palette: .dark, zoom: 1, after: shown)
+            }
+            Scratch.write("# One\n", to: path)
+            let first = try #require(drawn(after: nil))
+            #expect(drawn(after: first) == nil)
+            #expect(first.emptied.text.length == 0)
+            #expect(drawn(after: first.emptied)?.text.string == "One\n")
+            try FileManager.default.removeItem(atPath: path)
+            #expect(drawn(after: first.emptied)?.problem == .missing)
+        }
+    }
+
     /// What the pane does every two seconds: nothing while the file is as
     /// it was, the same page when it was written again with the same text,
     /// and another when its text, the theme or the size changed.

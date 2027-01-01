@@ -1,14 +1,22 @@
 #!/bin/sh
 # Makes the files of a release in build/release, and puts them on GitHub.
 #
-#   scripts/release.sh             build, pack and check; upload nothing
+#   scripts/release.sh             build, pack and check, signing nothing and
+#                                  making no appcast.xml; upload nothing
+#   scripts/release.sh --sign      the same, signed with the key in this Mac's
+#                                  keychain: to try the signing itself
 #   scripts/release.sh --tag       check, then tag the commit and push the tag,
 #                                  which starts the release on GitHub
-#   scripts/release.sh --publish   build, then publish the release of the tag
-#                                  on this commit; what the workflow runs
-#   scripts/release.sh --unsigned  build and pack, signing nothing and making
-#                                  no appcast.xml: what a fork's run does, to
-#                                  check a release without the key
+#   scripts/release.sh --publish   build, sign, then publish the release of
+#                                  the tag on this commit; what the workflow runs
+#   scripts/release.sh --unsigned  as with no option, by the name a workflow
+#                                  run by hand calls it: what a fork's run
+#                                  does, to check a release without the key
+#
+# Only --publish and --sign use the key. A trial signed as a matter of course
+# left in build/release a feed and a zip any installed copy would take as an
+# update, of a commit that was never released; --sign still does, so delete
+# build/release once it has been looked at.
 #
 # A release starts with a tag. --tag makes it, and GitHub Actions
 # (.github/workflows/release.yml) answers the push of a v* tag by running
@@ -49,13 +57,14 @@ set -eu
 cd "$(dirname "$0")/.."
 
 MODE=build
-UNSIGNED=0
+UNSIGNED=1
 case "$#:${1:-}" in
     0:) ;;
+    1:--sign) UNSIGNED=0 ;;
     1:--tag) MODE=tag ;;
-    1:--publish) MODE=publish ;;
-    1:--unsigned) UNSIGNED=1 ;;
-    *) echo "usage: scripts/release.sh [--tag | --publish | --unsigned]" >&2; exit 2 ;;
+    1:--publish) MODE=publish UNSIGNED=0 ;;
+    1:--unsigned) ;;
+    *) echo "usage: scripts/release.sh [--sign | --tag | --publish | --unsigned]" >&2; exit 2 ;;
 esac
 
 fail() { echo "error: $*" >&2; exit 1; }
@@ -309,11 +318,13 @@ echo "The release is in $REL:" >&2
 
 if [ "$UNSIGNED" = 1 ]; then
     echo "Nothing was signed or uploaded, and there is no appcast.xml. The sha256 above is" >&2
-    echo "what to compare with the release's notes." >&2
+    echo "what to compare with the release's notes. scripts/release.sh --tag tags $TAG and" >&2
+    echo "pushes it, which publishes it." >&2
     exit 0
 fi
 if [ "$MODE" = build ]; then
-    echo "Nothing was uploaded. scripts/release.sh --tag tags $TAG and pushes it, which publishes it." >&2
+    echo "Nothing was uploaded. $REL holds a feed and a zip signed with the key, which an" >&2
+    echo "installed copy would take as an update: delete it once you have looked." >&2
     exit 0
 fi
 
